@@ -160,6 +160,16 @@ class Invoice extends Model
      */
     public static function resolveActivityUserId(array $candidates): ?int
     {
+        if (! Schema::hasTable('users')) {
+            foreach ($candidates as $candidate) {
+                if ($candidate) {
+                    return (int) $candidate;
+                }
+            }
+
+            return 1;
+        }
+
         foreach ($candidates as $candidate) {
             if ($candidate && \App\Models\User::whereKey((int) $candidate)->exists()) {
                 return (int) $candidate;
