@@ -210,12 +210,19 @@ class SwapUnitEndToEndTest extends TestCase
             $table->id();
             $table->foreignId('unit_on_wall_id')->nullable();
             $table->string('action')->nullable();
-            $table->timestamp('action_date')->nullable();
-            $table->string('serial_number_before')->nullable();
-            $table->string('serial_number_after')->nullable();
-            $table->foreignId('performed_by')->nullable();
+            // Kolom sesuai tabel produksi (dulu fixture ini memakai serial_number_before/after &
+            // performed_by yang tidak ada di produksi, sehingga bug riwayat swap tak terdeteksi).
+            $table->foreignId('customer_id')->nullable();
+            $table->string('customer_name')->nullable();
+            $table->string('location')->nullable();
+            $table->date('action_date')->nullable();
+            $table->foreignId('technician_id')->nullable();
+            $table->string('technician_name')->nullable();
             $table->foreignId('job_schedule_id')->nullable();
+            $table->string('job_schedule_number')->nullable();
             $table->text('notes')->nullable();
+            $table->longText('metadata')->nullable();
+            $table->foreignId('created_by')->nullable();
             $table->timestamps();
         });
 
@@ -633,5 +640,11 @@ class SwapUnitEndToEndTest extends TestCase
             $tabSerialNumbers->contains(fn ($sn) => $sn->serial_number === 'DW300W2606010'),
             'The old (swapped-out) serial number belongs to Inventory Receiving, not this job\'s issued list.'
         );
+
+        // QA 29 Nov 2026: riwayat swap wajib membawa SN lama/baru + nomor job (Check Serial Number).
+        $history = \App\Models\UnitOnWallHistory::where('action', 'swap')->firstOrFail();
+        $this->assertSame('DW300W2606010', $history->metadata['serial_number_before'] ?? null);
+        $this->assertSame('DW300W2606014', $history->metadata['serial_number_after'] ?? null);
+        $this->assertSame('SBY-IR/26-08/0009', $history->job_schedule_number);
     }
 }

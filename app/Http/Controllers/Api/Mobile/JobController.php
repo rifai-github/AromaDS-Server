@@ -7617,15 +7617,26 @@ class JobController extends Controller
             ]);
 
             // 6. Record History
+            // QA 29 Nov 2026 (UoW 63, ADS-CSR/26-12/0001): kolom serial_number_before/after &
+            // performed_by tidak ada di tabel, jadi riwayat swap tersimpan tanpa SN, teknisi,
+            // maupun nomor job — Check Serial Number lalu tak bisa membedakan unit lama & baru.
             \App\Models\UnitOnWallHistory::create([
                 'unit_on_wall_id' => $uow->id,
                 'action' => 'swap',
-                'action_date' => now(),
-                'serial_number_before' => $oldSn,
-                'serial_number_after' => $newSn,
-                'performed_by' => Auth::id(),
+                'customer_id' => $uow->customer_id,
+                'customer_name' => ($uow->getAttributes()['company_name'] ?? null) ?: $job->company_name,
+                'location' => $uow->getAttributes()['room_name'] ?? null,
+                'action_date' => now()->toDateString(),
+                'technician_id' => Auth::id(),
+                'technician_name' => Auth::user()?->name,
                 'job_schedule_id' => $job->id,
-                'notes' => 'Penggantian unit via aplikasi teknisi'
+                'job_schedule_number' => $job->job_number,
+                'notes' => "Ganti unit via aplikasi teknisi: SN {$oldSn} diganti SN {$newSn}.",
+                'metadata' => [
+                    'serial_number_before' => $oldSn,
+                    'serial_number_after' => $newSn,
+                ],
+                'created_by' => Auth::id(),
             ]);
 
             // 7. Leave a warehouse paper trail for both sides of the swap: the old unit

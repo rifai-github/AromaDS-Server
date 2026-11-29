@@ -195,6 +195,48 @@ class SerialNumberController extends Controller
         }
     }
 
+    /**
+     * Riwayat slot Unit On Wall yang terjadi saat slot itu ditempati SN ini. Ditelusuri mundur
+     * dari penghuni slot sekarang: tiap baris swap (metadata serial_number_before/after) menandai
+     * pergantian penghuni. Baris swap tampil untuk SN lama dan SN baru. Swap lama tanpa metadata
+     * membuat penghuni sebelumnya tak diketahui, jadi baris sebelum swap itu tidak ditampilkan.
+     */
+    private function historiesOccupiedBySerial($histories, $unitOnWalls, SerialNumber $serialNumber)
+    {
+        $code = $serialNumber->serial_number;
+        $sortKey = fn ($row) => sprintf('%s|%s|%012d',
+            optional($row->action_date)->format('Y-m-d'),
+            optional($row->created_at)->format('Y-m-d H:i:s'),
+            (int) $row->id);
+        $kept = collect();
+
+        foreach ($histories->groupBy('unit_on_wall_id') as $uowId => $rows) {
+            $uow = $unitOnWalls->firstWhere('id', (int) $uowId);
+            $occupant = $uow?->serial_number ?: $uow?->serialNumber?->serial_number;
+            if ($uow && (int) $uow->serial_number_id === (int) $serialNumber->id) {
+                $occupant = $code;
+            }
+
+            foreach ($rows->sortByDesc($sortKey)->values() as $row) {
+                if ($row->action === 'swap') {
+                    $before = $row->metadata['serial_number_before'] ?? null;
+                    $after = $row->metadata['serial_number_after'] ?? null;
+                    if ($before === $code || $after === $code) {
+                        $kept->push($row);
+                    }
+                    $occupant = $before; // null = swap lama tanpa metadata
+                    continue;
+                }
+
+                if ($occupant !== null && $occupant === $code) {
+                    $kept->push($row);
+                }
+            }
+        }
+
+        return $kept->sortByDesc($sortKey)->values();
+    }
+
     public function show(SerialNumber $serialNumber)
     {
         // 1. Loading basic relationships
@@ -206,8 +248,22 @@ class SerialNumberController extends Controller
             'inventoryReceiving',
         ]);
 
-        // 2. Load Unit On Wall info
+        // 2. Load Unit On Wall info. QA 29 Nov 2026 (UoW 63): satu slot Unit On Wall bisa ditempati
+        // beberapa SN bergantian lewat Ganti Unit. Slot yang PERNAH ditempati SN ini (riwayat swap)
+        // ikut dimuat, lalu riwayatnya dipilah per SN supaya instalasi awal unit lama tidak tampil
+        // sebagai instalasi unit baru (dan sebaliknya).
+        $swappedUowIds = \App\Models\UnitOnWallHistory::query()
+            ->where('action', 'swap')
+            ->where('metadata', 'like', '%'.$serialNumber->serial_number.'%')
+            ->get(['unit_on_wall_id', 'metadata'])
+            ->filter(fn ($row) => in_array($serialNumber->serial_number, [
+                $row->metadata['serial_number_before'] ?? null,
+                $row->metadata['serial_number_after'] ?? null,
+            ], true))
+            ->pluck('unit_on_wall_id');
+
         $unitOnWalls = \App\Models\UnitOnWall::where('serial_number_id', $serialNumber->id)
+            ->orWhereIn('id', $swappedUowIds)
             ->with(['customer', 'building', 'room', 'product'])
             ->get();
 
@@ -218,6 +274,7 @@ class SerialNumberController extends Controller
             ->orderBy('action_date', 'desc')
             ->orderBy('created_at', 'desc')
             ->get();
+        $allUowHistories = $this->historiesOccupiedBySerial($allUowHistories, $unitOnWalls, $serialNumber);
 
         $installHistories = collect();
         $serviceHistories = collect();
@@ -230,14 +287,19 @@ class SerialNumberController extends Controller
                 'customer_name' => $h->customer_name,
                 'location' => $h->location,
                 'technician_name' => $h->technician_name,
-                'job_schedule_number' => $h->job_schedule_number,
+                'job_schedule_number' => $h->job_schedule_number ?: $h->jobSchedule?->job_number,
                 'job_schedule_id' => $h->job_schedule_id,
                 'notes' => $h->notes,
                 'badge' => $h->getActionBadgeClass(),
                 'label' => $h->getActionLabel(),
             ];
 
-            if (in_array($h->action, ['install', 'remove'])) {
+            if ($h->action === 'swap') {
+                $swappedIn = ($h->metadata['serial_number_after'] ?? null) === $serialNumber->serial_number;
+                $historyObj->badge = $swappedIn ? 'primary' : 'warning';
+                $historyObj->label = $swappedIn ? 'Dipasang (Ganti Unit)' : 'Dilepas (Ganti Unit)';
+                $installHistories->push($historyObj);
+            } elseif (in_array($h->action, ['install', 'remove'])) {
                 $installHistories->push($historyObj);
             } elseif (in_array($h->action, ['service', 'service_first', 'service_extra', 'csr'])) {
                 $serviceHistories->push($historyObj);
@@ -249,8 +311,14 @@ class SerialNumberController extends Controller
             }
         }
 
-        // Fallback: Add virtual history from UnitOnWall records if no history exists for them
+        // Fallback: Add virtual history from UnitOnWall records if no history exists for them.
+        // Hanya untuk slot yang ditempati SN ini sekarang dan tidak pernah di-Ganti Unit -
+        // tanggal instal slot hasil Ganti Unit adalah milik unit lama.
+        $uowIdsWithHistory = \App\Models\UnitOnWallHistory::whereIn('unit_on_wall_id', $uowIds)->where('action', 'swap')->distinct()->pluck('unit_on_wall_id')->map(fn ($id) => (int) $id)->all();
         foreach ($unitOnWalls as $uow) {
+            if ((int) $uow->serial_number_id !== (int) $serialNumber->id || in_array((int) $uow->id, $uowIdsWithHistory, true)) {
+                continue;
+            }
             $hasHistory = $installHistories->contains(fn ($h) => $h->customer_name == $uow->customer_name && $h->action == 'install');
             if (! $hasHistory && $uow->install_date) {
                 // Try to extract job number from notes
