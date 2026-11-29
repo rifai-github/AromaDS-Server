@@ -1411,6 +1411,23 @@ class JobSchedule extends Model
             return $this->cachedServiceSequenceNumber = null;
         }
 
+        // QA 29 Nov 2026 (BLP-CA/26-11/0006, Ruang-5 TestVG1b1x PRE 1x / CARBON 6x / HEPA 12x):
+        // menghitung urutan dari SELURUH job kontrak ikut menghitung ruangan & rental lain, jadi
+        // service periode 6 jadi urutan ke-37 (semua filter keluar) dan periode 12 jadi ke-75
+        // (hanya PRE). Job service yang punya `period` sudah membawa nomor urutnya sendiri per
+        // ruangan/seri rental: urutan = period, +1 bila JA-nya punya job install (install = #1).
+        $period = $this->getAttributes()['period'] ?? null;
+        if (in_array($this->type, self::RECURRING_SERVICE_TYPES, true)
+            && is_numeric($period) && (int) $period >= 1) {
+            $installed = $this->job_advice_id
+                && static::query()
+                    ->where('job_advice_id', $this->job_advice_id)
+                    ->whereIn('type', ['install', 'install_free'])
+                    ->exists();
+
+            return $this->cachedServiceSequenceNumber = (int) $period + ($installed ? 1 : 0);
+        }
+
         // Position of this job among the contract's anchor jobs, ordered by
         // (date, install-before-service, id). Install = 1, first service = 2, ...
         //

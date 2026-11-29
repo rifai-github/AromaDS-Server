@@ -36,6 +36,7 @@ class ServiceSequenceAnchorOrderTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('job_advice_id')->nullable();
             $table->string('type')->nullable();
+            $table->string('period')->nullable();
             $table->date('schedule_date')->nullable();
             $table->date('expected_date')->nullable();
             $table->timestamps();
@@ -136,5 +137,46 @@ class ServiceSequenceAnchorOrderTest extends TestCase
         $installFree = $this->schedule($advice->id, 'install_free', '2026-09-07');
 
         $this->assertNull($installFree->getServiceSequenceNumber());
+    }
+
+    /**
+     * QA 29 Nov 2026 (BLP-CA/26-11/0006): kontrak berisi beberapa ruangan/rental. Urutan dulu
+     * dihitung dari seluruh job kontrak sehingga periode 6 = urutan 37 dan periode 12 = urutan 75.
+     */
+    public function test_periodic_service_uses_its_own_period_not_the_whole_contract(): void
+    {
+        $withInstall = $this->jobAdvice(400);
+        $refillOnly = $this->jobAdvice(400);
+
+        $this->schedule($withInstall->id, 'install', '2026-11-23');
+        foreach (range(1, 12) as $period) {
+            // Ruangan lain & JA lain dalam kontrak yang sama, tanggal sama.
+            $this->periodic($refillOnly->id, $period);
+            $this->periodic($withInstall->id, $period);
+        }
+        $p6 = $this->periodic($withInstall->id, 6);
+        $p12 = $this->periodic($withInstall->id, 12);
+        $refillP1 = $this->periodic($refillOnly->id, 1, 'service_first');
+
+        $this->assertSame(7, $p6->getServiceSequenceNumber());
+        $this->assertSame(13, $p12->getServiceSequenceNumber());
+        $this->assertSame(1, $refillP1->getServiceSequenceNumber(), 'tanpa install: servis pertama = #1');
+
+        $detail = fn (int $multiplier) => tap(new \App\Models\RentalDetail, fn ($d) => $d->service_frequency_multiplier = $multiplier);
+        $due = fn (JobSchedule $job) => array_values(array_filter([1, 6, 12], fn ($m) => $detail($m)->isDueAtServiceSequence($job->getServiceSequenceNumber())));
+        $this->assertSame([1, 6], $due($p6));
+        $this->assertSame([1, 6, 12], $due($p12));
+    }
+
+    private function periodic(int $jobAdviceId, int $period, string $type = 'service'): JobSchedule
+    {
+        $schedule = new JobSchedule;
+        $schedule->job_advice_id = $jobAdviceId;
+        $schedule->type = $type;
+        $schedule->period = (string) $period;
+        $schedule->schedule_date = \Carbon\Carbon::parse('2026-11-23')->addMonths($period - 1)->toDateString();
+        $schedule->save();
+
+        return $schedule;
     }
 }
