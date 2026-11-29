@@ -36,12 +36,44 @@ class ContractTerminationController extends Controller
         return $this->activeOnWallUnitExistsForContractRoom($contractRoom, $contract, $buildingId);
     }
 
-    private function activeOnWallUnitExistsForContractRoom(\App\Models\ContractRoom $contractRoom, ?Contract $contract = null, ?int $buildingId = null): bool
+    /**
+     * QA 29 Nov 2026 (BLP-CA/26-11/0004): satu ruangan kontrak bisa memegang lebih dari satu
+     * rental (contract_rentals per room_id). Dulu hanya rental pertama yang dicek, sehingga unit
+     * rental kedua (Ruang-2 rental 381, Ruang-5 rental 386 di belakang rental refill-only) tidak
+     * pernah dibuatkan job Remove. Kembalikan semua rental ruangan ini.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\MasterRental>
+     */
+    private function rentalsForContractRoom(\App\Models\ContractRoom $contractRoom)
+    {
+        $rentals = \App\Models\ContractRental::where('contract_id', $contractRoom->contract_id)
+            ->where('room_id', $contractRoom->room_id)
+            ->with('masterRental')
+            ->get()
+            ->pluck('masterRental')
+            ->filter()
+            ->unique('id')
+            ->values();
+
+        if ($rentals->isEmpty() && $contractRoom->rental_product) {
+            $rentals = collect([$contractRoom->rental_product]);
+        }
+
+        return $rentals;
+    }
+
+    /** Gedung ruangan itu sendiri — satu kontrak bisa mencakup ruangan di beberapa gedung. */
+    private function buildingIdForContractRoom(\App\Models\ContractRoom $contractRoom, ?int $fallbackBuildingId): ?int
+    {
+        return $contractRoom->room?->building_id ?: $fallbackBuildingId;
+    }
+
+    private function activeOnWallUnitExistsForContractRoom(\App\Models\ContractRoom $contractRoom, ?Contract $contract = null, ?int $buildingId = null, ?int $rentalIdOverride = null): bool
     {
         $contract ??= $contractRoom->contract;
         $customerId = $contract?->customer_id;
         $roomId = $contractRoom->room_id;
-        $rentalId = $contractRoom->rental_product?->id;
+        $rentalId = $rentalIdOverride ?: $contractRoom->rental_product?->id;
 
         if (! $customerId || ! $roomId || ! $rentalId) {
             return false;
@@ -98,6 +130,41 @@ class ContractTerminationController extends Controller
                     });
             })
             ->first();
+    }
+
+    /**
+     * QA 29 Nov 2026 (BLP-CA/26-11/0004): termination yang di-unpost lalu di-reject meninggalkan
+     * job Remove berstatus New Job, dan job itu memblokir pembuatan Contract Termination baru
+     * ("masih ada pekerjaan ... yang belum selesai"). Termination yang ditolak tidak akan
+     * dijalankan, jadi job Remove-nya yang belum disentuh (masih New Job, belum di-assign, tanpa
+     * BA) dihapus dan tautan ruangannya dilepas. Job yang sudah dikerjakan dibiarkan.
+     */
+    private function releaseFreshRemoveJobs(ContractTermination $contractTermination): int
+    {
+        $contract = $contractTermination->contract;
+        if (! $contract) {
+            return 0;
+        }
+
+        $jobs = JobSchedule::where('contract_number', $contract->contract_number)
+            ->whereIn('type', ['remove', 'remove_free', 'remove free'])
+            ->where(function ($query) use ($contractTermination) {
+                $query->where('reference_number', $contractTermination->termination_number)
+                    ->orWhere('notes', 'like', '%' . $contractTermination->termination_number . '%');
+            })
+            ->whereIn('status', ['new_job', 'scheduled'])
+            ->whereNull('assigned_technician_id')
+            ->whereNull('ba_date')
+            ->whereDoesntHave('jobAssignSchedules', fn ($query) => $query->where('status', '!=', 'cancelled'))
+            ->get();
+
+        foreach ($jobs as $job) {
+            \App\Models\JobAdviceRoom::where('remove_job_schedule_id', $job->id)
+                ->update(['remove_job_schedule_id' => null]);
+            $job->delete();
+        }
+
+        return $jobs->count();
     }
 
     /**
@@ -520,9 +587,7 @@ class ContractTerminationController extends Controller
 
             foreach ($contractRooms as $contractRoom) {
                 $rentalType = strtolower(trim((string) ($contractRoom->rental_product?->rental_type ?? '')));
-                $rentalId = $contractRoom->rental_product?->id;
-                $removeKey = ($contractRoom->room_id ?: 'room-name:' . strtolower(trim((string) ($contractRoom->room?->room_name ?? ''))))
-                    . ':rental:' . (int) $rentalId;
+                $removeKey = ($contractRoom->room_id ?: 'room-name:' . strtolower(trim((string) ($contractRoom->room?->room_name ?? ''))));
 
                 if (isset($processedRemoveKeys[$removeKey])) {
                     continue;
@@ -552,8 +617,21 @@ class ContractTerminationController extends Controller
                     continue;
                 }
 
-                if (! $this->shouldCreateRemoveJobForContractRoom($contractRoom, $contract, $buildingId)) {
-                    if ($rentalType === 'refill_only') {
+                // QA 29 Nov 2026 (BLP-CA/26-11/0004): cek unit per gedung ruangan itu sendiri dan
+                // untuk SEMUA rental ruangan (bukan hanya rental pertama). Satu job Remove per
+                // ruangan; setiap rental yang unitnya masih terpasang ikut ditautkan ke job itu.
+                $roomBuildingId = $this->buildingIdForContractRoom($contractRoom, $buildingId);
+                $roomRentals = $this->rentalsForContractRoom($contractRoom);
+                $removableRentals = $roomRentals->filter(function ($rental) use ($contractRoom, $contract, $roomBuildingId) {
+                    return strtolower(trim((string) ($rental->rental_type ?? ''))) !== 'refill_only'
+                        && $this->activeOnWallUnitExistsForContractRoom($contractRoom, $contract, $roomBuildingId, (int) $rental->id);
+                })->values();
+
+                if ($removableRentals->isEmpty()) {
+                    $allRefillOnly = $roomRentals->isNotEmpty() && $roomRentals->every(
+                        fn ($rental) => strtolower(trim((string) ($rental->rental_type ?? ''))) === 'refill_only'
+                    );
+                    if ($allRefillOnly || ($roomRentals->isEmpty() && $rentalType === 'refill_only')) {
                         $refillOnlyRoomsSkipped++;
                         $skipMessage = 'Skipping remove job for refill-only contract room during termination';
                     } else {
@@ -578,23 +656,37 @@ class ContractTerminationController extends Controller
                 $jobNumber = $this->documentNumberService->generate(
                     'remove',
                     null,
-                    $buildingId,
+                    $roomBuildingId,
                     $contract->id
                 );
 
-                // Link to the JobAdvice that originally installed this room so the
+                // Link to the JobAdvice room(s) that originally installed this room so the
                 // job is visible in the mobile technician app, which requires
                 // jobAdvice to render customer/room data (see JobController::getTodayJobs).
-                $jobAdviceRoom = \App\Models\JobAdviceRoom::where('contract_room_id', $contractRoom->id)
-                    ->whereNull('deleted_at')
-                    ->when($rentalId, fn ($query) => $query->where('rental_product_id', $rentalId))
-                    ->latest('id')
-                    ->first();
+                $jobAdviceRooms = $removableRentals
+                    ->map(fn ($rental) => \App\Models\JobAdviceRoom::where('contract_room_id', $contractRoom->id)
+                        ->whereNull('deleted_at')
+                        ->where('rental_product_id', $rental->id)
+                        ->latest('id')
+                        ->first())
+                    ->filter()
+                    ->unique('id')
+                    ->values();
+                if ($jobAdviceRooms->isEmpty()) {
+                    $fallbackJobAdviceRoom = \App\Models\JobAdviceRoom::where('contract_room_id', $contractRoom->id)
+                        ->whereNull('deleted_at')
+                        ->latest('id')
+                        ->first();
+                    if ($fallbackJobAdviceRoom) {
+                        $jobAdviceRooms = collect([$fallbackJobAdviceRoom]);
+                    }
+                }
+                $jobAdviceRoom = $jobAdviceRooms->first();
 
                 // Create remove job schedule
                 $removeJob = JobSchedule::create([
                     'job_advice_id' => $jobAdviceRoom->job_advice_id ?? null,
-                    'building_id' => $buildingId,
+                    'building_id' => $roomBuildingId,
                     'room_id' => $contractRoom->room_id,
                     'room_name' => $contractRoom->room_name ?? $contractRoom->room->room_name ?? null,
                     'job_number' => $jobNumber,
@@ -611,8 +703,6 @@ class ContractTerminationController extends Controller
                 ]);
 
                 if ($jobAdviceRoom) {
-                    $jobAdviceRoom->update(['remove_job_schedule_id' => $removeJob->id]);
-
                     $jobScheduleRoom = \App\Models\JobScheduleRoom::create([
                         'job_schedule_id' => $removeJob->id,
                         'job_advice_room_id' => $jobAdviceRoom->id,
@@ -624,11 +714,15 @@ class ContractTerminationController extends Controller
                         'updated_by' => Auth::id(),
                     ]);
 
-                    \App\Models\JobScheduleRoomRental::create([
-                        'job_schedule_room_id' => $jobScheduleRoom->id,
-                        'job_advice_room_id' => $jobAdviceRoom->id,
-                        'is_primary' => true,
-                    ]);
+                    foreach ($jobAdviceRooms as $index => $linkedJobAdviceRoom) {
+                        $linkedJobAdviceRoom->update(['remove_job_schedule_id' => $removeJob->id]);
+
+                        \App\Models\JobScheduleRoomRental::create([
+                            'job_schedule_room_id' => $jobScheduleRoom->id,
+                            'job_advice_room_id' => $linkedJobAdviceRoom->id,
+                            'is_primary' => $index === 0,
+                        ]);
+                    }
                 }
 
                 $removeJobsCreated++;
@@ -680,6 +774,8 @@ class ContractTerminationController extends Controller
         ]);
 
         try {
+            DB::beginTransaction();
+
             $contractTermination->update([
                 'status' => 'rejected',
                 'approved_by' => Auth::id(),
@@ -688,7 +784,11 @@ class ContractTerminationController extends Controller
                 'updated_by' => Auth::id(),
             ]);
 
-            Log::info("Contract termination rejected: {$contractTermination->termination_number} by user {$user->name}");
+            $releasedRemoveJobs = $this->releaseFreshRemoveJobs($contractTermination);
+
+            DB::commit();
+
+            Log::info("Contract termination rejected: {$contractTermination->termination_number} by user {$user->name}. Released {$releasedRemoveJobs} untouched remove job(s).");
 
             return response()->json([
                 'status' => 'success',
@@ -696,6 +796,7 @@ class ContractTerminationController extends Controller
             ]);
 
         } catch (\Exception $e) {
+            DB::rollBack();
             Log::error('Failed to reject contract termination: ' . $e->getMessage());
             return response()->json([
                 'status' => 'error',
