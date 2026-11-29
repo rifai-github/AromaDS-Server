@@ -7595,6 +7595,10 @@ class JobController extends Controller
                 ]);
             }
 
+            // QA 29 Nov 2026 (ADS-WI/26-11/0008 + 0009): unit yang sudah diserahkan gudang ke
+            // teknisi lewat Inventory Issuing (status on_hand) tidak perlu issuing kedua.
+            $newSnAlreadyIssuedToTechnician = $newSnModel->status === 'on_hand';
+
             // 4. Update New Serial Number Status
             $newSnModel->update([
                 'status' => 'in_use',
@@ -7665,12 +7669,16 @@ class JobController extends Controller
                 }
             }
 
-            try {
-                $queueIssuingMethod = $reflection->getMethod('queueSwappedUnitIssuing');
-                $queueIssuingMethod->setAccessible(true);
-                $queueIssuingMethod->invoke($jobScheduleController, $job, $newSnModel);
-            } catch (\Exception $e) {
-                \Log::error("swapSerialNumber: Failed to record Inventory Issuing trail for Job {$job->job_number}: " . $e->getMessage());
+            if ($newSnAlreadyIssuedToTechnician) {
+                \Log::info("swapSerialNumber: Inventory Issuing Ganti Unit dilewati untuk SN {$newSn} - sudah dikeluarkan gudang ke teknisi.");
+            } else {
+                try {
+                    $queueIssuingMethod = $reflection->getMethod('queueSwappedUnitIssuing');
+                    $queueIssuingMethod->setAccessible(true);
+                    $queueIssuingMethod->invoke($jobScheduleController, $job, $newSnModel);
+                } catch (\Exception $e) {
+                    \Log::error("swapSerialNumber: Failed to record Inventory Issuing trail for Job {$job->job_number}: " . $e->getMessage());
+                }
             }
 
             DB::commit();

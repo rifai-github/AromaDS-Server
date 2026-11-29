@@ -8750,7 +8750,7 @@ class JobScheduleController extends Controller
             return collect();
         }
 
-        return \App\Models\InventoryIssuingItem::whereHas('inventoryIssuing', function ($query) use ($jobSchedule) {
+        $fromIssuing = \App\Models\InventoryIssuingItem::whereHas('inventoryIssuing', function ($query) use ($jobSchedule) {
             $query->where('reference_no', $jobSchedule->job_number)
                 ->where('status', 'sent')
                 ->where('remarks', 'like', 'Auto-generated: Ganti Unit%');
@@ -8759,8 +8759,27 @@ class JobScheduleController extends Controller
             ->with('serialNumber.masterProduct.productType', 'serialNumber.warehouse')
             ->get()
             ->pluck('serialNumber')
-            ->filter()
-            ->values();
+            ->filter();
+
+        // QA 29 Nov 2026: unit yang sudah diserahkan gudang ke teknisi lewat Inventory Issuing
+        // tidak dibuatkan issuing "Ganti Unit" lagi, jadi SN-nya diambil dari riwayat swap job ini.
+        $fromHistory = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('unit_on_wall_histories')) {
+            $swappedIn = UnitOnWallHistory::where('job_schedule_id', $jobSchedule->id)
+                ->where('action', 'swap')
+                ->get(['metadata'])
+                ->map(fn ($row) => $row->metadata['serial_number_after'] ?? null)
+                ->filter()
+                ->unique()
+                ->values();
+            if ($swappedIn->isNotEmpty()) {
+                $fromHistory = \App\Models\SerialNumber::whereIn('serial_number', $swappedIn->all())
+                    ->with('masterProduct.productType', 'warehouse')
+                    ->get();
+            }
+        }
+
+        return $fromIssuing->concat($fromHistory)->unique('id')->values();
     }
 
     private function resolveRemoveUnitReceivingWarehouse(JobSchedule $removeJob, ?\App\Models\SerialNumber $serialNumber): ?\App\Models\Warehouse

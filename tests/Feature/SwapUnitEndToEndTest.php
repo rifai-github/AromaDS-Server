@@ -528,6 +528,62 @@ class SwapUnitEndToEndTest extends TestCase
         $this->assertSame(1, (int) $item->fresh()->quantity, 'The RR item must only count the units still on their way back to the warehouse.');
     }
 
+    /**
+     * QA 29 Nov 2026 (ADS-WI/26-11/0008 lalu 0009): unit yang sudah dikeluarkan gudang ke
+     * teknisi (on_hand) tidak boleh dibuatkan Inventory Issuing Ganti Unit kedua, tapi tetap
+     * tampil di tab Serial Numbers job tempat penggantian.
+     */
+    public function test_swap_with_unit_already_issued_to_technician_does_not_issue_twice(): void
+    {
+        DB::table('branches')->insert([
+            'id' => 1, 'code' => 'SBY', 'name' => 'Surabaya', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $warehouse = Warehouse::create([
+            'warehouse_code' => 'WH-SBY', 'name' => 'Gudang Surabaya', 'branch_id' => 1, 'is_active' => true,
+        ]);
+        $user = User::create(['name' => 'Test Teknisi', 'email' => 'teknisi@test.local']);
+        $teamId = DB::table('teams')->insertGetId(['team_name' => 'Tim Teknisi', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('team_members')->insert(['team_id' => $teamId, 'user_id' => $user->id, 'created_at' => now(), 'updated_at' => now()]);
+        $jobAdvice = JobAdvice::create(['customer_id' => 500, 'type' => 'install']);
+        $job = JobSchedule::create([
+            'job_number' => 'ADS-CSR/26-12/0001', 'type' => 'service', 'status' => 'in_progress',
+            'job_advice_id' => $jobAdvice->id, 'building_id' => 206, 'room_id' => 99,
+        ]);
+        DB::table('job_assign_schedules')->insert([
+            'job_schedule_id' => $job->id, 'team_id' => $teamId, 'status' => 'assigned', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $oldSn = SerialNumber::create([
+            'serial_number' => 'DIS005S2611230015', 'status' => 'in_use', 'condition_status' => 'new',
+            'location_type' => 'customer', 'master_product_id' => 77, 'warehouse_id' => $warehouse->id,
+        ]);
+        SerialNumber::create([
+            'serial_number' => 'DIS005S2611230014', 'status' => 'on_hand', 'condition_status' => 'new',
+            'location_type' => 'technician', 'location_id' => $user->id, 'master_product_id' => 77, 'warehouse_id' => $warehouse->id,
+        ]);
+        UnitOnWall::create([
+            'customer_id' => 500, 'building_id' => 206, 'room_id' => 99, 'product_id' => 77,
+            'serial_number_id' => $oldSn->id, 'serial_number' => 'DIS005S2611230015', 'status' => 'active',
+        ]);
+
+        Auth::login($user);
+        $payload = app(JobController::class)->swapSerialNumber(Request::create(
+            "/api/v1/mobile/jobs/{$job->id}/swap-serial-number", 'POST',
+            ['old_serial_number' => 'DIS005S2611230015', 'new_serial_number' => 'DIS005S2611230014', 'room_id' => 99]
+        ), $job->id)->getData(true);
+
+        $this->assertSame('success', $payload['status'], json_encode($payload));
+        $this->assertFalse(
+            InventoryIssuing::where('remarks', 'like', 'Auto-generated: Ganti Unit%')->exists(),
+            'Unit yang sudah di tangan teknisi tidak boleh dikeluarkan dua kali.'
+        );
+        $this->assertDatabaseHas('inventory_receivings', ['reference_no' => 'ADS-CSR/26-12/0001']);
+
+        $controller = new \App\Http\Controllers\Operational\JobScheduleController;
+        $method = new \ReflectionMethod($controller, 'resolveSwapIssuedSerialNumbersForJob');
+        $method->setAccessible(true);
+        $this->assertSame(['DIS005S2611230014'], $method->invoke($controller, $job->fresh())->pluck('serial_number')->all());
+    }
+
     public function test_swap_serial_number_creates_both_issuing_and_receiving(): void
     {
         DB::table('branches')->insert([
