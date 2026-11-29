@@ -2998,7 +2998,8 @@ class JobController extends Controller
             }
 
             if ($jobScheduleUnitId === null && $jobScheduleRoom->status !== \App\Models\JobScheduleRoom::STATUS_COMPLETED) {
-                $missingUnitSerials = $this->getMissingUnitSerialNumbersForRoom($jobSchedule, $roomId, $room->room_name);
+                $missingUnitSerials = $this->getMissingUnitSerialNumbersForRoom($jobSchedule, $roomId, $room->room_name)
+                    + $this->getWallUnitsNotScannedForRemoveRoom($jobSchedule, $room);
                 if (!empty($missingUnitSerials)) {
                     return response()->json([
                         'status' => 'error',
@@ -3127,6 +3128,7 @@ class JobController extends Controller
                         array_fill_keys($missingWallUnits, true)
                     );
                 }
+                $missingUnitSerials += $this->getWallUnitsNotScannedForRemoveRoom($jobSchedule, $room);
 
                 if (!empty($missingUnitSerials) || !empty($unitsMissingPhotos)) {
                     \DB::commit();
@@ -5218,6 +5220,70 @@ class JobController extends Controller
 
             if (!$hasBefore || !$hasAfter) {
                 $missing[] = $serial;
+            }
+        }
+
+        return $missing;
+    }
+
+    /**
+     * QA 29 Nov 2026 (BLP-RF/26-12/0002, Ruang-9): rental HIKDisp memegang dua unit (Dispenser
+     * 87400A-3 + Thermal HIKV-1). Job Remove tidak punya Inventory Issuing, jadi
+     * getMissingUnitSerialNumbersForRoom() tidak mengharapkan unit apa pun, dan pemeriksaan unit
+     * di dinding hanya untuk job service — kartu rental selesai setelah satu unit di-scan dan APK
+     * langsung menawarkan Verifikasi BA. Untuk job Remove, setiap unit aktif rental ini di ruangan
+     * tersebut wajib di-scan dulu. Hanya berlaku untuk rental dengan 2+ unit terpasang (sama
+     * seperti pemeriksaan service), supaya alur satu unit tidak berubah.
+     */
+    private function getWallUnitsNotScannedForRemoveRoom(JobSchedule $job, ?\App\Models\JobAdviceRoom $room): array
+    {
+        if (!$room || !$this->isRemoveJobType($job)) {
+            return [];
+        }
+
+        $masterRoomId = $room->contractRoom?->room_id;
+        $query = \App\Models\UnitOnWall::where('status', 'active')
+            ->where('customer_id', $job->jobAdvice->customer_id ?? 0);
+
+        if ($job->building_id) {
+            $query->where('building_id', $job->building_id);
+        }
+
+        if ($masterRoomId) {
+            $query->where('room_id', $masterRoomId);
+        } elseif ($room->room_name) {
+            $query->where('room_name', $room->room_name);
+        } else {
+            return [];
+        }
+
+        if ($room->rental_product_id) {
+            $query->where('rental_id', $room->rental_product_id);
+        }
+
+        $contractId = $room->contractRoom?->contract_id;
+        if ($contractId) {
+            $query->scopedToContracts(\App\Models\Contract::renewalLineageIds($contractId));
+        }
+
+        $wallUnits = $query->with('serialNumber')->get();
+        if ($wallUnits->count() < 2) {
+            return [];
+        }
+
+        $scanned = \DB::table('job_schedule_units')
+            ->where('job_schedule_id', $job->id)
+            ->where('job_advice_room_id', $room->id)
+            ->pluck('mac')
+            ->map(fn ($mac) => trim((string) $mac))
+            ->filter()
+            ->all();
+
+        $missing = [];
+        foreach ($wallUnits as $wallUnit) {
+            $serial = trim((string) ($wallUnit->serialNumber->serial_number ?? $wallUnit->serial_number ?? ''));
+            if ($serial !== '' && !in_array($serial, $scanned, true)) {
+                $missing[$serial] = $wallUnit->product?->name ?? 'Unit';
             }
         }
 
