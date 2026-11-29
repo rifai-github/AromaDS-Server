@@ -1274,8 +1274,8 @@ function openScanSNModal(preSelectedItemId = null, preSelectedUnitIndex = null) 
                                 <input type="text" name="serial_number" id="scanSNSerial" class="form-control" required 
                                     placeholder="Scan QR Code atau input manual" 
                                     autocomplete="off"
-                                    style="padding: 10px 12px; border: 2px solid #e5e7eb; border-radius: 8px 0 0 8px; font-size: 14px; text-transform: uppercase;"
-                                    onkeyup="this.value = this.value.toUpperCase()">
+                                    style="padding: 10px 12px; border: 2px solid #e5e7eb; border-radius: 8px 0 0 8px; font-size: 14px;"
+>
                                 <button type="button" class="btn btn-primary" onclick="startQRScanner()" id="scanQRBtn" style="border-radius: 0 8px 8px 0; border: 2px solid #1e3a8a; border-left: none;">
                                     <i class="fas fa-camera me-2"></i>Scan QR
                                 </button>
@@ -1623,7 +1623,7 @@ async function startQRScanner() {
             (decodedText, decodedResult) => {
                 // Success callback
                 console.log('QR Code scanned:', decodedText);
-                const cleanedSN = decodedText.trim().toUpperCase();
+                const cleanedSN = decodedText.trim();
                 serialInput.value = cleanedSN;
                 
                 // Manually trigger events
@@ -1721,7 +1721,7 @@ function submitScanSN() {
     successDiv.classList.add('d-none');
     
     // Validate form
-    const serialNumber = document.getElementById('scanSNSerial').value.trim().toUpperCase();
+    const serialNumber = document.getElementById('scanSNSerial').value.trim();
     
     if (!serialNumber) {
         showScanSNToast('Serial Number harus diisi!', 'error');

@@ -405,8 +405,7 @@
                                 <input type="text" id="manualInput" class="form-control"
                                     placeholder="Scan QR Code atau ketik manual"
                                     autocomplete="off"
-                                    style="padding: 10px 12px; border: 2px solid #e5e7eb; border-radius: 8px 0 0 8px; font-size: 14px; text-transform: uppercase;"
-                                    onkeyup="this.value = this.value.toUpperCase()"
+                                    style="padding: 10px 12px; border: 2px solid #e5e7eb; border-radius: 8px 0 0 8px; font-size: 14px;"
                                     onkeydown="if(event.key === 'Enter') { event.preventDefault(); submitOpnameScan(); }">
                                 <button type="button" class="btn btn-success" onclick="submitOpnameScan()" style="border-radius: 0; border: 2px solid #059669; background: #10b981;">
                                     <i class="fas fa-plus me-1"></i>Add
@@ -532,7 +531,7 @@
         audio.play().catch(e => {});
 
         const input = document.getElementById('manualInput');
-        if (input) input.value = sn.toUpperCase();
+        if (input) input.value = sn;
 
         // Record it right away so a camera run needs no clicking between units.
         submitOpnameScan();
@@ -742,7 +741,7 @@
         const input = document.getElementById('manualInput');
         if (!input) return;
 
-        const serialNumber = input.value.trim().toUpperCase();
+        const serialNumber = input.value.trim();
         if (!serialNumber) {
             showToast('Serial Number harus diisi', 'error');
             return;

@@ -1452,7 +1452,7 @@ window.stockAdjustmentAddItemProducts = window.stockAdjustmentAddItemProducts ||
 function parseStockAdjustmentSerialNumbers(value) {
     return (value || '')
         .split(/[\s,;]+/)
-        .map(sn => sn.trim().toUpperCase())
+        .map(sn => sn.trim())
         .filter(Boolean);
 }
 
