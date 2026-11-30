@@ -299,9 +299,7 @@ class EmployeeExcelImporter
                 }
                 $emailsInFile[$email] = true;
             }
-            if ($plan['create'] && ! isset($changes['email'])) {
-                $changes['email'] = 'emp'.Str::lower($employee['emp_numb']).'@'.self::PLACEHOLDER_EMAIL_DOMAIN;
-            }
+            // Pak Hengky 30 Nov 2026: email kosong dibiarkan kosong (tidak lagi diisi placeholder).
 
             // --- password (tidak pernah dilaporkan) ---
             if ($employee['password'] !== null) {

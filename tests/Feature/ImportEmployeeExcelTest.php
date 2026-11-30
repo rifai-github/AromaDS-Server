@@ -312,7 +312,8 @@ class ImportEmployeeExcelTest extends TestCase
         $tiga = DB::table('users')->where('nik', 'EMP903')->first();
         $this->assertNotNull($tiga);
         $this->assertSame('tiga01', $tiga->username);
-        $this->assertSame('empemp903@pinkads.internal', $tiga->email);
+        // Pak Hengky 30 Nov 2026: email kosong di Excel tetap kosong (tidak lagi placeholder).
+        $this->assertNull($tiga->email);
         $this->assertTrue(Hash::check('Rahasia-3', $tiga->password));
         $this->assertSame('Admin', $tiga->position_name);
         $this->assertSame('Gudang Antah', $tiga->department_name);

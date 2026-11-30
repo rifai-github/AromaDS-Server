@@ -696,8 +696,8 @@ function renderUserForm(user = null) {
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label required">Email</label>
-                        <input type="email" name="email" class="form-input" required value="${escapeHtml(user?.email)}" placeholder="Masukkan email">
+                        <label class="form-label">Email</label>
+                        <input type="email" name="email" class="form-input" value="${escapeHtml(user?.email)}" placeholder="Boleh kosong - login memakai username">
                     </div>
                     <div class="form-group">
                         <label class="form-label required">Username</label>

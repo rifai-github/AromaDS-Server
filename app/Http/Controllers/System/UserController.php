@@ -161,8 +161,9 @@ class UserController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
+            // Pak Hengky 30 Nov 2026: email boleh kosong, login memakai username.
             'email' => [
-                'required',
+                'nullable',
                 'email',
                 'max:255',
                 \Illuminate\Validation\Rule::unique('users', 'email')->whereNull('deleted_at'),
@@ -319,7 +320,7 @@ class UserController extends Controller
 
             $user = User::create([
                 'name' => $request->name,
-                'email' => $request->email,
+                'email' => $request->filled('email') ? trim($request->email) : null,
                 'password' => Hash::make($request->password),
                 'nik' => $request->nik,
                 'username' => $request->username,
@@ -470,7 +471,7 @@ class UserController extends Controller
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'email' => [
-                'required',
+                'nullable',
                 'email',
                 'max:255',
                 \Illuminate\Validation\Rule::unique('users', 'email')->ignore($user->id)->whereNull('deleted_at'),
@@ -621,7 +622,7 @@ class UserController extends Controller
 
             $updateData = [
                 'name' => $request->name,
-                'email' => $request->email,
+                'email' => $request->filled('email') ? trim($request->email) : null,
                 'nik' => $request->nik,
                 'username' => $request->username,
                 'branch_id' => $branchId,

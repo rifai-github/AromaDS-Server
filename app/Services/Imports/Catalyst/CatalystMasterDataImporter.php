@@ -4522,25 +4522,28 @@ class CatalystMasterDataImporter
             }
             $usedUsernames[$username] = true;
 
-            // --- Email (validate; placeholder if invalid) ---
+            // --- Email (validate; kosong bila tidak valid) ---
+            // Pak Hengky 30 Nov 2026: email kosong tetap kosong (dulu diisi placeholder
+            // emp<nik>@pinkads.internal); login memakai username.
             $email = $this->cleanString($row['Email'] ?? null);
             if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $email = 'emp' . strtolower($empNumb) . '@pinkads.internal';
+                $email = null;
             }
             // Ensure email uniqueness
             $currentEmail = strtolower($this->cleanString($existingTargetUser->email ?? null) ?? '');
-            $emailLower = strtolower($email);
-            $emailOwnerId = DB::table('users')->where('email', $email)->value('id');
-            if ($emailOwnerId && (int) $emailOwnerId !== (int) ($existingTargetUser->id ?? 0)) {
-                if ($currentEmail !== '') {
-                    $email = $currentEmail;
-                    $emailLower = strtolower($email);
-                } else {
-                    $email = 'emp' . strtolower($empNumb) . '@pinkads.internal';
-                    $emailLower = strtolower($email);
+            if ($email !== null) {
+                $emailOwnerId = DB::table('users')->where('email', $email)->value('id');
+                if ($emailOwnerId && (int) $emailOwnerId !== (int) ($existingTargetUser->id ?? 0)) {
+                    $email = ($currentEmail !== '' && ! str_ends_with($currentEmail, '@pinkads.internal')) ? $currentEmail : null;
                 }
             }
-            $usedEmails[$emailLower] = true;
+            // Email asli yang sudah diisi di KGI (mis. dari Excel Employee) tidak dikosongkan Catalyst.
+            if ($email === null && $currentEmail !== '' && ! str_ends_with($currentEmail, '@pinkads.internal')) {
+                $email = $currentEmail;
+            }
+            if ($email !== null) {
+                $usedEmails[strtolower($email)] = true;
+            }
 
             // --- Active status (both MsEmployee AND SAUsers must be active) ---
             $isActive = $this->yesNoToBool($row['FgActive'] ?? null, true)
