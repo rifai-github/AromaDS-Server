@@ -813,7 +813,10 @@ class BuildingController extends Controller
         $branchIds = $this->getBuildingVisibleBranchIds($user);
 
         if ($branchIds->isEmpty()) {
-            $query->where('created_by', $user->id);
+            $query->where(function ($q) use ($user) {
+                $q->where('created_by', $user->id);
+                $this->orWhereBuildingInTeamDocuments($q, $user);
+            });
             return;
         }
 
@@ -832,6 +835,7 @@ class BuildingController extends Controller
 
         $query->where(function ($q) use ($user, $provinceIds, $cityIds, $districtIds, $subdistrictIds) {
             $q->where('created_by', $user->id);
+            $this->orWhereBuildingInTeamDocuments($q, $user);
 
             if ($provinceIds->isNotEmpty()) {
                 $q->orWhereIn('province_id', $provinceIds->all());
@@ -848,6 +852,44 @@ class BuildingController extends Controller
             if ($subdistrictIds->isNotEmpty()) {
                 $q->orWhereIn('subdistrict_id', $subdistrictIds->all());
             }
+        });
+    }
+
+    /**
+     * Pak Hengky 30 Nov 2026 (customer CMK dibuat GM, diakses Pak Diki): building juga terlihat bila
+     * ada survey / SQ / kontrak di building itu dengan marketing (atau pembuat survey) user ini atau
+     * bawahannya - sama seperti Master Customer yang terlihat lewat SQ/kontrak marketing tim.
+     */
+    protected function orWhereBuildingInTeamDocuments($query, User $user): void
+    {
+        $ids = collect([$user->id])
+            ->merge(app(\App\Services\AccessControlService::class)->getAllSubordinateIds($user))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $notDeleted = fn ($sub, string $table) => \Illuminate\Support\Facades\Schema::hasColumn($table, 'deleted_at')
+            ? $sub->whereNull($table.'.deleted_at')
+            : $sub;
+
+        $query->orWhereExists(function ($sub) use ($ids, $notDeleted) {
+            $sub->selectRaw('1')->from('surveys')
+                ->whereColumn('surveys.building_id', 'buildings.id')
+                ->where(fn ($w) => $w->whereIn('surveys.marketing_id', $ids)->orWhereIn('surveys.created_by', $ids));
+            $notDeleted($sub, 'surveys');
+        })->orWhereExists(function ($sub) use ($ids, $notDeleted) {
+            $sub->selectRaw('1')->from('quotations')
+                ->join('surveys', 'surveys.id', '=', 'quotations.survey_id')
+                ->whereColumn('surveys.building_id', 'buildings.id')
+                ->whereIn('quotations.marketing_id', $ids);
+            $notDeleted($sub, 'quotations');
+        })->orWhereExists(function ($sub) use ($ids, $notDeleted) {
+            $sub->selectRaw('1')->from('contract_rooms')
+                ->join('master_rooms', 'master_rooms.id', '=', 'contract_rooms.room_id')
+                ->join('contracts', 'contracts.id', '=', 'contract_rooms.contract_id')
+                ->whereColumn('master_rooms.building_id', 'buildings.id')
+                ->whereIn('contracts.marketing_id', $ids);
+            $notDeleted($sub, 'contracts');
         });
     }
 
