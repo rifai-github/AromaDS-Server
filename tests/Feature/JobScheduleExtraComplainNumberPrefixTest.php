@@ -69,6 +69,36 @@ class JobScheduleExtraComplainNumberPrefixTest extends TestCase
         $this->assertSame('job_schedule_extra', $this->generatedDocumentTypeFor('change'));
     }
 
+    /**
+     * Tim 30 Nov 2026: job dari Job Advice Change Rental berkode CHR, bukan EXT (EXT untuk Extra).
+     */
+    public function test_change_rental_job_schedule_uses_chr(): void
+    {
+        $job = new JobSchedule(['type' => 'change']);
+        $job->setRelation('jobAdvice', new \App\Models\JobAdvice(['type' => 'change_rental']));
+
+        $method = new ReflectionMethod(JobScheduleController::class, 'documentTypeForJobSchedule');
+        $method->setAccessible(true);
+        $this->assertSame('job_schedule_change_rental', $method->invoke(new JobScheduleController, $job));
+
+        $captured = null;
+        $service = Mockery::mock(DocumentNumberService::class);
+        $service->shouldReceive('generate')->once()->andReturnUsing(function ($documentType) use (&$captured) {
+            $captured = $documentType;
+
+            return 'SBY-CHR/26-12/0001';
+        });
+        $this->instance(DocumentNumberService::class, $service);
+
+        $generate = new ReflectionMethod(JobScheduleController::class, 'generateJobNumber');
+        $generate->setAccessible(true);
+        $generate->invoke(new JobScheduleController, 'change', new \App\Models\JobAdvice(['type' => 'change_rental']), null);
+        $this->assertSame('job_schedule_change_rental', $captured);
+
+        $typeCodes = (new ReflectionMethod(DocumentNumberService::class, 'generate'))->getDeclaringClass()->getConstant('TYPE_CODES');
+        $this->assertSame('CHR', $typeCodes['job_schedule_change_rental']);
+    }
+
     public function test_ext_and_nr_resolve_to_the_expected_prefix_codes(): void
     {
         $typeCodes = (new ReflectionMethod(DocumentNumberService::class, 'generate'))

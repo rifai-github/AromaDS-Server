@@ -93,7 +93,7 @@ class ReportData
             'service', 'service_first', 'service_routine' => 'CSR',
             'remove' => 'RV',
             'remove_free' => 'RF',
-            'extra', 'change' => 'EXT',
+            'extra', 'change' => 'EXT', // job Change Rental baru berkode CHR; kode diambil dari job_number lebih dulu
             'complain' => 'NR',
             default => null,
         };

@@ -3120,7 +3120,10 @@ class JobAdviceController extends Controller
         } elseif ($type === 'complain') {
             $documentType = 'job_schedule_complain'; // NR (for Complain Job Advice -> Complain Schedule)
         } elseif ($type === 'change' || $type === 'change unit') {
-            $documentType = 'job_schedule_extra'; // Use EXT for change unit as well (or define separate if needed) but user asked for Extra -> EXT
+            // Tim 30 Nov 2026: Change Rental = CHR; Change Unit tetap EXT.
+            $documentType = in_array($jobAdviceType, ['change_rental', 'change rental'], true)
+                ? 'job_schedule_change_rental'
+                : 'job_schedule_extra';
         }
         
         // Handle explicit Status-based prefixes (SUS, DPF)

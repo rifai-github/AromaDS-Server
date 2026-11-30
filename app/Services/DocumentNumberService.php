@@ -73,6 +73,8 @@ class DocumentNumberService
         
         // Job Schedule Variations
         'job_schedule_extra' => 'EXT',
+        // Tim 30 Nov 2026: job dari Job Advice Change Rental berkode CHR (EXT khusus Extra).
+        'job_schedule_change_rental' => 'CHR',
         'job_schedule_complain' => 'NR',
         'job_schedule_suspend' => 'SUS',
         'job_schedule_dpf' => 'DPF',
@@ -110,6 +112,7 @@ class DocumentNumberService
         
         // Job Schedule Variations (all use job_schedules table)
         'job_schedule_extra' => 'job_schedules',
+        'job_schedule_change_rental' => 'job_schedules',
         'job_schedule_complain' => 'job_schedules',
         'job_schedule_suspend' => 'job_schedules',
         'job_schedule_dpf' => 'job_schedules',
@@ -147,6 +150,7 @@ class DocumentNumberService
         
         // Job Schedule Variations (all use job_number field)
         'job_schedule_extra' => 'job_number',
+        'job_schedule_change_rental' => 'job_number',
         'job_schedule_complain' => 'job_number',
         'job_schedule_suspend' => 'job_number',
         'job_schedule_dpf' => 'job_number',
@@ -162,6 +166,7 @@ class DocumentNumberService
         'customer_service_report',
         'job_schedule',
         'job_schedule_extra',
+        'job_schedule_change_rental',
         'job_schedule_complain',
         'job_schedule_suspend',
         'job_schedule_dpf',
