@@ -178,7 +178,7 @@ class Uat17NovCompanyMasterFixesTest extends TestCase
     {
         $bank = new BankPayment(array_merge([
             'bank_va_number' => '88997',
-            'length' => 6,
+            'length' => 11,
         ], $attributes));
         $bank->id = $attributes['id'] ?? 1;
 

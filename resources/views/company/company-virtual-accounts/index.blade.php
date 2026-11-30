@@ -888,7 +888,7 @@
                                 @foreach($banks ?? [] as $bank)
                                     <option value="{{ $bank->id }}" 
                                         data-prefix="{{ $bank->bank_va_number }}"
-                                        data-length="{{ $bank->length }}"
+                                        data-length="{{ $bank->va_suffix_length }}"
                                         {{ (isset($defaultBank) && $defaultBank->id == $bank->id) ? 'selected' : '' }}>
                                         {{ $bank->bank->name ?? 'Bank' }} - {{ $bank->option_label }}
                                     </option>
@@ -904,7 +904,7 @@
                                 </span>
                                 <input type="text" name="account_number" id="createAccountNumber" class="form-input rounded-l-none" 
                                     placeholder="e.g. 000001" required 
-                                    data-target-length="{{ isset($defaultBank) ? $defaultBank->length : 0 }}"
+                                    data-target-length="{{ isset($defaultBank) ? $defaultBank->va_suffix_length : 0 }}"
                                     oninput="this.value = this.value.replace(/\D/g, ''); updateVAPreview()"
                                     onkeyup="updateVAPreview()">
                             </div>
@@ -1310,7 +1310,7 @@ function openEditModal(id) {
                                     <select name="bank_payment_id" class="form-input" required onchange="handleEditBankChange(this)">
                                         <option value="">Pilih Bank Payment</option>
                                         ${data.banks.map(bank => 
-                                            `<option value="${bank.id}" data-prefix="${String(bank.bank_va_number || '').replace(/\D/g, '')}" data-length="${parseInt(bank.length) || 0}" ${bank.id == account.bank_payment_id ? 'selected' : ''}>${bank.option_label || bank.account_name}${bank.is_active ? '' : ' (Nonaktif)'}</option>`
+                                            `<option value="${bank.id}" data-prefix="${String(bank.bank_va_number || '').replace(/\D/g, '')}" data-length="${parseInt(bank.va_suffix_length) || 0}" ${bank.id == account.bank_payment_id ? 'selected' : ''}>${bank.option_label || bank.account_name}${bank.is_active ? '' : ' (Nonaktif)'}</option>`
                                         ).join('')}
                                     </select>
                                 </div>
@@ -1372,7 +1372,7 @@ function openEditModal(id) {
 function splitEditVaNumber(account, banks) {
     const bank = (banks || []).find(b => b.id == account.bank_payment_id) || null;
     const prefix = bank ? String(bank.bank_va_number || '').replace(/\D/g, '') : '';
-    const length = bank ? (parseInt(bank.length) || 0) : 0;
+    const length = bank ? (parseInt(bank.va_suffix_length) || 0) : 0;
     const stored = String(account.account_number || '').replace(/\D/g, '');
     const lengthHint = length > 0 ? `${length} digit` : 'bebas';
 

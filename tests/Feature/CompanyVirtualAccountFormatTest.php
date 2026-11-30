@@ -74,7 +74,7 @@ class CompanyVirtualAccountFormatTest extends TestCase
             'id' => 20,
             'account_name' => 'BCA VA',
             'bank_va_number' => '88997',
-            'length' => 6,
+            'length' => 11,
             'is_active' => true,
             'created_at' => now(),
             'updated_at' => now(),

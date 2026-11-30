@@ -376,7 +376,8 @@ class CompanyVirtualAccountController extends Controller
             return (string) $existing->account_number;
         }
 
-        $expectedSuffixLength = (int) ($bankPayment->length ?? 0);
+        // VA Length = total termasuk prefix; yang diketik di form hanya nomor urutnya.
+        $expectedSuffixLength = (int) $bankPayment->va_suffix_length;
         $suffix = $digits;
 
         if ($prefix !== '' && str_starts_with($digits, $prefix)) {

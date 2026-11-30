@@ -514,8 +514,8 @@
                             <input type="text" name="bank_va_number" class="w-full p-2 border rounded-md">
                         </div>
                         <div class="form-group">
-                            <label class="block text-xs text-gray-500 mb-1">VA Length</label>
-                            <input type="number" name="length" class="w-full p-2 border rounded-md">
+                            <label class="block text-xs text-gray-500 mb-1">VA Length <span class="text-gray-400">(total digit, termasuk prefix)</span></label>
+                            <input type="number" name="length" class="w-full p-2 border rounded-md" placeholder="mis. 11 = prefix 00007 + 300001">
                         </div>
                         <div class="form-group">
                             <label class="block text-xs text-gray-500 mb-1">Range Start</label>

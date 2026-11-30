@@ -244,7 +244,8 @@ class CompanyVirtualAccount extends Model
             return self::generateAccountNumber($companyId, $bankPayment->id);
         }
 
-        $length = (int) ($bankPayment->length ?? 0);
+        // VA Length = total termasuk prefix (BankPayment::va_suffix_length).
+        $length = (int) $bankPayment->va_suffix_length;
         if ($length <= 0) {
             $length = 6;
         }

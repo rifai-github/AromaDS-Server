@@ -36,7 +36,24 @@ class BankPayment extends Model
         'is_default_va' => 'boolean',
     ];
 
-    protected $appends = ['option_label'];
+    protected $appends = ['option_label', 'va_suffix_length'];
+
+    /**
+     * Tim 30 Nov 2026: VA Length = total digit nomor VA TERMASUK prefix (prefix 00007 + 300001 =
+     * 11 digit). Panjang nomor urut = VA Length - panjang prefix. Setting lama yang VA Length-nya
+     * tidak lebih panjang dari prefix tetap dibaca sebagai panjang nomor urut. 0 = bebas.
+     */
+    public function getVaSuffixLengthAttribute(): int
+    {
+        $length = (int) ($this->attributes['length'] ?? 0);
+        if ($length <= 0) {
+            return 0;
+        }
+
+        $prefixLength = strlen(preg_replace('/\D/', '', (string) ($this->attributes['bank_va_number'] ?? '')));
+
+        return $length > $prefixLength ? $length - $prefixLength : $length;
+    }
 
     /**
      * Tim 30 Nov 2026: label dropdown yang membedakan rekening dengan nama pemilik sama, mis.

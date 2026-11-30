@@ -63,7 +63,7 @@ class GenerateMissingCustomerVirtualAccountsTest extends TestCase
 
         DB::table('bank_payments')->insert([
             'id' => 47, 'account_name' => 'PT PINK SERVICES INDONESIA', 'payment_type_name' => 'BCA VA 3727777116',
-            'is_default_va' => true, 'bank_va_number' => '00007', 'length' => 6, 'start_number' => '300000', 'end_number' => '399999',
+            'is_default_va' => true, 'bank_va_number' => '00007', 'length' => 11, 'start_number' => '300000', 'end_number' => '399999',
         ]);
         DB::table('customers')->insert([
             ['id' => 1, 'name' => 'Sudah punya VA Catalyst'],
@@ -101,5 +101,20 @@ class GenerateMissingCustomerVirtualAccountsTest extends TestCase
         DB::table('company_virtual_accounts')->insert(['account_number' => '00007300002', 'bank_payment_id' => 47]);
 
         $this->assertSame('00007300001', CompanyVirtualAccount::generateAccountNumberForBank(BankPayment::find(47)));
+    }
+
+    /**
+     * Tim 30 Nov 2026: VA Length 11 sudah termasuk prefix 00007, jadi nomor urutnya 6 digit.
+     */
+    public function test_va_length_counts_the_prefix(): void
+    {
+        $this->assertSame(6, BankPayment::find(47)->va_suffix_length);
+        $this->assertSame(6, (new BankPayment(['bank_va_number' => '', 'length' => 6]))->va_suffix_length, 'tanpa prefix = panjang penuh');
+        $this->assertSame(5, (new BankPayment(['bank_va_number' => '88997', 'length' => 5]))->va_suffix_length, 'setting lama (<= prefix) tetap panjang nomor urut');
+        $this->assertSame(0, (new BankPayment(['bank_va_number' => '00007', 'length' => null]))->va_suffix_length);
+
+        $number = CompanyVirtualAccount::generateAccountNumberForBank(BankPayment::find(47));
+        $this->assertSame(11, strlen($number));
+        $this->assertStringStartsWith('00007', $number);
     }
 }

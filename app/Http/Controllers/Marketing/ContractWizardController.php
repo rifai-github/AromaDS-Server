@@ -1333,21 +1333,12 @@ class ContractWizardController extends Controller
         // Since we are already inside a transaction in save(), we can lock the row.
         $defaultBank = \App\Models\BankPayment::where('id', $defaultBank->id)->lockForUpdate()->first();
 
-        // Calculate new number
-        $currentNumber = $defaultBank->current_number ?? 0;
-        $nextNumber = intval($currentNumber) + 1;
-        
-        // Format padded number
-        $length = $defaultBank->length ?? 5; // Default length 5 if not set
-        $paddedNumber = str_pad($nextNumber, $length, '0', STR_PAD_LEFT);
-        
-        // Construct Full VA
-        $prefix = $defaultBank->bank_va_number ?? '';
-        // Clean prefix just in case
-        $prefix = preg_replace('/\D/', '', $prefix);
-        
-        $fullVANumber = $prefix . $paddedNumber;
-        
+        // Tim 30 Nov 2026: nomor = prefix + nomor urut di Range Start..Range End, sama dengan
+        // VA manual dan VA otomatis setelah import. Dulu current_number + 1 dipad sepanjang
+        // VA Length, sehingga VA Length 11 (sudah termasuk prefix) menghasilkan 16 digit.
+        $customerForVa = Customer::find($customerId);
+        $fullVANumber = \App\Models\CompanyVirtualAccount::generateAccountNumberForBank($defaultBank, $customerForVa?->company_id ?: 7);
+
         \Log::info("Generating NEW Virtual Account for customer {$customerId}: {$fullVANumber}");
 
         // Create Company Virtual Account Record
@@ -1366,13 +1357,6 @@ class ContractWizardController extends Controller
             'updated_by' => Auth::id()
         ]);
 
-        // Update Bank Payment current number
-        // We assume 'current_number' stores the integer suffix.
-        $defaultBank->update(['current_number' => $nextNumber]);
-        // OR if current_number is string, it might be tricky. 
-        // Based on discussion: "auto generate berurutan misal 00001" -> implied integer counter.
-        // BankPayment model casts: not strict. 
-        
         return $fullVANumber;
     }
 }
