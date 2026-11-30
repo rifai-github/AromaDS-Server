@@ -5277,22 +5277,51 @@ class CatalystMasterDataImporter
                 fn ($row) => !blank($row->TransNmbr ?? null) && !blank($row->Product ?? null)
             ))
         );
-        foreach ($rows as $index => $row) {
+        // Kunci peta quotation_details diakhiri nomor urut baris sumber, padahal MKTQuotationRental
+        // dibaca tanpa ORDER BY sehingga urutannya bisa berubah antar run (BDG-SQ/26-01/0008 tidak
+        // ketemu). Dicocokkan per SQ + gedung + lantai + ruang + nama ruang + produk saja; semua
+        // baris KGI dengan kombinasi itu mendapat gabungan nomor kontrak lamanya.
+        $targetsByPrefix = [];
+        DB::table('source_import_maps')
+            ->where('source_system', self::SOURCE_SYSTEM)
+            ->where('source_table', 'MKTQuotationRental_detail')
+            ->where('target_table', 'quotation_details')
+            ->orderBy('id')
+            ->get(['source_key', 'target_id'])
+            ->each(function ($map) use (&$targetsByPrefix) {
+                $position = strrpos((string) $map->source_key, '||');
+                if ($position !== false && $map->target_id) {
+                    $targetsByPrefix[mb_strtoupper(substr($map->source_key, 0, $position))][] = (int) $map->target_id;
+                }
+            });
+
+        $oldByPrefix = [];
+        foreach ($rows as $row) {
             $old = $this->cleanString($row['OldContractNo'] ?? null);
             if (! $old) {
                 continue;
             }
-            $sqNo = $this->normalizeDocumentNumber($row['TransNmbr'] ?? null);
-            $key = $this->makeKey([
-                $sqNo,
+            $prefix = mb_strtoupper((string) $this->makeKey([
+                $this->normalizeDocumentNumber($row['TransNmbr'] ?? null),
                 $row['Building'] ?? null,
                 $row['FloorCode'] ?? null,
                 $row['RoomCode'] ?? null,
                 $row['Room'] ?? null,
                 $row['Product'] ?? null,
-                $index,
-            ]);
-            $write('quotation_details', $this->findMappedTargetId('MKTQuotationRental_detail', $key, 'quotation_details'), $old, 'quotation_details');
+            ]));
+            $oldByPrefix[$prefix][] = $old;
+        }
+        foreach ($oldByPrefix as $prefix => $numbers) {
+            $value = $this->joinOldContractNumbers($numbers);
+            $targets = array_unique($targetsByPrefix[$prefix] ?? []);
+            if (! $targets) {
+                $write('quotation_details', null, $value, 'quotation_details');
+
+                continue;
+            }
+            foreach ($targets as $targetId) {
+                $write('quotation_details', $targetId, $value, 'quotation_details');
+            }
         }
 
         $sourceRows = $this->source()->table('MKTContractDt')->whereNotNull('TransNmbr')->whereNotNull('Product')->get()->map(fn ($r) => (array) $r)->all();
