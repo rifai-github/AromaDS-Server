@@ -550,4 +550,48 @@ class ChangeRentalCompletionTest extends TestCase
         $this->assertSame(10, (int) $scenario['contractRental']->fresh()->master_rental_id);
         $this->assertSame(0, JobSchedule::where('type', 'remove')->count());
     }
+    /**
+     * Tim 30 Nov 2026: Remove job rental lama dibuat bersamaan dengan job Change Rental saat
+     * Job Advice di-post, bukan setelah job Change Rental selesai. Kontrak baru pindah saat
+     * job Change Rental selesai, dan tidak ada Remove job kedua.
+     */
+    public function test_remove_job_is_created_together_with_the_change_rental_job(): void
+    {
+        $scenario = $this->makeScenario();
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+
+        $created = $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh());
+        $this->assertCount(1, $created);
+        $this->assertSame([], $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh()), 'tidak dobel');
+
+        $removeJob = JobSchedule::where('type', 'remove')->first();
+        $this->assertSame('scheduled', $removeJob->status, 'ikut status job Change Rental');
+        $this->assertSame('2026-08-24', $removeJob->schedule_date->toDateString());
+        $removeAdviceRoom = JobAdviceRoom::find(JobScheduleRoom::where('job_schedule_id', $removeJob->id)->value('job_advice_room_id'));
+        $this->assertSame(10, (int) $removeAdviceRoom->rental_product_id, 'Remove job membawa rental lama');
+
+        // Belum selesai: kontrak belum pindah.
+        $this->assertSame(10, (int) $scenario['contractRental']->fresh()->master_rental_id);
+
+        $scenario['changeJob']->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($scenario['changeJob']->fresh());
+
+        $this->assertSame(4, (int) $scenario['contractRental']->fresh()->master_rental_id, 'kontrak pindah saat job Change Rental selesai');
+        $this->assertSame(4, (int) $scenario['oldRoom']->fresh()->rental_product_id, 'periode service ikut pindah');
+        $this->assertSame(1, JobSchedule::where('type', 'remove')->count(), 'Remove job yang sudah ada dipakai, bukan dibuat lagi');
+        $this->assertStringContainsString('[change-rental-applied:', (string) $removeJob->fresh()->internal_notes);
+
+        $this->service()->handleCompletedJob($scenario['changeJob']->fresh());
+        $this->assertSame(1, JobSchedule::where('type', 'remove')->count(), 'tetap idempotent');
+    }
+
+    public function test_change_unit_job_advice_gets_no_early_remove_job(): void
+    {
+        $scenario = $this->makeScenario();
+        $scenario['changeAdvice']->update(['type' => 'Change Unit']);
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+
+        $this->assertSame([], $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh()));
+        $this->assertSame(0, JobSchedule::where('type', 'remove')->count());
+    }
 }

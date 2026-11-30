@@ -1436,6 +1436,14 @@ class JobAdviceController extends Controller
                 }
             }
 
+            // Tim 30 Nov 2026: baris "rental lama" yang dibuat untuk Remove job otomatis Change
+            // Rental ikut dihapus; kalau tertinggal, post ulang akan menjadikannya job Change Rental.
+            \App\Models\JobAdviceRoom::where('job_advice_id', $jobAdvice->id)
+                ->whereIn('remove_job_schedule_id', $jobSchedules->pluck('id'))
+                ->whereColumn('install_job_schedule_id', 'remove_job_schedule_id')
+                ->where('notes', 'like', 'Rental lama, digantikan oleh Change Rental%')
+                ->delete();
+
             // Delete all associated Job Schedules
             $deletedCount = $jobSchedules->count();
             foreach ($jobSchedules as $jobSchedule) {
@@ -2612,6 +2620,15 @@ class JobAdviceController extends Controller
                                     $totalJobsCreated += $typedJobs->count();
                                     $sharedNumber = $typedJobs->first()->job_number;
                                     \Log::info("âœ… Created {$typedJobs->count()} {$jobAdviceType} JobSchedule(s) with shared job_number: {$sharedNumber}");
+
+                                    // Tim 30 Nov 2026: Remove job rental lama dibuat bersamaan dengan job
+                                    // Change Rental (dulu baru setelah job Change Rental selesai).
+                                    if ($jobAdviceType === 'change' && in_array($jobAdviceTypeRaw, ['change_rental', 'change rental'], true)) {
+                                        $changeRentalService = app(\App\Services\Operational\ChangeRentalCompletionService::class);
+                                        foreach ($typedJobs as $changeJob) {
+                                            $totalJobsCreated += count($changeRentalService->createRemoveJobsForNewChangeJob($changeJob, $jobAdvice));
+                                        }
+                                    }
                                 }
                             }
                             // -----------------------------------------------------

@@ -71,6 +71,76 @@ class ChangeRentalCompletionService
      * Entry point: safe to call for ANY completed job — it no-ops unless the job is a
      * completed Change Rental job, and it is idempotent per changed room.
      */
+    /**
+     * Tim 30 Nov 2026: Remove job rental lama dibuat BERSAMAAN dengan job Change Rental saat Job
+     * Advice di-post (dulu baru dibuat setelah job Change Rental selesai), supaya teknisi bisa
+     * mencabut rental lama lalu memasang rental baru dalam satu kunjungan. Perubahan kontrak dan
+     * periode service tetap terjadi saat job Change Rental selesai (handleCompletedJob), yang
+     * memakai Remove job ini alih-alih membuat yang kedua.
+     *
+     * @return list<JobSchedule> Remove job yang dibuat
+     */
+    public function createRemoveJobsForNewChangeJob(?JobSchedule $changeJob, $jobAdvice = null): array
+    {
+        if (! $changeJob) {
+            return [];
+        }
+
+        $jobAdvice = $jobAdvice ?: $changeJob->jobAdvice;
+        if (! self::isChangeRentalJob($changeJob, $jobAdvice) || ! $jobAdvice?->contract_id) {
+            return [];
+        }
+
+        $created = [];
+        $scheduleRooms = JobScheduleRoom::where('job_schedule_id', $changeJob->id)
+            ->whereNotNull('job_advice_room_id')
+            ->get();
+
+        foreach ($scheduleRooms as $scheduleRoom) {
+            $newJaRoom = JobAdviceRoom::with(['rentalProduct', 'contractRoom'])->find($scheduleRoom->job_advice_room_id);
+            $newRental = $newJaRoom?->rentalProduct;
+            if (! $newJaRoom || ! $newRental || $this->existingRemoveJob($newJaRoom)) {
+                continue;
+            }
+
+            $roomId = $newJaRoom->contractRoom?->room_id ?? $newJaRoom->room_id ?? $scheduleRoom->room_id;
+            if (! $roomId) {
+                continue;
+            }
+
+            try {
+                $removeJob = DB::transaction(function () use ($changeJob, $jobAdvice, $newJaRoom, $newRental, $roomId) {
+                    [$replacedJaRoom, , , $oldRental] = $this->resolveReplacedRental($jobAdvice, $newJaRoom, (int) $roomId, (int) $newRental->id);
+
+                    if (! $oldRental || (int) $oldRental->id === (int) $newRental->id) {
+                        return null;
+                    }
+
+                    return $this->createRemoveJobForReplacedRental(
+                        $changeJob,
+                        $jobAdvice,
+                        $newJaRoom,
+                        $replacedJaRoom,
+                        $oldRental,
+                        (int) $roomId,
+                        max(1, (int) ($newJaRoom->quantity ?: 1)),
+                        true
+                    );
+                });
+            } catch (\Throwable $e) {
+                // Job Change Rental tetap terbit; Remove job masih dibuat saat job itu selesai.
+                Log::error("Change Rental job {$changeJob->job_number}: gagal membuat Remove job awal untuk JA room {$newJaRoom->id}: ".$e->getMessage());
+                $removeJob = null;
+            }
+
+            if ($removeJob) {
+                $created[] = $removeJob;
+            }
+        }
+
+        return $created;
+    }
+
     public function handleCompletedJob(?JobSchedule $job, $jobAdvice = null): void
     {
         if (! $job) {
@@ -144,13 +214,7 @@ class ChangeRentalCompletionService
             return;
         }
 
-        $replacedJaRoom = $this->resolveReplacedJobAdviceRoom($jobAdvice, $newJaRoom, (int) $roomId, (int) $newRental->id);
-        $replacedUnit = $this->resolveReplacedUnitOnWall($jobAdvice, (int) $roomId, (int) $newRental->id);
-        $contractRental = $this->resolveContractRental($jobAdvice, (int) $roomId, $replacedJaRoom, $replacedUnit);
-
-        $oldRental = $replacedJaRoom?->rentalProduct
-            ?? ($replacedUnit?->rental_id ? MasterRental::find($replacedUnit->rental_id) : null)
-            ?? $contractRental?->masterRental;
+        [$replacedJaRoom, $replacedUnit, $contractRental, $oldRental] = $this->resolveReplacedRental($jobAdvice, $newJaRoom, (int) $roomId, (int) $newRental->id);
 
         if ($oldRental && (int) $oldRental->id === (int) $newRental->id) {
             Log::info("Change Rental job {$job->job_number}: JA room {$newJaRoom->id} already sits on rental {$newRental->id}. Nothing to change.");
@@ -176,8 +240,11 @@ class ChangeRentalCompletionService
             $remainingQuantity
         );
 
-        $removeJob = null;
-        if ($oldRental) {
+        // Tim 30 Nov 2026: Remove job biasanya sudah dibuat saat Job Advice di-post.
+        $removeJob = $this->existingRemoveJob($newJaRoom);
+        if ($removeJob) {
+            $this->markRemoveJobApplied($removeJob, $newJaRoom);
+        } elseif ($oldRental) {
             $removeJob = $this->createRemoveJobForReplacedRental(
                 $job,
                 $jobAdvice,
@@ -220,15 +287,69 @@ class ChangeRentalCompletionService
      */
     private function alreadyApplied(JobAdviceRoom $newJaRoom): bool
     {
+        $removeJob = $this->existingRemoveJob($newJaRoom);
+        if (! $removeJob) {
+            return false;
+        }
+
+        // Remove job yang dibuat saat post (Tim 30 Nov 2026) belum berarti kontrak sudah pindah;
+        // baru dianggap diterapkan setelah ditandai oleh handleCompletedJob.
+        $notes = (string) $removeJob->internal_notes;
+
+        return ! str_contains($notes, $this->preCreatedMarker($newJaRoom))
+            || str_contains($notes, $this->appliedMarker($newJaRoom));
+    }
+
+    private function existingRemoveJob(JobAdviceRoom $newJaRoom): ?JobSchedule
+    {
         return JobSchedule::whereIn(DB::raw('LOWER(type)'), ['remove', 'removal'])
             ->where('internal_notes', 'like', '%'.$this->changeMarker($newJaRoom).'%')
             ->whereNotIn(DB::raw('LOWER(status)'), ['cancelled'])
-            ->exists();
+            ->orderBy('id')
+            ->first();
+    }
+
+    private function markRemoveJobApplied(JobSchedule $removeJob, JobAdviceRoom $newJaRoom): void
+    {
+        $marker = $this->appliedMarker($newJaRoom);
+        if (str_contains((string) $removeJob->internal_notes, $marker)) {
+            return;
+        }
+
+        $removeJob->forceFill(['internal_notes' => trim($removeJob->internal_notes.' '.$marker)])->save();
     }
 
     private function changeMarker(JobAdviceRoom $newJaRoom): string
     {
         return "[change-rental-room:{$newJaRoom->id}]";
+    }
+
+    private function preCreatedMarker(JobAdviceRoom $newJaRoom): string
+    {
+        return "[change-rental-pre:{$newJaRoom->id}]";
+    }
+
+    private function appliedMarker(JobAdviceRoom $newJaRoom): string
+    {
+        return "[change-rental-applied:{$newJaRoom->id}]";
+    }
+
+    /**
+     * Rental lama yang digantikan di ruangan ini.
+     *
+     * @return array{0: ?JobAdviceRoom, 1: ?UnitOnWall, 2: ?ContractRental, 3: ?MasterRental}
+     */
+    private function resolveReplacedRental(JobAdvice $jobAdvice, JobAdviceRoom $newJaRoom, int $roomId, int $newRentalId): array
+    {
+        $replacedJaRoom = $this->resolveReplacedJobAdviceRoom($jobAdvice, $newJaRoom, $roomId, $newRentalId);
+        $replacedUnit = $this->resolveReplacedUnitOnWall($jobAdvice, $roomId, $newRentalId);
+        $contractRental = $this->resolveContractRental($jobAdvice, $roomId, $replacedJaRoom, $replacedUnit);
+
+        $oldRental = $replacedJaRoom?->rentalProduct
+            ?? ($replacedUnit?->rental_id ? MasterRental::find($replacedUnit->rental_id) : null)
+            ?? $contractRental?->masterRental;
+
+        return [$replacedJaRoom, $replacedUnit, $contractRental, $oldRental];
     }
 
     /**
@@ -583,7 +704,8 @@ class ChangeRentalCompletionService
         ?JobAdviceRoom $replacedJaRoom,
         MasterRental $oldRental,
         int $roomId,
-        int $changedQuantity = 1
+        int $changedQuantity = 1,
+        bool $preCreated = false
     ): ?JobSchedule {
         $scheduleDate = $changeJob->schedule_date ?? now()->toDateString();
 
@@ -602,7 +724,8 @@ class ChangeRentalCompletionService
         $removeJob = JobSchedule::create([
             'job_number' => $jobNumber,
             'type' => 'remove',
-            'status' => 'new_job',
+            // Dibuat bersamaan saat post: ikut status job Change Rental-nya.
+            'status' => $preCreated ? ($changeJob->status ?: 'scheduled') : 'new_job',
             'job_advice_id' => $jobAdvice->id,
             'building_id' => $changeJob->building_id,
             'building_name' => $changeJob->building_name,
@@ -617,11 +740,12 @@ class ChangeRentalCompletionService
             'material_checked' => true,
             'material_checked_at' => now(),
             'internal_notes' => sprintf(
-                'Auto-created Remove job for rental "%s" replaced by Change Rental %s (JA %s). %s',
+                'Auto-created Remove job for rental "%s" replaced by Change Rental %s (JA %s). %s%s',
                 $oldRental->rental_name,
                 $changeJob->job_number,
                 $jobAdvice->job_advice_number,
-                $this->changeMarker($newJaRoom)
+                $this->changeMarker($newJaRoom),
+                $preCreated ? ' '.$this->preCreatedMarker($newJaRoom) : ''
             ),
             'created_by' => $this->actorId(),
             'updated_by' => $this->actorId(),
