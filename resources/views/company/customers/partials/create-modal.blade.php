@@ -220,7 +220,7 @@
                             <select id="create_default_bank_payment_id" name="default_bank_payment_id" class="w-full px-3 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all h-[42px] select2">
                                 <option value="">Select Bank Payment</option>
                                 @foreach($bankPayments as $bankPayment)
-                                    <option value="{{ $bankPayment->id }}">{{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->account_name }} ({{ $bankPayment->account_number }})</option>
+                                    <option value="{{ $bankPayment->id }}">{{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->option_label }} ({{ $bankPayment->account_number }})</option>
                                 @endforeach
                             </select>
                         </div>

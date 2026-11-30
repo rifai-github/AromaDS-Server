@@ -3002,7 +3002,7 @@ function loadBankPayments(selectElement, defaultId = null) {
                 data.bankPayments.forEach(payment => {
                     const option = document.createElement('option');
                     option.value = payment.id;
-                    option.textContent = `${payment.bank?.name || 'Bank'} - ${payment.account_name} (${payment.account_number})`;
+                    option.textContent = `${payment.bank?.name || 'Bank'} - ${payment.option_label || payment.account_name} (${payment.account_number})`;
                     selectElement.appendChild(option);
                 });
                 

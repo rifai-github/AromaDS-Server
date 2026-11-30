@@ -80,6 +80,7 @@ class BankPaymentController extends Controller
             'bank_id' => 'required|exists:banks,id',
             'branch_name' => 'required|string|max:255',
             'account_name' => 'required|string|max:255',
+            'payment_type_name' => 'nullable|string|max:255',
             'account_number' => 'required|string|max:50',
             'address' => 'nullable|string',
             'phone' => 'nullable|string|max:20',
@@ -106,6 +107,7 @@ class BankPaymentController extends Controller
                 'bank_id' => $request->bank_id,
                 'branch_name' => $request->branch_name,
                 'account_name' => $request->account_name,
+                'payment_type_name' => $request->payment_type_name,
                 'account_number' => $request->account_number,
                 'address' => $request->address,
                 'phone' => $request->phone,
@@ -196,6 +198,7 @@ class BankPaymentController extends Controller
             'bank_id' => 'required|exists:banks,id',
             'branch_name' => 'required|string|max:255',
             'account_name' => 'required|string|max:255',
+            'payment_type_name' => 'nullable|string|max:255',
             'account_number' => 'required|string|max:50',
             'address' => 'nullable|string',
             'phone' => 'nullable|string|max:20',
@@ -241,6 +244,7 @@ class BankPaymentController extends Controller
             $bankPayment->bank_id = $request->bank_id;
             $bankPayment->branch_name = $request->branch_name;
             $bankPayment->account_name = $request->account_name;
+            $bankPayment->payment_type_name = $request->payment_type_name;
             $bankPayment->account_number = $request->account_number;
             $bankPayment->address = $request->address;
             $bankPayment->phone = $request->phone;

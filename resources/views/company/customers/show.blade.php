@@ -723,7 +723,7 @@
                                     <option value="">Pilih Bank Payment</option>
                                     @foreach($bankPayments as $bankPayment)
                                         <option value="{{ $bankPayment->id }}" {{ $customer->default_bank_payment_id == $bankPayment->id ? 'selected' : '' }}>
-                                            {{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->account_name }} ({{ $bankPayment->account_number }})
+                                            {{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->option_label }} ({{ $bankPayment->account_number }})
                                         </option>
                                     @endforeach
                                 </select>

@@ -1218,7 +1218,7 @@
                             <select id="create_default_bank_payment_id" name="default_bank_payment_id" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                                 <option value="">Pilih Bank Payment</option>
                                 @foreach($bankPayments as $bankPayment)
-                                    <option value="{{ $bankPayment->id }}">{{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->account_name }} ({{ $bankPayment->account_number }})</option>
+                                    <option value="{{ $bankPayment->id }}">{{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->option_label }} ({{ $bankPayment->account_number }})</option>
                                 @endforeach
                             </select>
                             <small class="text-gray-500 text-xs mt-1 block">Bank default untuk pembayaran</small>
@@ -1634,7 +1634,7 @@
                             <select id="edit_default_bank_payment_id" name="default_bank_payment_id" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                                 <option value="">Pilih Bank Payment</option>
                                 @foreach($bankPayments as $bankPayment)
-                                    <option value="{{ $bankPayment->id }}">{{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->account_name }} ({{ $bankPayment->account_number }})</option>
+                                    <option value="{{ $bankPayment->id }}">{{ $bankPayment->bank->name ?? '' }} - {{ $bankPayment->option_label }} ({{ $bankPayment->account_number }})</option>
                                 @endforeach
                             </select>
                             <small class="text-gray-500 text-xs mt-1 block">Bank default untuk pembayaran</small>
@@ -2123,7 +2123,7 @@ function populateViewModal(customer) {
     // Default Bank Payment
     if (customer.default_bank_payment && customer.default_bank_payment.bank) {
         document.getElementById('viewDefaultBankPayment').textContent = 
-            `${customer.default_bank_payment.bank.name} - ${customer.default_bank_payment.account_name} (${customer.default_bank_payment.account_number})`;
+            `${customer.default_bank_payment.bank.name} - ${customer.default_bank_payment.option_label || customer.default_bank_payment.account_name} (${customer.default_bank_payment.account_number})`;
     } else {
         document.getElementById('viewDefaultBankPayment').textContent = '-';
     }

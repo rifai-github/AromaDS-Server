@@ -890,7 +890,7 @@
                                         data-prefix="{{ $bank->bank_va_number }}"
                                         data-length="{{ $bank->length }}"
                                         {{ (isset($defaultBank) && $defaultBank->id == $bank->id) ? 'selected' : '' }}>
-                                        {{ $bank->bank->name ?? 'Bank' }} - {{ $bank->account_name }}
+                                        {{ $bank->bank->name ?? 'Bank' }} - {{ $bank->option_label }}
                                     </option>
                                 @endforeach
                             </select>
@@ -1310,7 +1310,7 @@ function openEditModal(id) {
                                     <select name="bank_payment_id" class="form-input" required onchange="handleEditBankChange(this)">
                                         <option value="">Pilih Bank Payment</option>
                                         ${data.banks.map(bank => 
-                                            `<option value="${bank.id}" data-prefix="${String(bank.bank_va_number || '').replace(/\D/g, '')}" data-length="${parseInt(bank.length) || 0}" ${bank.id == account.bank_payment_id ? 'selected' : ''}>${bank.account_name}${bank.is_active ? '' : ' (Nonaktif)'}</option>`
+                                            `<option value="${bank.id}" data-prefix="${String(bank.bank_va_number || '').replace(/\D/g, '')}" data-length="${parseInt(bank.length) || 0}" ${bank.id == account.bank_payment_id ? 'selected' : ''}>${bank.option_label || bank.account_name}${bank.is_active ? '' : ' (Nonaktif)'}</option>`
                                         ).join('')}
                                     </select>
                                 </div>

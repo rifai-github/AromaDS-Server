@@ -14,6 +14,7 @@ class BankPayment extends Model
     protected $fillable = [
         'bank_id',
         'account_name',
+        'payment_type_name',
         'account_number',
         'branch_name',
         'address',
@@ -34,6 +35,22 @@ class BankPayment extends Model
         'is_active' => 'boolean',
         'is_default_va' => 'boolean',
     ];
+
+    protected $appends = ['option_label'];
+
+    /**
+     * Tim 30 Nov 2026: label dropdown yang membedakan rekening dengan nama pemilik sama, mis.
+     * "BCA VA 3727777116 - PT PINK SERVICES INDONESIA" (tanpa nama bank; tampilan menambahkannya).
+     */
+    public function getOptionLabelAttribute(): string
+    {
+        $typeName = trim((string) ($this->attributes['payment_type_name'] ?? ''));
+        $accountName = trim((string) ($this->attributes['account_name'] ?? ''));
+
+        return $typeName !== '' && $typeName !== $accountName
+            ? $typeName.($accountName !== '' ? ' - '.$accountName : '')
+            : $accountName;
+    }
 
     // Relationships
     public function bank()

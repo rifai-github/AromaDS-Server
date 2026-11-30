@@ -312,7 +312,7 @@
                             <td class="text-center" onclick="event.stopPropagation()">
                                 <input type="checkbox" class="row-checkbox" value="{{ $payment->id }}">
                             </td>
-                            <td class="font-medium" style="color: #214589;">{{ $payment->account_name }}</td>
+                            <td class="font-medium" style="color: #214589;">{{ $payment->option_label }}</td>
                             <td>{{ $payment->account_number }}</td>
                             <td>{{ $payment->bank->bank_name ?? '-' }}</td>
                             <td>{{ $payment->branch_name ?? '-' }}</td>
@@ -432,6 +432,10 @@
                             <p class="font-bold text-[#214589] border-b pb-1">${data.account_name}</p>
                         </div>
                         <div>
+                            <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Payment Type Name</label>
+                            <p class="font-bold text-[#214589] border-b pb-1">${data.payment_type_name || '-'}</p>
+                        </div>
+                        <div>
                             <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Account Number</label>
                             <p class="font-bold text-[#214589] border-b pb-1">${data.account_number}</p>
                         </div>
@@ -485,6 +489,10 @@
                 <div class="form-group">
                     <label class="block text-sm font-semibold mb-1">Account Name *</label>
                     <input type="text" name="account_name" class="w-full p-2 border rounded-md" required>
+                </div>
+                <div class="form-group">
+                    <label class="block text-sm font-semibold mb-1">Payment Type Name</label>
+                    <input type="text" name="payment_type_name" class="w-full p-2 border rounded-md" maxlength="255" placeholder="mis. BCA VA 3727777116 (nama tipe pembayaran Catalyst)">
                 </div>
                 <div class="form-group">
                     <label class="block text-sm font-semibold mb-1">Account Number *</label>
@@ -560,6 +568,7 @@
                 form.bank_id.value = data.bank_id || '';
                 form.branch_name.value = data.branch_name || '';
                 form.account_name.value = data.account_name || '';
+                form.payment_type_name.value = data.payment_type_name || '';
                 form.account_number.value = data.account_number || '';
                 form.phone.value = data.phone || '';
                 form.fax.value = data.fax || '';

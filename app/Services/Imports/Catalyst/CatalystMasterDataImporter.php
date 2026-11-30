@@ -389,6 +389,26 @@ class CatalystMasterDataImporter
      * yang kolom Bank-nya kosong (PMBCA, PMBDG, ...) dicoba dari nama bank di PayName.
      * Kas, giro, DP, dan akun non-bank (FgMode selain B) bukan rekening, jadi dilewati.
      */
+    /**
+     * PayCode -> PayName MsPayType (FgMode B), untuk bank-payments:backfill-payment-type-name.
+     *
+     * @return array<string, string>
+     */
+    public function sourcePaymentTypeNames(): array
+    {
+        $names = [];
+        foreach ($this->source()->table('MsPayType')->get() as $row) {
+            $row = (array) $row;
+            $code = $this->makeKey($row['PayCode'] ?? null);
+            $name = $this->cleanString($row['PayName'] ?? null);
+            if ($code && $name && Str::upper($this->cleanString($row['FgMode'] ?? null) ?? '') === 'B') {
+                $names[$code] = $name;
+            }
+        }
+
+        return $names;
+    }
+
     protected function bank_payments(): array
     {
         if (!Schema::hasTable('bank_payments')) {
@@ -421,6 +441,9 @@ class CatalystMasterDataImporter
                 'account_name' => $this->cleanString($row['NamaRekening'] ?? null)
                     ?: $this->cleanString($row['PayName'] ?? null)
                     ?: $payCode,
+                // Tim 30 Nov 2026: PayName ("BCA VA 3727777116") membedakan rekening dengan
+                // NamaRekening sama di dropdown Bank Payment.
+                'payment_type_name' => $this->cleanString($row['PayName'] ?? null),
                 'branch_name' => $this->cleanString($row['BankBranch'] ?? null),
                 'address' => $this->cleanString($row['BankAddr'] ?? null),
                 'phone' => $this->normalizePhoneLike($row['BankPhone'] ?? null),
