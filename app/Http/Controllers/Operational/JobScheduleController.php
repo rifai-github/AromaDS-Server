@@ -4715,6 +4715,16 @@ class JobScheduleController extends Controller
                 $updatePayload['status'] = $restoreStatus;
             }
 
+            // Tim 30 Nov 2026 (jawaban 1 Des): job hasil import Catalyst dikecualikan dari penagihan
+            // (catalyst_backfill_at) supaya tidak tertagih dobel. Bila BA date-nya diganti user, itu
+            // tanda job memang mau ditagih ulang di KGI: lepaskan tandanya supaya invoice terbentuk
+            // otomatis (atau lewat Regenerate).
+            if (!empty($jobSchedule->catalyst_backfill_at)) {
+                $updatePayload['catalyst_backfill_at'] = null;
+                $updatePayload['internal_notes'] .= "
+[CATALYST_REBILL] Job import Catalyst dibuka untuk ditagih di KGI (import " . \Carbon\Carbon::parse($jobSchedule->catalyst_backfill_at)->format('Y-m-d') . ") karena BA Date diganti.";
+            }
+
             $jobSchedule->update($updatePayload);
 
             $jobSchedule->refresh();

@@ -111,6 +111,7 @@ class JobDateContractAndBaDateGuardTest extends TestCase
             $table->date('ba_date')->nullable();
             $table->string('ba_number')->nullable();
             $table->text('internal_notes')->nullable();
+            $table->timestamp('catalyst_backfill_at')->nullable();
             $table->foreignId('updated_by')->nullable();
             $table->timestamps();
             $table->softDeletes();
@@ -344,6 +345,29 @@ class JobDateContractAndBaDateGuardTest extends TestCase
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame('2026-09-20', $jobSchedule->fresh()->ba_date->format('Y-m-d'));
+    }
+
+    /**
+     * Tim 30 Nov 2026 (jawaban 1 Des): job import Catalyst dikecualikan dari penagihan. BA date
+     * yang diganti user = job mau ditagih ulang di KGI, jadi tanda import dilepas.
+     */
+    public function test_changing_ba_date_of_an_imported_job_makes_it_billable(): void
+    {
+        Carbon::setTestNow('2026-09-20 09:00:00');
+
+        $jobSchedule = $this->seedDoneJobWithAssignDate('2026-09-10');
+        $jobSchedule->forceFill(['catalyst_backfill_at' => '2026-11-29 10:00:00'])->save();
+        $this->grantBaDatePermission();
+
+        $request = Request::create('/operational/job-schedules/1/ba-date', 'POST', ['ba_date' => '2026-09-15']);
+        $request->headers->set('Accept', 'application/json');
+
+        $response = app(JobScheduleController::class)->updateBaDate($request, $jobSchedule);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $fresh = $jobSchedule->fresh();
+        $this->assertNull($fresh->catalyst_backfill_at, 'job import kini ikut penagihan KGI');
+        $this->assertStringContainsString('[CATALYST_REBILL]', (string) $fresh->internal_notes);
     }
 
     // ----- helpers -----
