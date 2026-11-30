@@ -253,8 +253,18 @@ class JobAdviceChangeRentalRoomAvailabilityTest extends TestCase
         parent::tearDown();
     }
 
+    /** Unit rental lama sudah terpasang di room itu (syarat Change Rental, Tim 30 Nov 2026). */
+    private function installUnitOnWall(): void
+    {
+        DB::table('unit_on_walls')->insert([
+            'customer_id' => 10, 'contract_id' => 20, 'contract_room_id' => 50, 'room_id' => 40,
+            'serial_number' => 'DIFF-OLD-01', 'status' => 'active', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     public function test_change_rental_still_offers_a_room_already_used_by_another_job_advice(): void
     {
+        $this->installUnitOnWall();
         $response = $this->getJson('/api/contracts/20/for-job-advice?type=change_rental');
 
         $response->assertOk()
@@ -267,11 +277,46 @@ class JobAdviceChangeRentalRoomAvailabilityTest extends TestCase
 
     public function test_change_rental_with_a_space_in_the_type_behaves_the_same(): void
     {
+        $this->installUnitOnWall();
         $response = $this->getJson('/api/contracts/20/for-job-advice?type=change%20rental');
 
         $response->assertOk()
             ->assertJsonCount(1, 'contract_rooms')
             ->assertJsonPath('contract_rooms.0.id', 50);
+    }
+
+    /**
+     * Tim 30 Nov 2026: Change Rental hanya menawarkan room yang unitnya sudah terpasang.
+     */
+    public function test_change_rental_hides_a_room_whose_unit_is_not_installed_yet(): void
+    {
+        Schema::create('job_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_number')->nullable();
+            $table->string('type')->nullable();
+            $table->string('status')->nullable();
+            $table->foreignId('job_advice_id')->nullable();
+            $table->foreignId('room_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        try {
+            $this->getJson('/api/contracts/20/for-job-advice?type=change_rental')
+                ->assertOk()
+                ->assertJsonCount(0, 'contract_rooms');
+
+            // Install sudah selesai (tanpa data unit on wall) juga dihitung terpasang.
+            DB::table('job_schedules')->insert([
+                'job_number' => 'JKT-IR/26-05/0001', 'type' => 'install', 'status' => 'done_job',
+                'job_advice_id' => 80, 'room_id' => 40, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->getJson('/api/contracts/20/for-job-advice?type=change_rental')
+                ->assertOk()
+                ->assertJsonCount(1, 'contract_rooms');
+        } finally {
+            Schema::dropIfExists('job_schedules');
+        }
     }
 
     public function test_install_still_hides_a_room_already_used_by_another_job_advice(): void

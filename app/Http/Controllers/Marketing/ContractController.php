@@ -1460,9 +1460,12 @@ class ContractController extends Controller
             $typeLower = strtolower((string) $type);
             $shouldIncludeUsedRooms = $type && in_array(strtolower($type), ['extra', 'change', 'complain', 'remove', 'change_unit', 'change unit', 'change_rental', 'change rental', 'removal', 'service']);
             $isServiceJobAdvice = $typeLower === 'service';
+            // Tim 30 Nov 2026: Change Rental hanya untuk room yang unitnya sudah terpasang (on wall /
+            // install selesai), sama seperti syarat Service. Room yang belum terpasang disembunyikan.
+            $isChangeRentalJobAdvice = in_array($typeLower, ['change_rental', 'change rental'], true);
 
             $contractRooms = $contract->contractRooms
-                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $id) {
+                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $isChangeRentalJobAdvice, $id) {
                     // Only include rooms that exist
                     // If shouldIncludeUsedRooms is true, we ignore the used filtering
                     if ($contractRoom->room === null) {
@@ -1473,7 +1476,7 @@ class ContractController extends Controller
                         return false;
                     }
 
-                    if ($isServiceJobAdvice) {
+                    if ($isServiceJobAdvice || $isChangeRentalJobAdvice) {
                         // JA migrasi = bukti install lama dari Catalyst. Migrasi tidak
                         // membawa job schedule maupun unit-on-wall, jadi tanpa ini tidak
                         // ada satu pun room kontrak lama yang lolos syarat Service.
