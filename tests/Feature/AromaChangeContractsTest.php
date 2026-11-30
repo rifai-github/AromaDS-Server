@@ -72,4 +72,34 @@ class AromaChangeContractsTest extends TestCase
         $this->assertSame(20, $payload[0]['id']);
         $this->assertSame('SBY-CA/26-06/0001 - Abadi Company', $payload[0]['text']);
     }
+
+    /**
+     * Tim 30 Nov 2026: daftar kontrak Aroma Change dulu tanpa Hirarki Data — user mana pun
+     * (termasuk admin) melihat 20 kontrak terbaru semua cabang.
+     */
+    public function test_contract_options_go_through_the_data_hierarchy_filter(): void
+    {
+        Schema::table('contracts', fn (Blueprint $table) => $table->foreignId('created_by')->nullable());
+        DB::table('contracts')->where('id', 20)->update(['created_by' => 5]);
+        DB::table('contracts')->insert([
+            'id' => 21, 'contract_number' => 'SMG-AG/26-12/0005', 'customer_id' => 10,
+            'contract_status' => 'active', 'status' => 'active', 'created_by' => 9,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        // Hirarki Data palsu: hanya kontrak buatan user 5.
+        $controller = new class extends AromaChangeController
+        {
+            protected function applyContractListAccess($query)
+            {
+                return $query->where('created_by', 5);
+            }
+        };
+
+        $payload = $controller->getContracts(Request::create('/marketing/aroma-changes/get-contracts', 'GET'))->getData(true);
+        $this->assertSame([20], array_column($payload, 'id'));
+
+        $payload = $controller->getContracts(Request::create('/marketing/aroma-changes/get-contracts', 'GET', ['search' => 'SMG']))->getData(true);
+        $this->assertSame([], $payload, 'kontrak di luar Hirarki Data tidak bisa dicari');
+    }
 }

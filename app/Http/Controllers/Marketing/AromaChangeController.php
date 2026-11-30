@@ -99,9 +99,7 @@ class AromaChangeController extends Controller
             ]);
         }
 
-        $activeContracts = $this->getActiveContractOptions();
-
-        return view('marketing.aroma-changes.index', compact('changes', 'stats', 'activeContracts'));
+        return view('marketing.aroma-changes.index', compact('changes', 'stats'));
     }
 
     /**
@@ -124,7 +122,9 @@ class AromaChangeController extends Controller
                     'quotation.quotationRooms.aromaProduct.packagingSize'
                 ]);
 
-            $contract = $contractQuery->find($request->contract_id);
+            $contract = $this->isContractAccessible($request->contract_id)
+                ? $contractQuery->find($request->contract_id)
+                : null;
 
             if (!$contract) {
                 return response()->json([
@@ -242,6 +242,30 @@ class AromaChangeController extends Controller
         return response()->json($aromaProducts);
     }
 
+    /**
+     * Hirarki Data untuk kontrak, sama dengan daftar Kontrak (ContractController::index).
+     */
+    protected function applyContractListAccess($query)
+    {
+        // Route selalu di belakang auth; tanpa user (mis. dipanggil dari test/console) tidak difilter.
+        if (! Auth::user()) {
+            return $query;
+        }
+
+        return $this->applyAccessControlFilter($query, null, 'created_by', 'marketing_id', $this->explicitBranchAccessField('quotation.branch_id'), null, null);
+    }
+
+    private function isContractAccessible($contractId): bool
+    {
+        if (! $contractId) {
+            return false;
+        }
+
+        return $this->applyContractListAccess(Contract::withoutGlobalScopes()->whereNull('deleted_at'))
+            ->whereKey($contractId)
+            ->exists();
+    }
+
     protected function getActiveContractOptions(?string $search = null, int $limit = 50)
     {
         $activeStatuses = ['active', 'approved', 'aktif', 'Approved', 'Active', 'Aktif'];
@@ -255,6 +279,10 @@ class AromaChangeController extends Controller
             })
             ->select('id', 'contract_number', 'customer_id', 'contract_status', 'status')
             ->orderBy('id', 'desc');
+
+        // Tim 30 Nov 2026: daftar kontrak dulu tanpa Hirarki Data (semua user, termasuk yang
+        // hanya boleh melihat datanya sendiri/cabangnya, melihat 20 kontrak terbaru semua cabang).
+        $query = $this->applyContractListAccess($query);
 
         if ($search) {
             $customersHasCompanyName = Schema::hasColumn('customers', 'company_name');
@@ -291,6 +319,14 @@ class AromaChangeController extends Controller
             'change_reason' => 'required|string|max:1000',
             'change_description' => 'nullable|string|max:2000'
         ]);
+
+        // Tim 30 Nov 2026: kontrak di luar Hirarki Data user tidak bisa dipakai.
+        if (! $this->isContractAccessible($request->contract_id)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kontrak tidak ditemukan atau di luar hak akses Anda.',
+            ], 403);
+        }
 
         try {
             DB::beginTransaction();

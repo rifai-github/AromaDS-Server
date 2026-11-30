@@ -840,7 +840,6 @@
 @push('scripts')
 <script>
 const aromaChangeBootstrap = {
-    contracts: @json(($activeContracts ?? collect())->values()),
     aromas: [],
 };
 
@@ -859,9 +858,20 @@ function openCreateModal() {
 function closeCreateModal() {
     $('#createAromaModal').removeClass('show');
     $('#createAromaForm')[0].reset();
+    $('#contractSelect').val(null).trigger('change.select2');
     $('#contractInfo').hide();
-    $('#currentAromaInfo').hide();
     $('#roomSelect').prop('disabled', true).html('<option value="">Select contract first...</option>');
+    resetRoomDependentFields();
+}
+
+// Tim 30 Nov 2026: Current Aroma, pilihan aroma baru, dan jadwal milik ruangan sebelumnya dulu
+// tetap tampil setelah kontrak/ruangan diganti (aroma kontrak lain "nyangkut").
+function resetRoomDependentFields() {
+    $('#currentAromaInfo').hide();
+    $('#currentAromaContent').empty();
+    $('#aromaGradeWarning').remove();
+    $('#effectiveScheduleSelect').html('<option value="">Start from immediate next service...</option>');
+    populateAromaOptions(aromaChangeBootstrap.aromas || []);
 }
 
 // Close view modal
@@ -905,27 +915,33 @@ function loadAromas() {
     });
 }
 
+// Tim 30 Nov 2026: kontrak dicari ke server (ikut Hirarki Data), tidak lagi hanya 20-50 kontrak
+// terbaru yang dimuat sekali.
 function loadContracts() {
-    if (Array.isArray(aromaChangeBootstrap.contracts) && aromaChangeBootstrap.contracts.length > 0) {
-        populateContractOptions(aromaChangeBootstrap.contracts);
-        return;
+    const select = $('#contractSelect');
+    if (select.hasClass('select2-hidden-accessible')) {
+        select.select2('destroy');
     }
-
-    $.ajax({
-        url: '/marketing/aroma-changes/get-contracts',
-        method: 'GET',
-        dataType: 'json',
-        success: function(response) {
-            let contracts = Array.isArray(response)
-                ? response
-                : (Array.isArray(response?.data) ? response.data : []);
-
-            aromaChangeBootstrap.contracts = contracts;
-            populateContractOptions(contracts);
-        },
-        error: function(xhr) {
-            console.error('Error loading contracts:', xhr);
-            alert('Error loading contracts. Please refresh the page.');
+    select.empty().append('<option value="">Select contract...</option>');
+    select.select2({
+        dropdownParent: select.closest('.mktg-modal').find('.mktg-dialog'),
+        width: '100%',
+        placeholder: 'Cari nomor kontrak / customer...',
+        allowClear: true,
+        ajax: {
+            url: '{{ route("marketing.aroma-changes.get-contracts") }}',
+            dataType: 'json',
+            delay: 250,
+            data: params => ({ search: params.term || '' }),
+            processResults: function(response) {
+                const contracts = Array.isArray(response) ? response : (Array.isArray(response?.data) ? response.data : []);
+                return { results: contracts.map(contract => ({ id: contract.id, text: contract.text })) };
+            },
+            error: function(xhr) {
+                if (xhr.statusText !== 'abort') {
+                    console.error('Error loading contracts:', xhr);
+                }
+            }
         }
     });
 }
@@ -934,7 +950,8 @@ function loadContracts() {
 $(document).on('change', '#contractSelect', function() {
     const contractId = $(this).val();
     const roomSelect = $('#roomSelect');
-    
+    resetRoomDependentFields();
+
     if (contractId) {
         roomSelect.prop('disabled', false).html('<option value="">Loading rooms...</option>');
         
@@ -1020,7 +1037,12 @@ $(document).on('change', '#roomSelect', function() {
     const aromaSku = selectedOption.data('aroma-sku');
     const aromaPackagingSize = selectedOption.data('aroma-packaging-size');
     const brandLine = selectedOption.data('aroma-brand-line') || '';
-    
+
+    if (!selectedOption.val()) {
+        resetRoomDependentFields();
+        return;
+    }
+
     if (aromaCode || aromaName) {
         $('#currentAromaContent').html(`
             <i class="fas fa-spray-can"></i> 
