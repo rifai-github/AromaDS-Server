@@ -152,9 +152,10 @@ class Uat19NovContractAndAuditTest extends TestCase
         // Jawaban klien 26 Nov 2026: aturan tunggal di User::canSeePicInfo() (Survey, SQ, Kontrak).
         $this->assertStringContainsString('$canSeePicInfo = \App\Models\User::currentCanSeePicInfo();', $view);
         $this->assertMatchesRegularExpression('/@if\(\$canSeePicInfo\)\s*<td>\{\{ \$email \}\}<\/td>\s*<td>\{\{ \$phone1 \}\}<\/td>\s*@endif/', str_replace("\r\n", "\n", $view));
-        // 3 di tabel Billing Group + 1 di modal edit Additional Info (PIC Service Email).
-        $this->assertSame(4, substr_count($view, '@if($canSeePicInfo)'));
-        $this->assertMatchesRegularExpression('/@if\(\$canSeePicInfo\)\s*<input type="email" name="pic_service_email"/', $view);
+        // 3 di tabel Billing Group + 1 di modal edit Additional Info (PIC Service Email) + Tim 30 Nov
+        // 2026: Email/Phone customer dan tampilan PIC Service Email tidak dirender sama sekali.
+        $this->assertSame(6, substr_count($view, '@if($canSeePicInfo)'));
+        $this->assertMatchesRegularExpression('/@if\(\$canSeePicInfo\)\s*<div class="col-md-6 mb-3">\s*<label class="form-label">PIC Service \(Email\)<\/label>\s*<input type="email" name="pic_service_email"/', $view);
 
         // Tanpa izin, server tidak menimpa pic_service_email saat Additional Info disimpan.
         $controller = file_get_contents(app_path('Http/Controllers/Marketing/ContractController.php'));
