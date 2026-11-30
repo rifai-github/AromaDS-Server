@@ -314,6 +314,21 @@
                                         <div class="quotation-field-label">Jenis Penawaran</div>
                                         <div class="quotation-field-value">{{ ucfirst($quotation->quotation_type) }}</div>
                                     </div>
+                                    @php
+                                        // Tim 30 Nov 2026: SQ renewal hasil import yang kontrak lamanya sudah berakhir
+                                        // (tidak diimport) tetap menampilkan nomor kontrak lamanya, tanpa link.
+                                        $sqOldContractNumbers = $quotation->quotation_type === 'renewal' && ! $quotation->existing_contract_id
+                                            ? $quotation->quotationDetails->pluck('old_contract_number')
+                                                ->flatMap(fn ($value) => array_map('trim', explode(',', (string) $value)))
+                                                ->filter()->unique()->sort()->values()
+                                            : collect();
+                                    @endphp
+                                    @if($sqOldContractNumbers->isNotEmpty())
+                                    <div class="quotation-field">
+                                        <div class="quotation-field-label">Nomor Contract</div>
+                                        <div class="quotation-field-value">{{ $sqOldContractNumbers->implode(', ') }} <small class="text-muted">(kontrak lama tidak ada di sistem)</small></div>
+                                    </div>
+                                    @endif
                                     @if($quotation->quotation_type === 'renewal' && $quotation->existing_contract_id)
                                     <div class="quotation-field">
                                         <div class="quotation-field-label">Nomor Contract</div>
@@ -504,6 +519,9 @@
                                             <th data-column="specification">Spesifikasi</th>
                                             <th data-column="remark">Remark</th>
                                             <th data-column="masterRental.name">Rental</th>
+                                            @if($quotation->quotation_type === 'renewal')
+                                            <th data-column="old_contract_number">Old Contract</th>
+                                            @endif
                                             <th data-column="qty" data-type="numeric">Qty</th>
                                             <th data-column="qty_free" data-type="numeric">Qty Free</th>
                                             <th data-column="rental_price" data-type="numeric">Harga Rental / TOP</th>
@@ -774,6 +792,9 @@
                                                 @endif
                                             </td>
                                             <td>{{ $displayRentalName }}</td>
+                                            @if($quotation->quotation_type === 'renewal')
+                                            <td>{{ ($detail->old_contract_number ?: $quotation->existingContract?->contract_number) ?: '-' }}</td>
+                                            @endif
                                             <td>{{ $detail->quantity ?? '-' }}</td>
                                             <td>{{ $detail->qty_free ?? 0 }}</td>
                                             <td>{{ currency_symbol() }} {{ number_format($detail->unit_price ?? 0, 0, ',', '.') }}</td>
@@ -788,7 +809,7 @@
                                         </tr>
                                         @empty
                                         <tr>
-                                            <td colspan="{{ $quotation->status === 'draft' ? '12' : '11' }}" class="text-center text-muted">
+                                            <td colspan="{{ ($quotation->status === 'draft' ? 12 : 11) + ($quotation->quotation_type === 'renewal' ? 1 : 0) }}" class="text-center text-muted">
                                                 <i class="fas fa-info-circle me-2"></i>
                                                 No quotation details found.
                                             </td>
@@ -797,7 +818,7 @@
                                     </tbody>
                                     <tfoot>
                                         <tr>
-                                            <td colspan="10"><strong>Sub Total</strong></td>
+                                            <td colspan="{{ $quotation->quotation_type === 'renewal' ? 11 : 10 }}"><strong>Sub Total</strong></td>
                                             <td><strong>{{ currency_symbol() }} {{ number_format($quotation->total_amount ?? 0, 0, ',', '.') }}</strong></td>
                                             @if($quotation->status === 'draft')
                                             <td></td>
@@ -808,7 +829,7 @@
                                             <td><strong>{{ currency_symbol() }} {{ number_format($quotation->tax_amount ?? 0, 0, ',', '.') }}</strong></td>
                                         </tr> -->
                                         <tr>
-                                            <td colspan="10"><strong>Grand Total</strong></td>
+                                            <td colspan="{{ $quotation->quotation_type === 'renewal' ? 11 : 10 }}"><strong>Grand Total</strong></td>
                                             <td><strong>{{ currency_symbol() }} {{ number_format($quotation->grand_total ?? 0, 0, ',', '.') }}</strong></td>
                                             @if($quotation->status === 'draft')
                                             <td></td>

@@ -1318,6 +1318,7 @@
                                             <th data-column="room.room_type">Room Type</th>
                                             <th data-column="room.floor">Floor</th>
                                             <th data-column="masterRental.rental_name">Rental Name</th>
+                                            <th data-column="old_contract_number">Old Contract</th>
                                             <th data-column="quantity">Qty</th>
                                             <th data-column="qty_free">Qty Free</th>
                                             <th data-column="unit_price">Price / TOP</th>
@@ -1326,6 +1327,13 @@
                                         </tr>
                                     </thead>
                                     <tbody>
+                                        @php
+                                            // Tim 30 Nov 2026: nomor kontrak lama per baris (teks, walau kontraknya
+                                            // tidak ada di KGI). Kontrak renewal buatan KGI memakai kontrak lama SQ-nya.
+                                            $renewalOldContractNumber = ($contract->quotation?->quotation_type === 'renewal')
+                                                ? $contract->quotation?->existingContract?->contract_number
+                                                : null;
+                                        @endphp
                                         @forelse($roomRentalRows as $index => $row)
                                         @php
                                             $rowRoom = $row['room'];
@@ -1380,6 +1388,7 @@
                                                     <span class="text-muted">-</span>
                                                 @endif
                                             </td>
+                                            <td>{{ ($rowRental?->old_contract_number ?: $renewalOldContractNumber) ?: '-' }}</td>
                                             <td>{{ $rowRental->quantity ?? '-' }}</td>
                                             <td>{{ $rowRental ? ($rowRental->qty_free ?? 0) : '-' }}</td>
                                             <td>{{ $rowRental ? currency_symbol().' ' . number_format($rowRental->unit_price, 0, ',', '.') : '-' }}</td>
@@ -1388,7 +1397,7 @@
                                         </tr>
                                         @empty
                                         <tr>
-                                            <td colspan="12" class="text-center text-muted">
+                                            <td colspan="13" class="text-center text-muted">
                                                 <i class="fas fa-info-circle me-2"></i>
                                                 No rooms or rentals found.
                                             </td>
@@ -1398,7 +1407,7 @@
                                     @if($roomRentalRows->isNotEmpty())
                                     <tfoot>
                                         <tr>
-                                            <td colspan="10"><strong>Total</strong></td>
+                                            <td colspan="11"><strong>Total</strong></td>
                                             <td><strong>{{ currency_symbol() }} {{ number_format($roomRentalTotal, 0, ',', '.') }}</strong></td>
                                             <td></td>
                                         </tr>

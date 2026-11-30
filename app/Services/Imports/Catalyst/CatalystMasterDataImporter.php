@@ -3193,9 +3193,12 @@ class CatalystMasterDataImporter
             $qtyFree = $this->sourceQtyFree($row);
             $lineTotal = $qty * (float) ($row['PriceForex'] ?? 0);
 
+            $oldContract = $this->cleanString($row['OldContractNo'] ?? null);
+
             if (! isset($grouped[$identity])) {
                 $row['__group_key'] = $groupKey;
                 $row['__total_price'] = $lineTotal;
+                $row['__old_contract_numbers'] = $oldContract ? [$oldContract] : [];
                 $row['Qty'] = $qty;
                 $row = $this->withSourceQtyFree($row, $qtyFree);
                 $grouped[$identity] = $row;
@@ -3204,6 +3207,9 @@ class CatalystMasterDataImporter
             }
 
             $merged = $grouped[$identity];
+            if ($oldContract && ! in_array($oldContract, $merged['__old_contract_numbers'] ?? [], true)) {
+                $merged['__old_contract_numbers'][] = $oldContract;
+            }
             $merged['Qty'] = (float) $merged['Qty'] + $qty;
             $merged['__total_price'] = (float) $merged['__total_price'] + $lineTotal;
             $merged = $this->withSourceQtyFree($merged, $this->sourceQtyFree($merged) + $qtyFree);
@@ -5137,10 +5143,91 @@ class CatalystMasterDataImporter
                     'legacy_room_code' => $this->cleanString($row['RoomCode'] ?? null),
                     'legacy_building_code' => $this->cleanString($row['Building'] ?? null),
                 ]),
+                'old_contract_number' => $this->cleanString($row['OldContractNo'] ?? null),
                 'created_by' => $this->actorId(),
                 'updated_by' => $this->actorId(),
             ], $row);
         });
+    }
+
+    /** Nomor kontrak lama per baris rental; satu baris gabungan bisa berasal dari >1 kontrak lama. */
+    protected function joinOldContractNumbers(array $numbers): ?string
+    {
+        $numbers = array_values(array_unique(array_filter(array_map(fn ($n) => $this->cleanString($n), $numbers))));
+        sort($numbers);
+
+        return $numbers ? mb_substr(implode(', ', $numbers), 0, 255) : null;
+    }
+
+    /**
+     * Isi quotation_details.old_contract_number & contract_rentals.old_contract_number untuk data
+     * yang SUDAH diimport, tanpa mengulang import (tim 30 Nov 2026, poin 4 & 5 old contract).
+     * Memakai kunci peta yang sama dengan step quotation_details / contract_rentals dan hanya
+     * menulis kolom old_contract_number.
+     *
+     * @return array{quotation_details: array<string,int>, contract_rentals: array<string,int>}
+     */
+    public function backfillRentalOldContractNumbers(bool $apply): array
+    {
+        $stats = [
+            'quotation_details' => ['with_old' => 0, 'updated' => 0, 'unchanged' => 0, 'unmapped' => 0],
+            'contract_rentals' => ['with_old' => 0, 'updated' => 0, 'unchanged' => 0, 'unmapped' => 0],
+        ];
+
+        $write = function (string $table, ?int $targetId, ?string $value, string $bucket) use ($apply, &$stats) {
+            $stats[$bucket]['with_old']++;
+            if (! $targetId) {
+                $stats[$bucket]['unmapped']++;
+
+                return;
+            }
+            $current = DB::table($table)->where('id', $targetId)->value('old_contract_number');
+            if ((string) $current === (string) $value) {
+                $stats[$bucket]['unchanged']++;
+
+                return;
+            }
+            if ($apply) {
+                DB::table($table)->where('id', $targetId)->update(['old_contract_number' => $value]);
+            }
+            $stats[$bucket]['updated']++;
+        };
+
+        $rows = array_map(
+            fn ($row) => (array) $row,
+            array_values(array_filter(
+                $this->sourceQuotationRentalRows(),
+                fn ($row) => !blank($row->TransNmbr ?? null) && !blank($row->Product ?? null)
+            ))
+        );
+        foreach ($rows as $index => $row) {
+            $old = $this->cleanString($row['OldContractNo'] ?? null);
+            if (! $old) {
+                continue;
+            }
+            $sqNo = $this->normalizeDocumentNumber($row['TransNmbr'] ?? null);
+            $key = $this->makeKey([
+                $sqNo,
+                $row['Building'] ?? null,
+                $row['FloorCode'] ?? null,
+                $row['RoomCode'] ?? null,
+                $row['Room'] ?? null,
+                $row['Product'] ?? null,
+                $index,
+            ]);
+            $write('quotation_details', $this->findMappedTargetId('MKTQuotationRental_detail', $key, 'quotation_details'), $old, 'quotation_details');
+        }
+
+        $sourceRows = $this->source()->table('MKTContractDt')->whereNotNull('TransNmbr')->whereNotNull('Product')->get()->map(fn ($r) => (array) $r)->all();
+        foreach ($this->groupContractRentalRows($sourceRows) as $row) {
+            $old = $this->joinOldContractNumbers($row['__old_contract_numbers'] ?? []);
+            if (! $old) {
+                continue;
+            }
+            $write('contract_rentals', $this->findMappedTargetId('MKTContractDt_rental', $this->makeKey($row['__group_key']), 'contract_rentals'), $old, 'contract_rentals');
+        }
+
+        return $stats;
     }
 
     protected function contracts(): array
@@ -5848,6 +5935,7 @@ class CatalystMasterDataImporter
                 'qty_free' => $qtyFree,
                 'unit_price' => $price,
                 'total_price' => $totalPrice,
+                'old_contract_number' => $this->joinOldContractNumbers($row['__old_contract_numbers'] ?? []),
                 'created_by' => $this->actorId(),
                 'updated_by' => $this->actorId(),
             ], $row);
