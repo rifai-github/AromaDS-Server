@@ -110,7 +110,8 @@ class Quotation extends Model
 
     public function marketing()
     {
-        return $this->belongsTo(User::class, 'marketing_id');
+        // 30 Nov 2026: user di luar Excel Employee di-soft delete; nama marketing SQ/kontrak lama tetap tampil.
+        return $this->belongsTo(User::class, 'marketing_id')->withTrashed();
     }
 
     public function branch()
