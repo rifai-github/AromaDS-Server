@@ -1374,6 +1374,46 @@ $(document).ready(function() {
         return $option.attr('data-name') || $option.text() || '';
     }
 
+    // Tim 30 Nov 2026: dropdown "Pilih Alamat" (step 4) dulu hanya diisi saat customer LAMA
+    // dipilih, sehingga dengan customer baru step 4 kosong. Sekarang ikut diisi dari daftar semua
+    // gedung yang sama (tanpa filter) bila belum terisi.
+    function fillExistingBuildingSelect(data) {
+        const $select = $('#building_id');
+        const selected = $select.val();
+        $select.empty().append('<option value="">Pilih Building</option>');
+        $.each(data || [], function(index, building) {
+            const buildingName = building.name || building.nama_gedung || 'Unnamed Building';
+            const option = $('<option></option>').val(building.id).text(surveyBuildingOptionLabel(building, buildingName));
+            option.attr('data-name', buildingName);
+            option.attr('data-address1', building.alamat_1 || '');
+            option.attr('data-address2', building.alamat_2 || '');
+            option.attr('data-province', building.province ? building.province.name : '');
+            option.attr('data-city', building.city ? building.city.name : '');
+            option.attr('data-district', building.district ? building.district.name : '');
+            option.attr('data-subdistrict', building.subdistrict ? building.subdistrict.name : '');
+            option.attr('data-postal-code', building.kode_pos || '');
+            option.attr('data-phone1', building.phone_1 || '');
+            option.attr('data-phone2', building.phone_2 || '');
+            option.attr('data-province-id', building.province_id || '');
+            option.attr('data-city-id', building.city_id || '');
+            option.attr('data-district-id', building.district_id || '');
+            option.attr('data-subdistrict-id', building.subdistrict_id || '');
+            $select.append(option);
+        });
+        if (selected) {
+            $select.val(selected);
+        }
+        if (typeof $.fn.select2 !== 'undefined') {
+            if ($select.hasClass('select2-hidden-accessible')) {
+                $select.select2('destroy');
+            }
+            $select.select2({
+                placeholder: 'Pilih atau ketik untuk mencari...',
+                allowClear: true
+            });
+        }
+    }
+
     // Function to load buildings based on customer
     function loadAllBuildings() {
         console.log('Loading buildings for Step 4...');
@@ -1415,6 +1455,10 @@ $(document).ready(function() {
                     
                     $('#new_building_name').append(option);
                 });
+
+                if ($('#building_id option').length <= 1) {
+                    fillExistingBuildingSelect(data);
+                }
                 
                 // Reinitialize Select2 for new building dropdown
                 if (typeof $.fn.select2 !== 'undefined') {
