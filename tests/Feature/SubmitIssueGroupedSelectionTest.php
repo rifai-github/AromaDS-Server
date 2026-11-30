@@ -485,6 +485,36 @@ class SubmitIssueGroupedSelectionTest extends TestCase
         $this->assertSame('pending', $update(3));
     }
 
+    /**
+     * Tim 30 Nov 2026: Qty Issue 1,5 x 100 ml diterima (BOM 150 = target) padahal kolom quantity
+     * INT menyimpan 2. Qty Issue harus bilangan bulat.
+     */
+    public function test_qty_issue_must_be_a_whole_number(): void
+    {
+        $now = now();
+        DB::table('material_issues')->insert([
+            'id' => 32, 'issue_number' => 'SMG-MI/26-12/0001', 'status' => 'pending', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('material_issue_items')->insert([
+            'id' => 82, 'material_issue_id' => 32, 'product_id' => null, 'room_name' => 'Lobby',
+            'quantity' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        foreach (['1.5', '1,5', -1] as $qty) {
+            $request = Request::create('/operational/job-assign-material-issues/update-qty/82', 'PUT', ['quantity' => $qty]);
+            $response = app(JobAssignMaterialIssueController::class)->updateQtyIssue($request, 82);
+            $this->assertSame(422, $response->getStatusCode(), "qty {$qty}");
+            if ($qty !== -1) {
+                $this->assertStringContainsString('bilangan bulat', $response->getData(true)['message']);
+            }
+        }
+        $this->assertSame(1, (int) DB::table('material_issue_items')->where('id', 82)->value('quantity'), 'qty tidak berubah');
+
+        $request = Request::create('/operational/job-assign-material-issues/update-qty/82', 'PUT', ['quantity' => 2]);
+        $this->assertSame(200, app(JobAssignMaterialIssueController::class)->updateQtyIssue($request, 82)->getStatusCode());
+        $this->assertSame(2, (int) DB::table('material_issue_items')->where('id', 82)->value('quantity'));
+    }
+
     public function test_unchecked_sibling_without_material_still_blocks_submit_issue(): void
     {
         $now = now();

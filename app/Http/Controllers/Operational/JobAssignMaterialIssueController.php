@@ -5735,10 +5735,21 @@ class JobAssignMaterialIssueController extends Controller
      */
     public function updateQtyIssue(Request $request, $itemId)
     {
+        // Tim 30 Nov 2026: Qty Issue = jumlah kemasan, harus bilangan bulat. Dulu 1,5 diterima:
+        // BOM dihitung 1,5 x 100 ml = 150 (target terpenuhi) padahal kolom quantity INT menyimpan 2.
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'quantity' => 'required|integer|min:0',
+        ], [
+            'quantity.integer' => 'Qty Issue harus bilangan bulat (tanpa koma). Untuk menutup sisa BOM, copy material lalu pilih kemasan lain.',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first('quantity'),
+            ], 422);
+        }
+
         try {
-            $request->validate([
-                'quantity' => 'required|numeric|min:0'
-            ]);
 
             $item = \App\Models\MaterialIssueItem::findOrFail($itemId);
             $oldQuantity = (float) ($item->quantity ?? 0);

@@ -4431,7 +4431,21 @@ function openChangeWarehouse(jobAssignMaterialIssueId) {
 }
 
 function updateQtyIssue(itemId, inputElement) {
-    const quantity = parseFloat(inputElement.value) || 0;
+    const rawQuantity = String(inputElement.value ?? '').trim().replace(',', '.');
+    const quantity = rawQuantity === '' ? 0 : Number(rawQuantity);
+
+    // Tim 30 Nov 2026: Qty Issue = jumlah kemasan, harus bilangan bulat. Input number yang tidak
+    // valid (mis. "1,5" yang ditempel) terbaca kosong oleh browser - jangan disimpan sebagai 0.
+    if (inputElement.validity?.badInput || !Number.isInteger(quantity) || quantity < 0) {
+        inputElement.value = inputElement.getAttribute('data-original-value') || 0;
+        Swal.fire({
+            icon: 'error',
+            title: 'Qty Issue harus bilangan bulat',
+            text: 'Qty Issue tidak boleh pakai koma. Untuk menutup sisa BOM, copy material lalu pilih kemasan lain.',
+            confirmButtonColor: '#214589'
+        });
+        return;
+    }
     
     // Show loading indicator on input
     inputElement.style.opacity = '0.6';
@@ -4451,6 +4465,7 @@ function updateQtyIssue(itemId, inputElement) {
         inputElement.disabled = false;
         
         if (data.status === 'success') {
+            inputElement.setAttribute('data-original-value', quantity);
             // Update BOM Qty display in the same row
             const row = inputElement.closest('tr');
             const bomQtyCell = row.querySelector('.bom-qty-display');
@@ -4502,6 +4517,7 @@ function updateQtyIssue(itemId, inputElement) {
                 confirmButtonColor: '#214589'
             });
             // Revert to original value
+            inputElement.value = inputElement.getAttribute('data-original-value') || 0;
             inputElement.focus();
         }
     })
@@ -4618,9 +4634,7 @@ function updateMaterial(itemId, selectElement) {
                 showConfirmButton: false
             });
         } else {
-            if (previousValue) {
-                selectElement.value = previousValue;
-            }
+            revertMaterialSelect(selectElement, previousValue);
             Swal.fire({
                 icon: 'error',
                 title: 'Error',
@@ -4633,9 +4647,7 @@ function updateMaterial(itemId, selectElement) {
         console.error('Error updating material:', error);
         selectElement.style.opacity = '1';
         selectElement.disabled = false;
-        if (previousValue) {
-            selectElement.value = previousValue;
-        }
+        revertMaterialSelect(selectElement, previousValue);
         Swal.fire({
             icon: 'error',
             title: 'Error',
@@ -4648,6 +4660,17 @@ function updateMaterial(itemId, selectElement) {
         selectElement.disabled = false;
         selectElement.dataset.materialUpdateInFlight = '0';
     });
+}
+
+// Tim 30 Nov 2026: saat ganti material ditolak, nilai select dikembalikan tetapi tampilan
+// Select2 dulu tetap menunjukkan material yang ditolak, sehingga user mengira sudah berubah dan
+// mencoba berulang kali. Tampilan ikut dikembalikan ke material yang benar-benar tersimpan.
+function revertMaterialSelect(selectElement, previousValue) {
+    if (!previousValue) return;
+    selectElement.value = previousValue;
+    if (window.jQuery && jQuery(selectElement).hasClass('select2-hidden-accessible')) {
+        jQuery(selectElement).trigger('change.select2');
+    }
 }
 
 function refreshMaterialRowStatus(row, data = {}) {
@@ -4765,6 +4788,14 @@ document.addEventListener('DOMContentLoaded', function() {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 this.blur(); // Trigger blur event
+            }
+        });
+
+        // Qty Issue bilangan bulat: eksponen/tanda tidak bisa diketik. Koma/titik tetap bisa diketik
+        // supaya "1,5" tidak diam-diam menjadi 15; nilainya ditolak saat disimpan (updateQtyIssue).
+        input.addEventListener('keydown', function(e) {
+            if (['e', 'E', '-', '+'].includes(e.key)) {
+                e.preventDefault();
             }
         });
     });
