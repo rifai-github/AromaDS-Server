@@ -3777,8 +3777,26 @@
             return !!document.querySelector('table th[data-column]');
         }
 
+        function hasFilterParams() {
+            try {
+                var found = false;
+                new URL(window.location.href).searchParams.forEach(function(_, key) {
+                    if (key === 'page' || key === 'search' || key.indexOf('filter[') === 0) {
+                        found = true;
+                    }
+                });
+                return found;
+            } catch (e) { return false; }
+        }
+
         // Simpan URL list saat ini, dikunci oleh pathname-nya.
+        // QA 30 Nov 2026 (Hirarki Data terkunci di "Maria1"): membuka list TANPA filter berarti
+        // filter sudah dilepas, jadi URL berfilter lama untuk path ini ikut dihapus - kalau tidak,
+        // tombol kembali terus membuka filter lama.
         function rememberCurrentListUrl() {
+            if (!hasFilterParams()) {
+                try { sessionStorage.removeItem(storageKeyFor(window.location.pathname)); } catch (e) { /* ignore */ }
+            }
             if (!isListPage()) return;
             try {
                 sessionStorage.setItem(
@@ -3798,6 +3816,10 @@
 
             var links = document.querySelectorAll('a[href]');
             links.forEach(function(link) {
+                // Menu sidebar selalu membuka list baru tanpa filter (QA 30 Nov 2026: klik menu
+                // tetap terkunci di filter terakhir). Hanya tombol kembali di halaman yang dipulihkan.
+                if (link.closest('#sidebar')) return;
+
                 var targetPath;
                 try {
                     targetPath = new URL(link.href, window.location.origin).pathname;

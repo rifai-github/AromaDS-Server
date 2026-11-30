@@ -278,6 +278,24 @@
             </div>
         </div>
 
+        @php
+            $activeServerFilters = collect(request()->input('filter', []))->filter(fn ($value) => filled($value));
+        @endphp
+        @if($activeServerFilters->isNotEmpty())
+            {{-- QA 30 Nov 2026: filter dari URL (mis. filter[name]=maria1) membatasi daftar tapi
+                 tidak tampil di kotak filter tabel, jadi user tidak bisa melepasnya. --}}
+            <div class="alert alert-warning d-flex justify-content-between align-items-center" style="margin: 0 0 12px;">
+                <span>
+                    <i class="fas fa-filter me-1"></i>
+                    Filter aktif:
+                    {{ $activeServerFilters->map(fn ($value, $key) => (['name' => 'User', 'roles__name' => 'Role'][$key] ?? $key).' = '.$value)->implode(', ') }}
+                </span>
+                <a href="{{ route('access-control.index') }}" class="btn btn-sm btn-outline-secondary" id="clearAccessControlFilter">
+                    <i class="fas fa-times me-1"></i> Hapus filter
+                </a>
+            </div>
+        @endif
+
         <div class="table-wrapper">
             @if($users->count() > 0)
                 <table class="data-table" id="accessControlTable">
