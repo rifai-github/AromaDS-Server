@@ -1300,7 +1300,7 @@ class CatalystMasterDataImporter
             return ['stats' => $this->blankStats()];
         }
 
-        return $this->runStep('company_virtual_accounts', 'MsVirtualAccount', 'VirtualAccount', function (array $row) {
+        $summary = $this->runStep('company_virtual_accounts', 'MsVirtualAccount', 'VirtualAccount', function (array $row) {
             $accountNumber = $this->cleanString($row['VirtualAccount'] ?? null);
             $customerKey = $this->makeKey($row['Customer'] ?? null);
             $customerId = $customerKey ? $this->findMappedTargetId('MsCustomer', $customerKey, 'customers') : null;
@@ -1381,6 +1381,37 @@ class CatalystMasterDataImporter
 
             return $result;
         });
+
+        $summary['virtual_accounts_generated'] = $this->generateMissingCustomerVirtualAccounts();
+
+        return $summary;
+    }
+
+    /**
+     * Pak Hengky 30 Nov 2026: setelah VA Catalyst masuk, customer yang belum punya VA dibuatkan
+     * VA di Bank Payment Default VA (prefix + Range Start..Range End). Hanya saat apply.
+     */
+    private function generateMissingCustomerVirtualAccounts(): int
+    {
+        if (! $this->apply) {
+            return 0;
+        }
+
+        $result = app(\App\Services\Finance\CustomerVirtualAccountProvisioner::class)->provision(true, $this->actorId());
+        $created = count($result['created']);
+
+        if ($created > 0) {
+            $this->log('company_virtual_accounts', 'info', "Generated {$created} VA untuk customer yang belum punya VA.", [
+                'target_table' => 'company_virtual_accounts',
+            ]);
+        }
+        if ($result['error']) {
+            $this->log('company_virtual_accounts', 'warning', 'VA otomatis berhenti: '.$result['error'], [
+                'target_table' => 'company_virtual_accounts',
+            ]);
+        }
+
+        return $created;
     }
 
     /**

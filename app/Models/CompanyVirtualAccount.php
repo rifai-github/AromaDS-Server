@@ -253,17 +253,36 @@ class CompanyVirtualAccount extends Model
         $endDigits = preg_replace('/\D/', '', (string) ($bankPayment->end_number ?? ''));
         $end = $endDigits !== '' ? (int) $endDigits : (int) str_repeat('9', min($length, 18));
 
+        // Nomor terpakai = VA ber-prefix ini, ditambah VA lama Catalyst yang hanya menyimpan
+        // nomor urutnya (panjang = length, tanpa prefix). Hanya yang di dalam range yang dihitung:
+        // nomor lama di luar range (mis. 999998) dulu membuat range dianggap habis (30 Nov 2026).
         $used = self::withTrashed()
-            ->where('account_number', 'like', $prefix.'%')
+            ->where(function ($query) use ($prefix, $length) {
+                $query->where('account_number', 'like', $prefix.'%')
+                    ->orWhereRaw('LENGTH(account_number) = ?', [$length]);
+            })
             ->pluck('account_number')
             ->map(fn ($number) => preg_replace('/\D/', '', (string) $number))
-            ->filter(fn ($number) => strlen($number) === strlen($prefix) + $length && str_starts_with($number, $prefix))
-            ->map(fn ($number) => (int) substr($number, strlen($prefix)))
-            ->all();
+            ->map(function ($number) use ($prefix, $length) {
+                if (strlen($number) === strlen($prefix) + $length && str_starts_with($number, $prefix)) {
+                    return (int) substr($number, strlen($prefix));
+                }
 
-        $next = $start;
-        if (! empty($used)) {
-            $next = max($start, max($used) + 1);
+                return strlen($number) === $length ? (int) $number : null;
+            })
+            ->filter(fn ($number) => $number !== null && $number >= $start && $number <= $end)
+            ->unique()
+            ->sort()
+            ->values();
+
+        $next = $used->isEmpty() ? $start : max($start, (int) $used->last() + 1);
+        if ($next > $end) {
+            // Ujung range terpakai: cari celah pertama dari Range Start.
+            $taken = $used->flip();
+            $next = $start;
+            while ($next <= $end && $taken->has($next)) {
+                $next++;
+            }
         }
 
         if ($next > $end) {
