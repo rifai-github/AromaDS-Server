@@ -56,8 +56,14 @@ class PdfLetterheadTest extends TestCase
         $this->assertSame(['An ISO 14001:2015 Certified Company', 'Jakarta . Surabaya'], PdfLetterhead::footerLines());
         $this->assertSame('PT PINK SERVICES INDONESIA', PdfLetterhead::companyName());
 
+        // Pak Hengky 30 Nov 2026: ISO s/d website di-hardcode, Footer 1-3 Master Company = daftar
+        // cabang. Isian lama yang masih berisi teks ISO tidak dicetak dobel.
+        $this->assertSame(['Jakarta . Surabaya'], PdfLetterhead::branchFooterLines());
         $html = view('pdf.partials.identity-footer')->render();
-        $this->assertStringContainsString('font-weight: bold; color: #222;">An ISO 14001:2015 Certified Company', $html);
+        $this->assertStringContainsString('font-weight: bold; color: #222;">An ISO 14001:2015 Certified Company | IAS Accredited', $html);
+        $this->assertSame(1, substr_count($html, 'ISO 14001'));
+        $this->assertStringContainsString('Head Office: Komplek Kedoya Center', $html);
+        $this->assertStringContainsString('www.adsscent.com', $html);
         $this->assertStringContainsString('Jakarta . Surabaya', $html);
         // Klien 25 Nov 2026: kiri bawah = teks + QR ke linktree, bukan logo ADS.
         $this->assertStringContainsString('Find Us More Info', $html);

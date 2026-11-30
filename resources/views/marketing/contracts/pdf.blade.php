@@ -487,7 +487,12 @@
             }
             return trim($terbilang(intdiv($number, 1000000000000)) . ' triliun ' . $terbilang($number % 1000000000000));
         };
-        $contractTotal = (float) ($contract->contract_value ?? $contract->net_value ?? 0);
+        // Tim 30 Nov 2026 (format Catalyst): TOTAL / TOP = tagihan per periode TOP (jumlah harga
+        // per TOP semua rental kontrak), bukan nilai kontrak seluruh periode.
+        $contractTotal = (float) $contract->contractRentals->sum('total_price');
+        if ($contractTotal <= 0) {
+            $contractTotal = (float) ($contract->contract_value ?? $contract->net_value ?? 0);
+        }
         $terbilangText = strtoupper(trim(preg_replace('/\s+/', ' ', $terbilang($contractTotal)))) . '  '.\App\Support\AppCurrency::word();
 
         /* ===== Logo (base64) ===== */
@@ -561,6 +566,23 @@
         $roomGroups = $contract->contractRooms->groupBy(
             fn($r) => trim((string) ($r->building->building_name ?? '')),
         );
+        // Format Catalyst (DR 30 Nov, BDG-AG/27-03/0001): SEMUA rental satu ruangan dijumlah (dulu
+        // hanya rental pertama, jadi LOBBY ADS dengan 2 rental kehilangan 462.000), halaman 1
+        // total per gedung, halaman ruangan satu baris per ruangan.
+        $roomTotal = fn ($contractRoom) => (float) ($rentalsByRoom->get($contractRoom->room_id) ?? collect())->sum('total_price');
+        $roomRentalLabel = function ($contractRoom) use ($rentalsByRoom) {
+            return ($rentalsByRoom->get($contractRoom->room_id) ?? collect())
+                ->map(fn ($rental) => trim((string) ($rental->rental_alias ?: ($rental->masterRental->rental_name ?? ''))))
+                ->filter()->unique()->implode(' + ') ?: '-';
+        };
+        $roomLocationLabel = function ($contractRoom) {
+            $room = $contractRoom->room;
+            $prefix = collect([$room->room_floor ?? null, $room->room_type ?? null])
+                ->map(fn ($value) => trim((string) $value))->filter()->implode(', ');
+            $name = trim((string) ($room->room_name ?? '')) ?: '-';
+
+            return strtoupper($prefix !== '' ? $prefix.' - '.$name : $name);
+        };
 
         /* ===== Signatories ===== */
         $companySignatoryName = trim((string) ($contract->signatory_name ?: $contract->internalSigning->name ?? ''));
@@ -595,7 +617,7 @@
             - (2 * 22)
             - (4 * 22)
             + ($buildingGroupCount * 22)
-            + ($totalRoomCount * 22);
+            + ($roomGroups->count() * 22);
         $page1SpacerHeight = max(0, 850 - $page1ContentHeight);
 
         // Page 2: letterhead + intro + payment-info + signature date + signature table.
@@ -695,21 +717,19 @@
         </thead>
         <tbody>
             @forelse ($roomGroups as $buildingName => $rooms)
+                @php
+                    $buildingAddress = trim((string) ($rooms->first()->building->alamat_1 ?? ''));
+                    $buildingTotal = $rooms->sum(fn ($contractRoom) => $roomTotal($contractRoom));
+                @endphp
                 @if (trim((string) $buildingName) !== '')
                     <tr class="building-row">
-                        <td colspan="2">{{ strtoupper($buildingName) }}</td>
+                        <td colspan="2">{{ $buildingName }}</td>
                     </tr>
                 @endif
-                @foreach ($rooms as $contractRoom)
-                    @php
-                        $matchedRental = ($rentalsByRoom->get($contractRoom->room_id) ?? collect())->first();
-                        $roomAddress = trim((string) ($contractRoom->room->address ?? $contractRoom->building->alamat_1 ?? ''));
-                    @endphp
-                    <tr>
-                        <td>{{ $roomAddress !== '' ? $roomAddress : ($contractRoom->room->room_name ?? '-') }}</td>
-                        <td class="right">{{ number_format($matchedRental->total_price ?? 0, 0) }}</td>
-                    </tr>
-                @endforeach
+                <tr>
+                    <td>{{ $buildingAddress !== '' ? $buildingAddress : '-' }}</td>
+                    <td class="right">{{ number_format($buildingTotal, 0) }}</td>
+                </tr>
             @empty
             @endforelse
         </tbody>
@@ -1037,19 +1057,14 @@
             @forelse ($roomGroups as $buildingName => $rooms)
                 @if (trim((string) $buildingName) !== '')
                     <tr class="building-row">
-                        <td colspan="2">{{ strtoupper($buildingName) }}</td>
+                        <td colspan="2">{{ $buildingName }}</td>
                     </tr>
                 @endif
                 @foreach ($rooms as $contractRoom)
-                    @php
-                        $matchedRental = ($rentalsByRoom->get($contractRoom->room_id) ?? collect())->first();
-                        // QA 23 Nov: kontrak 21130 print 500 - ruangan tanpa baris rental dengan room_id sama.
-                        $rentalName = trim((string) ($matchedRental?->rental_alias ?: ($matchedRental?->masterRental?->rental_name ?? '-')));
-                        $roomName = $contractRoom->room->room_name ?? '-';
-                    @endphp
+                    {{-- QA 23 Nov: ruangan tanpa baris rental (room_id sama) tetap dicetak dengan harga 0. --}}
                     <tr>
-                        <td>{{ $rentalName }}&nbsp;&nbsp;&nbsp;&nbsp;{{ $roomName }}</td>
-                        <td class="right">{{ number_format($matchedRental->total_price ?? 0, 0) }}</td>
+                        <td>{{ $roomRentalLabel($contractRoom) }}&nbsp;&nbsp;&nbsp;&nbsp;{{ $roomLocationLabel($contractRoom) }}</td>
+                        <td class="right">{{ number_format($roomTotal($contractRoom), 0) }}</td>
                     </tr>
                 @endforeach
             @empty

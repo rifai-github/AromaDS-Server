@@ -18,6 +18,34 @@ class PdfLetterhead
     /** Tujuan QR kiri bawah footer (jawaban klien 25 Nov 2026). */
     public const FOOTER_QR_URL = 'https://linktr.ee/aromadeliverysystem';
 
+    /**
+     * Pak Hengky 30 Nov 2026: "An ISO s/d website itu di hardcode, footer 1-3 itu untuk branch
+     * aja" (contoh print Catalyst). Baris tetap ini selalu dicetak; Footer 1-3 Master Company
+     * hanya untuk daftar cabang.
+     */
+    public const FIXED_FOOTER_LINES = [
+        'An ISO 14001:2015 Certified Company | IAS Accredited',
+        'Head Office: Komplek Kedoya Center Blok C 8- 9 Jl. Raya Pejuangan No. 1 Kebon Jeruk. Jakarta 11530, Indonesia. Whatsapp: +62 811-9350-083',
+        'www.adsscent.com',
+    ];
+
+    /**
+     * Footer 1-3 Master Company untuk daftar cabang. Baris yang masih berisi teks tetap
+     * (ISO / Head Office / website, isian lama sebelum aturan ini) dilewati supaya tidak dobel.
+     *
+     * @return list<string>
+     */
+    public static function branchFooterLines(): array
+    {
+        return array_values(array_filter(self::footerLines(), function (string $line) {
+            $upper = strtoupper($line);
+
+            return ! str_contains($upper, 'ISO 14001')
+                && ! str_contains($upper, 'HEAD OFFICE')
+                && ! preg_match('/^(WWW\.)?ADSSCENT\.COM$/', trim($upper));
+        }));
+    }
+
     private static array $imageCache = [];
 
     public static function company(): ?Company
