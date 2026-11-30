@@ -71,6 +71,11 @@ class CatalystMasterDataImporter
         'master_rentals',
         'rental_components',
         'rental_details',
+        // Pak Hengky 30 Nov 2026: kontak customer bersumber dari Contact-261130.xlsx
+        // (customer-contacts:import-excel). Step ini akan membuat ulang kontak Catalyst di
+        // samping kontak Excel. contract_signings tetap jalan: penandatangan dicocokkan ke
+        // kontak yang sudah ada lewat customer + nama.
+        'customer_contacts',
     ];
 
     private array $steps = [
@@ -151,7 +156,7 @@ class CatalystMasterDataImporter
         'warehouse_types',
         'warehouses',
         'customers',
-        'customer_contacts',
+        // 'customer_contacts' (MsCustContact punya FgActive) dimatikan 30 Nov 2026, lihat DISABLED_STEPS.
         'customer_tax_settings',
         'company_virtual_accounts',
         'buildings',
@@ -2739,7 +2744,7 @@ class CatalystMasterDataImporter
 
         if ($blocked !== []) {
             return 'Step berikut sengaja dimatikan karena Product Structure, Produk, dan Rental '
-                . 'sekarang bersumber dari Master Product.xlsx, bukan Catalyst: '
+                . 'sekarang bersumber dari Master Product.xlsx dan kontak customer dari Contact-261130.xlsx, bukan Catalyst: '
                 . implode(', ', $blocked) . '. '
                 . 'Lihat CatalystMasterDataImporter::DISABLED_STEPS kalau memang perlu dihidupkan lagi.';
         }

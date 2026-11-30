@@ -237,7 +237,8 @@ class ContractWizardController extends Controller
         $salutations = $salutationOption ? $salutationOption->optionDetails : collect();
         
         // Get position options from master data
-        $positionOption = MasterOption::where('name', 'Position')->first();
+        $positionOption = MasterOption::where('name', 'Contact Title')->first() // jabatan kontak customer (30 Nov 2026)
+            ?? MasterOption::where('name', 'Position')->first();
         if ($positionOption) {
             $positions = $positionOption->optionDetails()
                 ->where('is_active', true)

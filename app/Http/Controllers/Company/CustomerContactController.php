@@ -77,7 +77,10 @@ class CustomerContactController extends Controller
         $salutations = $salutationOption ? $salutationOption->optionDetails()->where('is_active', true)->pluck('option_name') : collect();
             
         // Get position options from master data
-        $positionOption = \App\Models\MasterOption::where('name', 'Position')->first();
+        // Pak Hengky 30 Nov 2026: jabatan kontak customer punya master sendiri ("Contact Title"),
+        // terpisah dari Position karyawan. Position hanya cadangan selama master baru belum ada.
+        $positionOption = \App\Models\MasterOption::where('name', 'Contact Title')->first()
+            ?? \App\Models\MasterOption::where('name', 'Position')->first();
         $positions = $positionOption ? $positionOption->optionDetails()->where('is_active', true)->pluck('option_name') : collect();
 
         return view('company.customer-contacts.index', compact('customerContacts', 'customers', 'salutations', 'positions'));

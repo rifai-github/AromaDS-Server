@@ -28,6 +28,8 @@ class CatalystImportConsoleService
         'catalyst:normalize-rental-detail-duplicates',
         'catalyst:backfill-rental-material-options',
         'catalyst:repair-merged-rental-details',
+        // Kontak customer dari Contact-261130.xlsx (30 Nov 2026); command ini menulis kontak langsung.
+        'catalyst:import-customer-completeness-export',
     ];
 
     public function __construct(protected CatalystMigrationRunService $migrationRunService)

@@ -2226,7 +2226,8 @@ class SurveyWizardController extends Controller
         $salutations = $salutationOption ? $salutationOption->optionDetails : collect();
 
         $positions = Cache::remember('survey-wizard:positions', now()->addMinutes(10), function () {
-            $positionOption = MasterOption::where('name', 'Position')->first();
+            $positionOption = MasterOption::where('name', 'Contact Title')->first() // jabatan kontak customer (30 Nov 2026)
+                ?? MasterOption::where('name', 'Position')->first();
             return $positionOption ? $positionOption->optionDetails()->where('is_active', true)->pluck('option_name') : collect();
         });
 

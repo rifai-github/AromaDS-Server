@@ -83,6 +83,9 @@ class CatalystDisabledActionTest extends TestCase
             'backfill_rental_details',
             'backfill_rental_material_options',
             'bootstrap_fresh_database',
+            // 30 Nov 2026: kontak customer dari Contact-261130.xlsx.
+            'customer_completeness_refresh',
+            'dry_run_customer_completeness',
             'dry_run_master_rentals',
             'dry_run_repair_merged_rental_details',
             'normalize_rental_detail_duplicates',

@@ -350,7 +350,8 @@ class JobAdviceController extends Controller
         $salutations = $salutationOption ? $salutationOption->optionDetails()->where('is_active', true)->pluck('option_name') : collect();
         
         // MOM14: Get position options from master data
-        $positionOption = \App\Models\MasterOption::where('name', 'Position')->first();
+        $positionOption = \App\Models\MasterOption::where('name', 'Contact Title')->first() // jabatan kontak customer (30 Nov 2026)
+            ?? \App\Models\MasterOption::where('name', 'Position')->first();
         $positions = $positionOption ? $positionOption->optionDetails()->where('is_active', true)->pluck('option_name') : collect();
 
         return view('marketing.job-advices.index', compact('jobAdvices', 'selectedQuotationId', 'salutations', 'positions'));
