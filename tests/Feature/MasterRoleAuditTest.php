@@ -167,6 +167,50 @@ class MasterRoleAuditTest extends TestCase
         $this->assertFalse(DashboardController::canView($this->user('Admin Cabang')));
     }
 
+    private function passesRoute(User $user, string $controllerMethod, string ...$permissions): bool
+    {
+        Auth::login($user);
+        $request = Request::create('/x', 'POST');
+        $action = \App\Http\Controllers\Company\CompanyVirtualAccountController::class.'@'.$controllerMethod;
+        $route = new \Illuminate\Routing\Route('POST', 'x', ['uses' => $action, 'controller' => $action]);
+        $request->setRouteResolver(fn () => $route);
+        try {
+            return app(CheckPermission::class)->handle($request, fn () => response('ok'), ...$permissions)->getContent() === 'ok';
+        } catch (HttpException $e) {
+            return false;
+        } finally {
+            Auth::logout();
+        }
+    }
+
+    /**
+     * Tim 30 Nov 2026: Route::resource Company Virtual Account hanya dijaga ".view", sehingga role
+     * yang dicentang View saja bisa membuat/mengubah/menghapus VA.
+     */
+    public function test_view_only_role_cannot_write_through_view_guarded_resource_route(): void
+    {
+        foreach (['create', 'update', 'delete'] as $action) {
+            $this->permissionId("marketing.company-virtual-accounts.$action");
+        }
+        $guard = ['marketing.company-virtual-accounts.view', 'company.company-virtual-accounts.view'];
+
+        $viewer = $this->user('VA Viewer', ['marketing.company-virtual-accounts.view']);
+        $this->assertTrue($this->passesRoute($viewer, 'index', ...$guard));
+        $this->assertTrue($this->passesRoute($viewer, 'show', ...$guard));
+        foreach (['create', 'store', 'edit', 'update', 'destroy'] as $method) {
+            $this->assertFalse($this->passesRoute($viewer, $method, ...$guard), "view-only tidak boleh $method");
+        }
+
+        $creator = $this->user('VA Creator', ['marketing.company-virtual-accounts.view', 'marketing.company-virtual-accounts.create']);
+        $this->assertTrue($this->passesRoute($creator, 'store', ...$guard));
+        $this->assertFalse($this->passesRoute($creator, 'update', ...$guard));
+        $this->assertFalse($this->passesRoute($creator, 'destroy', ...$guard));
+
+        // Menu tanpa izin aksi di master permission: perilaku lama (view) tetap.
+        $other = $this->user('Other Viewer', ['warehouse.variant.view']);
+        $this->assertTrue($this->passesRoute($other, 'store', 'warehouse.variant.view'));
+    }
+
     public function test_menu_wildcard_accepts_any_permission_of_that_menu_only(): void
     {
         $viewer = $this->user('Operational Staff', ['system.roles.view']);

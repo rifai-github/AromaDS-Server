@@ -4,6 +4,15 @@
 @section('breadcrumb', 'Home / Company / Company Virtual Account')
 
 @section('content')
+@php
+    // Tim 30 Nov 2026: role yang hanya dicentang View tidak melihat tombol tulis (servernya juga menolak).
+    $vaUser = auth()->user();
+    $vaCan = fn (string $action) => $vaUser && ($vaUser->bypassesPermissionChecks()
+        || $vaUser->hasAnyPermission(["marketing.company-virtual-accounts.$action", "company.company-virtual-accounts.$action"]));
+    $canCreateVa = $vaCan('create');
+    $canUpdateVa = $vaCan('update');
+    $canDeleteVa = $vaCan('delete');
+@endphp
 <style>
     /* Global overflow control */
     html, body {
@@ -727,11 +736,13 @@
                     <span class="hidden md:inline">Set VA Company</span>
                     <span class="md:hidden">Set</span>
                 </button> --}}
+                @if($canCreateVa)
                 <button class="btn btn-primary" onclick="openCreateModal()">
                     <i class="fas fa-plus"></i>
                     <span class="hidden md:inline">Add New Virtual Account</span>
                     <span class="md:hidden">Add</span>
                 </button>
+                @endif
             </div>
         </div>
         <!-- Controls Row -->
@@ -758,10 +769,12 @@
                 
                 <!-- Delete Button -->
                 {{-- UAT 17 Nov: hapus = nonaktifkan; VA tetap tampil sebagai Inactive --}}
+                @if($canDeleteVa)
                 <button class="btn btn-secondary btn-sm ml-4" onclick="deleteSelected()">
                     <i class="fas fa-eye-slash"></i>
                     <span>Nonaktifkan</span>
                 </button>
+                @endif
             </div>
             
         </div>
@@ -1264,7 +1277,7 @@ function openViewModal(id) {
                 `;
                 document.getElementById('modalFooter').innerHTML = `
                     <button class="btn btn-secondary" onclick="closeModal()">Tutup</button>
-                    <button class="btn btn-primary" onclick="openEditModal(${id})">Edit</button>
+                    ${CAN_UPDATE_VA ? `<button class="btn btn-primary" onclick="openEditModal(${id})">Edit</button>` : ''}
                 `;
                 document.getElementById('modalOverlay').classList.add('show');
             }
@@ -1274,6 +1287,8 @@ function openViewModal(id) {
             showErrorDialog('Gagal', 'Gagal memuat data virtual account.');
         });
 }
+
+const CAN_UPDATE_VA = {{ $canUpdateVa ? 'true' : 'false' }};
 
 function openEditModal(id) {
     fetch(`{{ route("company.company-virtual-accounts.index") }}/${id}/edit`, {
