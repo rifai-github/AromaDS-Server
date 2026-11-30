@@ -134,7 +134,7 @@ class StockAdjustmentController extends Controller
             $products = MasterProduct::query()
                 ->stockableGoods()
                 ->select('id', 'name', 'sku', 'packaging_size_id', 'packaging_size', 'product_category_id', 'product_type_id')
-                ->with(['packagingSize:id,name', 'productCategory:id,has_serial_number,is_unit', 'productType:id,has_serial_number,is_unit'])
+                ->with(['packagingSize:id,name', 'productCategory:id,code,name,has_serial_number,is_unit', 'productType:id,has_serial_number,is_unit'])
                 ->withCount('serialNumbers')
                 ->orderBy('name')
                 ->get()
@@ -507,69 +507,18 @@ class StockAdjustmentController extends Controller
             }
 
             $product = MasterProduct::with(['productCategory', 'productType'])->findOrFail($request->master_product_id);
-            $serialNumbers = $this->normalizeSerialNumbers($request->input('serial_numbers', []));
+            $serialNumbers = $this->validateItemSerialNumbers(
+                $stock_adjustment,
+                $product,
+                (int) $request->adjustment_qty,
+                (string) $request->adjustment_type,
+                $request->input('serial_numbers', [])
+            );
 
-            if ($product->requiresSerialNumber()) {
-                $quantity = (int) $request->adjustment_qty;
+            if (is_string($serialNumbers)) {
+                DB::rollBack();
 
-                if (count($serialNumbers) !== $quantity) {
-                    DB::rollBack();
-
-                    return response()->json([
-                        'status' => 'error',
-                        'message' => "Produk {$product->name} wajib memiliki {$quantity} serial number.",
-                    ], 422);
-                }
-
-                if ($product->requiresUniqueSerialNumber()
-                    && count($serialNumbers) !== count(array_unique($serialNumbers))) {
-                    DB::rollBack();
-
-                    return response()->json([
-                        'status' => 'error',
-                        'message' => 'Serial number tidak boleh duplikat dalam item adjustment.',
-                    ], 422);
-                }
-
-                if ($request->adjustment_type === 'increase') {
-                    if ($product->requiresUniqueSerialNumber()) {
-                        // Soft-deleted serial numbers (e.g. removed via adjustment rollback)
-                        // are gone for good and must be re-registrable.
-                        $existing = SerialNumber::whereIn('serial_number', $serialNumbers)
-                            ->pluck('serial_number')
-                            ->unique()
-                            ->values();
-
-                        if ($existing->isNotEmpty()) {
-                            DB::rollBack();
-
-                            return response()->json([
-                                'status' => 'error',
-                                'message' => 'Serial number sudah terdaftar: '.$existing->implode(', '),
-                            ], 422);
-                        }
-                    }
-                } else {
-                    $availableCounts = collect($this->getAvailableSerialNumbers((int) $stock_adjustment->warehouse_id, (int) $product->id))
-                        ->pluck('serial_number')
-                        ->countBy();
-                    $missing = collect($serialNumbers)
-                        ->countBy()
-                        ->filter(fn ($requestedCount, $serialNumber) => ($availableCounts[$serialNumber] ?? 0) < $requestedCount)
-                        ->keys()
-                        ->values();
-
-                    if ($missing->isNotEmpty()) {
-                        DB::rollBack();
-
-                        return response()->json([
-                            'status' => 'error',
-                            'message' => 'Serial number tidak tersedia di warehouse ini: '.$missing->implode(', '),
-                        ], 422);
-                    }
-                }
-            } else {
-                $serialNumbers = [];
+                return response()->json(['status' => 'error', 'message' => $serialNumbers], 422);
             }
 
             $item = \App\Models\StockAdjustmentItem::create([
@@ -593,6 +542,144 @@ class StockAdjustmentController extends Controller
 
             return response()->json(['status' => 'error', 'message' => $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Aturan SN item adjustment, dipakai Add Item dan Edit Item: produk wajib SN harus punya
+     * tepat qty SN; increase tidak boleh SN unit yang sudah terdaftar, decrease harus SN yang
+     * tersedia di warehouse. Mengembalikan daftar SN yang sudah dinormalisasi, atau pesan error.
+     *
+     * @return array<int, string>|string
+     */
+    private function validateItemSerialNumbers(StockAdjustment $adjustment, MasterProduct $product, int $quantity, string $type, $rawSerialNumbers)
+    {
+        $serialNumbers = $this->normalizeSerialNumbers($rawSerialNumbers ?? []);
+
+        if (! $product->requiresSerialNumber()) {
+            return [];
+        }
+
+        if (count($serialNumbers) !== $quantity) {
+            return "Produk {$product->name} wajib memiliki {$quantity} serial number.";
+        }
+
+        if ($product->requiresUniqueSerialNumber()
+            && count($serialNumbers) !== count(array_unique($serialNumbers))) {
+            return 'Serial number tidak boleh duplikat dalam item adjustment.';
+        }
+
+        if ($type === 'increase') {
+            if ($product->requiresUniqueSerialNumber()) {
+                // Soft-deleted serial numbers (e.g. removed via adjustment rollback)
+                // are gone for good and must be re-registrable.
+                $existing = SerialNumber::whereIn('serial_number', $serialNumbers)
+                    ->pluck('serial_number')
+                    ->unique()
+                    ->values();
+
+                if ($existing->isNotEmpty()) {
+                    return 'Serial number sudah terdaftar: '.$existing->implode(', ');
+                }
+            }
+
+            return $serialNumbers;
+        }
+
+        $availableCounts = collect($this->getAvailableSerialNumbers((int) $adjustment->warehouse_id, (int) $product->id))
+            ->pluck('serial_number')
+            ->countBy();
+        $missing = collect($serialNumbers)
+            ->countBy()
+            ->filter(fn ($requestedCount, $serialNumber) => ($availableCounts[$serialNumber] ?? 0) < $requestedCount)
+            ->keys()
+            ->values();
+
+        if ($missing->isNotEmpty()) {
+            return 'Serial number tidak tersedia di warehouse ini: '.$missing->implode(', ');
+        }
+
+        return $serialNumbers;
+    }
+
+    /**
+     * QA 30 Nov 2026: item hasil Stock Opname datang tanpa SN (atau SN-nya kurang) dan dulu
+     * tidak bisa diperbaiki selain hapus lalu tambah ulang. Saat draft, qty, SN, dan notes
+     * boleh diubah; produk dan tipe tetap (ganti produk = hapus item).
+     */
+    public function updateItem(Request $request, $itemId)
+    {
+        $validator = Validator::make($request->all(), [
+            'adjustment_qty' => 'required|integer|min:1',
+            'notes' => 'nullable|string|max:255',
+            'serial_numbers' => 'nullable',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $item = \App\Models\StockAdjustmentItem::with('stockAdjustment')->findOrFail($itemId);
+        $adjustment = $item->stockAdjustment;
+
+        if (! $adjustment || $adjustment->status !== 'draft') {
+            return response()->json(['status' => 'error', 'message' => 'Item hanya bisa diedit saat adjustment masih draft.'], 403);
+        }
+
+        $product = MasterProduct::with(['productCategory', 'productType'])->findOrFail($item->master_product_id);
+        $serialNumbers = $this->validateItemSerialNumbers(
+            $adjustment,
+            $product,
+            (int) $request->adjustment_qty,
+            (string) $item->adjustment_type,
+            $request->input('serial_numbers', [])
+        );
+
+        if (is_string($serialNumbers)) {
+            return response()->json(['status' => 'error', 'message' => $serialNumbers], 422);
+        }
+
+        $item->update([
+            'adjustment_qty' => (int) $request->adjustment_qty,
+            'notes' => $request->notes,
+            'serial_numbers' => $serialNumbers,
+        ]);
+        $adjustment->update(['updated_by' => Auth::id()]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Item berhasil diperbarui',
+            'data' => $item->fresh('masterProduct'),
+        ]);
+    }
+
+    /**
+     * QA 30 Nov 2026: adjustment yang sudah diajukan (atau ditolak) bisa dikembalikan ke draft
+     * supaya item/SN-nya bisa diperbaiki. Belum ada efek stok di status ini, jadi cukup ganti status.
+     */
+    public function unpost(StockAdjustment $stock_adjustment)
+    {
+        if (! in_array($stock_adjustment->status, ['waiting for approval', 'rejected'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Hanya adjustment Waiting for Approval atau Rejected yang bisa dikembalikan ke draft.',
+            ], 400);
+        }
+
+        $stock_adjustment->update([
+            'status' => 'draft',
+            'approved_by' => null,
+            'approved_at' => null,
+            'updated_by' => Auth::id(),
+        ]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Stock adjustment dikembalikan ke draft',
+        ]);
     }
 
     public function destroyItem($itemId)

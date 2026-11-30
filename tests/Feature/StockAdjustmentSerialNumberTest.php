@@ -613,4 +613,65 @@ class StockAdjustmentSerialNumberTest extends TestCase
         $this->assertSame('ready', SerialNumber::where('serial_number', 'W300-SO-002')->value('status'));
         $this->assertSame(2, WarehouseProduct::where('warehouse_id', $warehouse->id)->where('master_product_id', $product->id)->value('quantity'));
     }
+    /**
+     * QA 30 Nov 2026 (PLA-ADJ/26-11/0003): item dari Stock Opname datang dengan SN kurang dan
+     * adjustment sudah diajukan. Harus bisa dikembalikan ke draft lalu item-nya diedit.
+     */
+    public function test_submitted_adjustment_can_return_to_draft_and_item_serials_can_be_completed(): void
+    {
+        [$warehouse, $product] = $this->createWarehouseAndSerialProduct();
+        $controller = app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class);
+
+        $adjustment = StockAdjustment::create([
+            'adjustment_no' => 'ADJ-SO-EDIT',
+            'warehouse_id' => $warehouse->id,
+            'reason' => 'Adjustment from Stock Opname SO-1',
+            'adjustment_date' => now()->toDateString(),
+            'status' => 'waiting for approval',
+        ]);
+        $item = StockAdjustmentItem::create([
+            'stock_adjustment_id' => $adjustment->id,
+            'master_product_id' => $product->id,
+            'adjustment_qty' => 3,
+            'adjustment_type' => 'increase',
+            'serial_numbers' => ['b1', 'b2'],
+        ]);
+
+        $blocked = $controller->updateItem(new \Illuminate\Http\Request(['adjustment_qty' => 3, 'serial_numbers' => ['b1', 'b2', 'b3']]), $item->id);
+        $this->assertSame(403, $blocked->getStatusCode(), 'belum draft: item tidak boleh diedit');
+
+        $this->assertSame(200, $controller->unpost($adjustment)->getStatusCode());
+        $this->assertSame('draft', $adjustment->fresh()->status);
+
+        $short = $controller->updateItem(new \Illuminate\Http\Request(['adjustment_qty' => 3, 'serial_numbers' => ['b1', 'b2']]), $item->id);
+        $this->assertSame(422, $short->getStatusCode(), 'SN tetap wajib sejumlah qty');
+
+        $ok = $controller->updateItem(new \Illuminate\Http\Request(['adjustment_qty' => 3, 'notes' => 'lengkap', 'serial_numbers' => ['b1', 'b2', 'b3']]), $item->id);
+        $this->assertSame(200, $ok->getStatusCode());
+        $this->assertSame(['b1', 'b2', 'b3'], $item->fresh()->serial_numbers);
+        $this->assertSame('increase', $item->fresh()->adjustment_type);
+
+        $adjustment->update(['status' => 'approved']);
+        $this->assertSame(400, $controller->unpost($adjustment->fresh())->getStatusCode(), 'approved pakai Rollback, bukan unpost');
+    }
+
+    public function test_rejected_adjustment_returns_to_draft_without_approver(): void
+    {
+        [$warehouse] = $this->createWarehouseAndSerialProduct();
+        $adjustment = StockAdjustment::create([
+            'adjustment_no' => 'ADJ-REJ',
+            'warehouse_id' => $warehouse->id,
+            'reason' => 'x',
+            'adjustment_date' => now()->toDateString(),
+            'status' => 'waiting for approval',
+        ]);
+        $adjustment->reject(5);
+
+        app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class)->unpost($adjustment);
+
+        $fresh = $adjustment->fresh();
+        $this->assertSame('draft', $fresh->status);
+        $this->assertNull($fresh->approved_by);
+        $this->assertNull($fresh->approved_at);
+    }
 }

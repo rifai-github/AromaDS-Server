@@ -1325,6 +1325,8 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::post('stock-adjustments/bulk-delete', [StockAdjustmentController::class, 'bulkDelete'])->name('stock-adjustments.bulk-delete')->middleware('permission:warehouse.stock-adjustments.delete');
         Route::post('stock-adjustments/{stock_adjustment}/add-item', [StockAdjustmentController::class, 'addItem'])->name('stock-adjustments.add-item')->middleware('permission:warehouse.stock-adjustments.update');
         Route::delete('stock-adjustments/items/{item}', [StockAdjustmentController::class, 'destroyItem'])->name('stock-adjustments.destroy-item')->middleware('permission:warehouse.stock-adjustments.update');
+        Route::put('stock-adjustments/items/{item}', [StockAdjustmentController::class, 'updateItem'])->name('stock-adjustments.update-item')->middleware('permission:warehouse.stock-adjustments.update');
+        Route::post('stock-adjustments/{stock_adjustment}/unpost', [StockAdjustmentController::class, 'unpost'])->name('stock-adjustments.unpost')->middleware('permission:warehouse.stock-adjustments.update');
         Route::post('stock-adjustments/{stock_adjustment}/approve', [StockAdjustmentController::class, 'approve'])->name('stock-adjustments.approve')->middleware('permission:warehouse.stock-adjustments.update');
         Route::post('stock-adjustments/{stock_adjustment}/reject', [StockAdjustmentController::class, 'reject'])->name('stock-adjustments.reject')->middleware('permission:warehouse.stock-adjustments.update');
         Route::post('stock-adjustments/{stock_adjustment}/rollback', [StockAdjustmentController::class, 'rollback'])->name('stock-adjustments.rollback')->middleware('permission:warehouse.stock-adjustments.rollback');

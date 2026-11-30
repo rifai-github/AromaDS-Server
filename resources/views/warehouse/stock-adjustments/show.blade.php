@@ -106,6 +106,12 @@
                             </div>
                             @endif
 
+                            @if(in_array($adjustment->status, ['waiting for approval', 'rejected'], true) && auth()->user()->hasPermission('warehouse.stock-adjustments.update'))
+                            <button type="button" class="btn btn-warning btn-sm" onclick="unpostAdjustment()">
+                                <i class="fas fa-undo"></i> Kembali ke Draft
+                            </button>
+                            @endif
+
                             @if($adjustment->status === 'approved' && auth()->user()->hasPermission('warehouse.stock-adjustments.rollback'))
                             <button type="button" class="btn btn-warning btn-sm" onclick="rollbackAdjustment()">
                                 <i class="fas fa-undo"></i> Rollback to Draft
@@ -234,7 +240,7 @@
                                     <th>Serial Numbers</th>
                                     <th>Notes</th>
                                     @if($adjustment->status === 'draft')
-                                    <th class="text-center" style="width: 50px;">Action</th>
+                                    <th class="text-center" style="width: 100px;">Action</th>
                                     @endif
                                 </tr>
                             </thead>
@@ -264,7 +270,12 @@
                                     </td>
                                     <td>{{ $item->notes ?: '-' }}</td>
                                     @if($adjustment->status === 'draft')
-                                    <td class="text-center">
+                                    <td class="text-center" style="white-space: nowrap;">
+                                        <button class="btn btn-primary btn-sm" title="Edit Item"
+                                            data-item="{{ json_encode(['id' => $item->id, 'master_product_id' => $item->master_product_id, 'adjustment_type' => $item->adjustment_type, 'adjustment_qty' => (int) $item->adjustment_qty, 'notes' => $item->notes, 'serial_numbers' => array_values((array) ($item->serial_numbers ?? []))]) }}"
+                                            onclick="openEditItemModal(JSON.parse(this.dataset.item))">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
                                         <button class="btn btn-danger btn-sm" onclick="deleteItem({{ $item->id }})" title="Remove Item">
                                             <i class="fas fa-trash"></i>
                                         </button>
@@ -321,7 +332,7 @@
 <div id="addItemModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50" style="display: none; overflow-y: auto;">
     <div class="bg-white rounded-lg shadow-xl w-full max-w-md mx-4" style="max-width: 500px; margin: 60px auto; max-height: calc(100vh - 120px); overflow-y: auto;">
         <div class="bg-blue-900 text-white p-4 flex justify-between items-center" style="background-color: #1e3a8a; padding: 1rem;">
-            <h3 class="text-lg font-semibold m-0" style="color: white;">Add Product to Adjustment</h3>
+            <h3 id="addItemModalTitle" class="text-lg font-semibold m-0" style="color: white;">Add Product to Adjustment</h3>
             <button onclick="closeAddItemModal()" class="text-white hover:text-gray-200" style="background: none; border: none; color: white;">
                 <i class="fas fa-times"></i>
             </button>
@@ -401,7 +412,7 @@
                 </div>
                 <div class="flex justify-end gap-3 mt-6 text-end">
                     <button type="button" onclick="closeAddItemModal()" class="btn btn-secondary me-2">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Add Item</button>
+                    <button type="submit" id="addItemSubmitBtn" class="btn btn-primary">Add Item</button>
                 </div>
             </form>
         </div>
@@ -508,17 +519,35 @@
         });
     }
 
-    // Modal Controls
-    function openAddItemModal() {
-        const modal = document.getElementById('addItemModal');
-        // QA 30 Nov 2026: modal muncul di kiri. Overlay dipindah ke <body> (bebas dari container
-        // halaman) dan isinya diletakkan di tengah dengan flex.
+    function unpostAdjustment() {
+        showConfirmDialog(
+            'Kembalikan ke Draft?',
+            'Adjustment dikembalikan ke draft supaya item dan serial number bisa diperbaiki, lalu diajukan ulang.',
+            'Ya, kembalikan',
+            'Batal'
+        ).then((confirmed) => {
+            if (!confirmed) return;
+
+            fetch(`/warehouse/stock-adjustments/${adjustmentId}/unpost`, {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' }
+            })
+            .then(r => r.json())
+            .then(res => {
+                if(res.status === 'success') location.reload();
+                else showErrorDialog('Gagal', res.message);
+            });
+        });
+    }
+
+    // Overlay modal dipindah ke <body> (bebas dari container halaman) dan isinya ditengahkan.
+    function showCenteredOverlay(modal, alignItems) {
         if (modal.parentElement !== document.body) {
             document.body.appendChild(modal);
         }
         modal.style.display = 'flex';
         modal.style.justifyContent = 'center';
-        modal.style.alignItems = 'flex-start';
+        modal.style.alignItems = alignItems || 'flex-start';
         modal.style.position = 'fixed';
         modal.style.top = '0';
         modal.style.left = '0';
@@ -526,26 +555,66 @@
         modal.style.height = '100%';
         modal.style.backgroundColor = 'rgba(0,0,0,0.5)';
         modal.style.zIndex = '1050';
+    }
+
+    // null = tambah item; berisi id = edit item (QA 30 Nov 2026).
+    let editingItemId = null;
+
+    function setItemModalMode(item) {
+        editingItemId = item ? item.id : null;
+        document.getElementById('addItemModalTitle').textContent = item ? 'Edit Item Adjustment' : 'Add Product to Adjustment';
+        document.getElementById('addItemSubmitBtn').textContent = item ? 'Simpan' : 'Add Item';
+        document.getElementById('item_type').disabled = !!item;
+        const productSelect = document.getElementById('item_product_id');
+        productSelect.disabled = !!item;
+        if (typeof $ !== 'undefined' && $(productSelect).hasClass('select2-hidden-accessible')) {
+            $(productSelect).prop('disabled', !!item).trigger('change.select2');
+        }
+    }
+
+    function openEditItemModal(item) {
+        showCenteredOverlay(document.getElementById('addItemModal'));
         resetDecreaseSerialSelection();
-        loadProducts();
+        setItemModalMode(item);
+
+        loadProducts().then(() => {
+            const productSelect = document.getElementById('item_product_id');
+            productSelect.value = String(item.master_product_id);
+            if (typeof $ !== 'undefined' && $(productSelect).hasClass('select2-hidden-accessible')) {
+                $(productSelect).trigger('change.select2');
+            }
+            document.getElementById('item_type').value = item.adjustment_type;
+            document.getElementById('item_qty').value = item.adjustment_qty;
+            document.getElementById('item_notes').value = item.notes || '';
+            document.getElementById('item_serial_numbers').value = item.adjustment_type === 'increase'
+                ? (item.serial_numbers || []).join('\n')
+                : '';
+            decreaseSerialSelection = item.adjustment_type === 'decrease' ? [...(item.serial_numbers || [])] : [];
+            updateSerialNumberInput();
+        });
+    }
+
+    // Modal Controls
+    function openAddItemModal() {
+        // QA 30 Nov 2026: modal muncul di kiri, sekarang ditengahkan.
+        showCenteredOverlay(document.getElementById('addItemModal'));
+        resetDecreaseSerialSelection();
+        document.getElementById('addItemForm').reset();
+        document.getElementById('item_serial_numbers').value = '';
+        setItemModalMode(null);
+        loadProducts().then(() => updateSerialNumberInput());
     }
 
     function closeAddItemModal() {
         stopStockAdjustmentQRScanner();
         resetDecreaseSerialSelection();
         document.getElementById('addItemModal').style.display = 'none';
+        setItemModalMode(null);
     }
 
     function openRejectModal() {
-        const modal = document.getElementById('rejectModal');
-        modal.style.display = 'block';
-        modal.style.position = 'fixed';
-        modal.style.top = '0';
-        modal.style.left = '0';
-        modal.style.width = '100%';
-        modal.style.height = '100%';
-        modal.style.backgroundColor = 'rgba(0,0,0,0.5)';
-        modal.style.zIndex = '1050';
+        // QA 30 Nov 2026: pop up Reject menempel di kiri, sekarang ditengahkan.
+        showCenteredOverlay(document.getElementById('rejectModal'));
     }
 
     function closeRejectModal() {
@@ -554,9 +623,9 @@
 
     function loadProducts() {
         const select = document.getElementById('item_product_id');
-        if(select.options.length > 1) return; // already loaded
+        if(select.options.length > 1) return Promise.resolve(); // already loaded
 
-        fetch(`/warehouse/stock-adjustments/create?warehouse_id=${warehouseId}`, {
+        return fetch(`/warehouse/stock-adjustments/create?warehouse_id=${warehouseId}`, {
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
         })
         .then(r => r.json())
@@ -960,9 +1029,12 @@
             notes: document.getElementById('item_notes').value,
             serial_numbers: serialNumbers
         };
+        const url = editingItemId
+            ? `/warehouse/stock-adjustments/items/${editingItemId}`
+            : `/warehouse/stock-adjustments/${adjustmentId}/add-item`;
 
-        fetch(`/warehouse/stock-adjustments/${adjustmentId}/add-item`, {
-            method: 'POST',
+        fetch(url, {
+            method: editingItemId ? 'PUT' : 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRF-TOKEN': '{{ csrf_token() }}'
