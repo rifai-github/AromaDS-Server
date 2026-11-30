@@ -353,6 +353,13 @@ class DocumentNumberService
             return null;
         }
 
+        // Tim 30 Nov 2026: cabang gedung bisa diganti manual di detail gedung; nomor job BARU
+        // memakai cabang itu (nomor yang sudah terbit tidak berubah).
+        $manualBranch = app(\App\Services\Operational\BuildingBranchResolver::class)->manualBranch($building);
+        if ($manualBranch) {
+            return $manualBranch->code;
+        }
+
         $locationFields = [
             'subdistrict_id' => $building->subdistrict_id,
             'district_id'    => $building->district_id,

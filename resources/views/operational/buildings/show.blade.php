@@ -354,6 +354,18 @@
                             <div class="info-label">Subdistrict</div>
                             <div class="info-value-text">{{ $building->subdistrict->name ?? '-' }}</div>
                         </div>
+                        {{-- Tim 30 Nov 2026: cabang gedung (default dari area operasional, bisa diganti). --}}
+                        <div>
+                            <div class="info-label">Branch</div>
+                            <div class="info-value-text">
+                                {{ $effectiveBranch?->name ?? '-' }}
+                                @if($building->branch_id)
+                                    <span class="text-xs text-gray-500">(diatur manual)</span>
+                                @elseif($effectiveBranch)
+                                    <span class="text-xs text-gray-500">(dari area operasional)</span>
+                                @endif
+                            </div>
+                        </div>
 
                         <!-- Row 3 -->
                         <div>
@@ -568,6 +580,18 @@
                         <div class="form-group col-span-2 md:col-span-1">
                             <label class="form-label">Postal Code</label>
                             <input type="text" name="kode_pos" id="postal_code_input" class="form-input bg-gray-50" value="{{ $building->kode_pos }}" readonly>
+                        </div>
+                        {{-- Tim 30 Nov 2026: Branch. Kosong = ikut area operasional. Hanya job yang dibuat
+                             setelah diganti yang memakai branch baru. --}}
+                        <div class="form-group col-span-2">
+                            <label class="form-label">Branch</label>
+                            <select name="branch_id" class="form-input select2">
+                                <option value="">Ikut area operasional{{ $operationalBranch ? ' ('.$operationalBranch->name.')' : '' }}</option>
+                                @foreach($branches as $branchOption)
+                                    <option value="{{ $branchOption->id }}" {{ (int) $building->branch_id === (int) $branchOption->id ? 'selected' : '' }}>{{ $branchOption->name }}{{ $branchOption->code ? ' ('.$branchOption->code.')' : '' }}</option>
+                                @endforeach
+                            </select>
+                            <small class="text-gray-500">Job berikutnya di gedung ini mengikuti branch ini. Job yang sudah ada tidak berubah.</small>
                         </div>
                     </div>
                 </div>

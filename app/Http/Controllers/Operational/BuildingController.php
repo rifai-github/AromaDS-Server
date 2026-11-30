@@ -422,8 +422,14 @@ class BuildingController extends Controller
             $cities = City::where('province_id', $building->province_id)->orderBy('name')->get();
             $districts = District::where('city_id', $building->city_id)->orderBy('name')->get();
             $subdistricts = Subdistrict::where('district_id', $building->district_id)->orderBy('name')->get();
-            
-            return view('operational.buildings.show', compact('building', 'provinces', 'cities', 'districts', 'subdistricts'));
+
+            // Tim 30 Nov 2026: Branch gedung (default dari area operasional, bisa diganti).
+            $branchResolver = app(\App\Services\Operational\BuildingBranchResolver::class);
+            $operationalBranch = $branchResolver->operationalAreaBranch($building);
+            $effectiveBranch = $branchResolver->effectiveBranch($building);
+            $branches = Branch::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']);
+
+            return view('operational.buildings.show', compact('building', 'provinces', 'cities', 'districts', 'subdistricts', 'operationalBranch', 'effectiveBranch', 'branches'));
                 
         } catch (\Exception $e) {
             Log::error('Error in BuildingController@show', [
@@ -504,6 +510,8 @@ class BuildingController extends Controller
             'fax' => 'nullable|string|max:20',
             'email' => 'nullable|email|max:100',
             'status_update' => 'boolean',
+            // Tim 30 Nov 2026: kosong = ikut area operasional.
+            'branch_id' => 'nullable|exists:branches,id',
         ]);
 
         if ($validator->fails()) {
@@ -514,6 +522,10 @@ class BuildingController extends Controller
         }
 
         try {
+            if ($request->exists('branch_id')) {
+                $building->branch_id = $request->filled('branch_id') ? (int) $request->branch_id : null;
+            }
+
             $building->update([
                 'nama_gedung' => $request->nama_gedung,
                 'name' => $request->name,
@@ -833,9 +845,14 @@ class BuildingController extends Controller
         $districtIds = $branchLocations->pluck('district_id')->merge($areas->pluck('district_id'))->filter()->unique()->values();
         $subdistrictIds = $branchLocations->pluck('subdistrict_id')->merge($areas->pluck('subdistrict_id'))->filter()->unique()->values();
 
-        $query->where(function ($q) use ($user, $provinceIds, $cityIds, $districtIds, $subdistrictIds) {
+        $query->where(function ($q) use ($user, $provinceIds, $cityIds, $districtIds, $subdistrictIds, $branchIds) {
             $q->where('created_by', $user->id);
             $this->orWhereBuildingInTeamDocuments($q, $user);
+
+            // Tim 30 Nov 2026: gedung yang cabangnya diganti manual terlihat oleh cabang itu.
+            if (\Illuminate\Support\Facades\Schema::hasColumn('buildings', 'branch_id')) {
+                $q->orWhereIn('branch_id', $branchIds->all());
+            }
 
             if ($provinceIds->isNotEmpty()) {
                 $q->orWhereIn('province_id', $provinceIds->all());

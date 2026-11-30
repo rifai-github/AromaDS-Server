@@ -192,7 +192,9 @@ class DocumentNumberServiceTest extends TestCase
             'name' => 'Bogor Building',
             'city_id' => 10,
             'province_id' => 32,
-            'branch_id' => 1,
+            // Tim 30 Nov 2026: buildings.branch_id kini = branch yang DIPILIH MANUAL dan menang atas
+            // area operasional (lihat BuildingManualBranchTest). Tanpa pilihan manual, area menang.
+            'branch_id' => null,
             'created_at' => now(),
             'updated_at' => now(),
         ]);

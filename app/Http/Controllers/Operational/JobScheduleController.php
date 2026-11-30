@@ -249,6 +249,7 @@ class JobScheduleController extends Controller
             // ditugaskan ke timnya. Tanpa Hirarki Cabang: perilaku lama (data sendiri/bawahan/JA,
             // tim).
             $branchHasColumn = \Schema::hasColumn('buildings', 'branch_id');
+            // Tim 30 Nov 2026: gedung yang branch-nya diatur manual hanya ikut branch itu (bukan kota).
             $inAllowedBranch = function ($buildingQ) use ($branchIds, $branchCityIds, $branchHasColumn) {
                 $buildingQ->where(function ($branchQ) use ($branchIds, $branchCityIds, $branchHasColumn) {
                     if (!empty($branchIds) && $branchHasColumn) {
@@ -256,13 +257,40 @@ class JobScheduleController extends Controller
                     }
 
                     if (!empty($branchCityIds)) {
-                        $branchQ->orWhereIn('city_id', $branchCityIds);
+                        $branchQ->orWhere(function ($cityQ) use ($branchCityIds, $branchHasColumn) {
+                            if ($branchHasColumn) {
+                                $cityQ->whereNull('branch_id');
+                            }
+                            $cityQ->whereIn('city_id', $branchCityIds);
+                        });
                     }
                 });
             };
-            $jobAccess = function ($q) use ($accessibleUserIds, $userTeamIds, $branchIds, $branchCityIds, $inAllowedBranch) {
+            // Job yang sudah bernomor tetap milik branch di nomornya (mis. JKT-CSR/...), walau branch
+            // gedungnya kemudian diganti: hanya job berikutnya yang pindah (jawaban tim 1 Des 2026).
+            $allowedBranchCodes = empty($branchIds)
+                ? []
+                : Branch::whereIn('id', $branchIds)->pluck('code')->filter()->map(fn ($code) => strtoupper(trim($code)))->unique()->values()->all();
+            $jobAccess = function ($q) use ($accessibleUserIds, $userTeamIds, $branchIds, $branchCityIds, $inAllowedBranch, $allowedBranchCodes) {
                 if (!empty($branchIds) || !empty($branchCityIds)) {
-                    $q->whereHas('building', $inAllowedBranch)
+                    $q->where(function ($branchJobQ) use ($inAllowedBranch, $allowedBranchCodes) {
+                        $branchJobQ->where(function ($unnumberedQ) use ($inAllowedBranch) {
+                            $unnumberedQ->where(fn ($n) => $n->whereNull('job_number')->orWhere('job_number', ''))
+                                ->whereHas('building', $inAllowedBranch);
+                        });
+                        if (!empty($allowedBranchCodes)) {
+                            $branchJobQ->orWhere(function ($numberedQ) use ($allowedBranchCodes) {
+                                foreach ($allowedBranchCodes as $code) {
+                                    $numberedQ->orWhere('job_number', 'like', $code.'-%');
+                                }
+                            });
+                        } else {
+                            $branchJobQ->orWhere(function ($numberedQ) use ($inAllowedBranch) {
+                                $numberedQ->whereNotNull('job_number')->where('job_number', '!=', '')
+                                    ->whereHas('building', $inAllowedBranch);
+                            });
+                        }
+                    })
                       ->orWhereHas('jobAssignSchedules', function ($assignQ) use ($userTeamIds) {
                           $assignQ->whereIn('team_id', $userTeamIds);
                       });
