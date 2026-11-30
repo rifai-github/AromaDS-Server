@@ -587,6 +587,94 @@ class AromaChange extends Model
     }
 
     /**
+     * Tim 30 Nov 2026 (jawaban 1 Des): Aroma Change yang sudah selesai bisa dibatalkan (salah
+     * input / tidak jadi diganti). Membalik yang dilakukan applyChange():
+     *  - aroma di SQ ruangan kembali ke aroma sebelumnya,
+     *  - catatan "[Aroma Change Applied]" di job yang belum dikerjakan dihapus,
+     *  - item Material Assign yang diganti oleh Aroma Change ini dan BELUM issued dikembalikan.
+     * Material yang sudah issued, dan MA yang dibuat sesudahnya dengan aroma baru, tidak diubah.
+     *
+     * @return array{quotation_room: bool, job_notes: int, material_items: int}
+     */
+    public function revertCompleted(?int $userId, string $reason): array
+    {
+        if ($this->status !== self::STATUS_COMPLETED) {
+            throw new \DomainException('Hanya Aroma Change yang sudah selesai yang bisa dibatalkan dengan cara ini.');
+        }
+
+        $newerExists = self::query()
+            ->where('id', '!=', $this->id)
+            ->where('contract_id', $this->contract_id)
+            ->where('room_id', $this->room_id)
+            ->where('status', self::STATUS_COMPLETED)
+            ->where('applied_at', '>', $this->applied_at ?? $this->updated_at)
+            ->exists();
+        if ($newerExists) {
+            throw new \DomainException('Sudah ada Aroma Change lain yang lebih baru di ruangan ini. Batalkan yang terbaru dulu.');
+        }
+
+        $newProductId = $this->new_product_id ?: $this->new_product_type_id;
+        $result = ['quotation_room' => false, 'job_notes' => 0, 'material_items' => 0];
+
+        // 1. Aroma SQ ruangan kembali ke sebelumnya (hanya bila masih aroma dari perubahan ini).
+        if ($this->contract && $this->contract->quotation_id) {
+            $quotationRoom = \App\Models\QuotationRoom::where('quotation_id', $this->contract->quotation_id)
+                ->where('room_id', $this->room_id)
+                ->first();
+
+            if ($quotationRoom && (! $newProductId || (int) $quotationRoom->aroma_product_id === (int) $newProductId)) {
+                $quotationRoom->update([
+                    'aroma_product_id' => $this->previous_product_id ?: null,
+                    'aroma_variant' => ($this->previous_aroma_name ?: $this->previous_aroma_code) ?: null,
+                ]);
+                $result['quotation_room'] = true;
+            }
+        }
+
+        // 2. Catatan di job yang belum dikerjakan.
+        $note = "[Aroma Change Applied] New Aroma: {$this->new_aroma_name} (Code: {$this->new_aroma_code})";
+        $jobs = \App\Models\JobSchedule::whereHas('jobAdvice', fn ($q) => $q->where('contract_id', $this->contract_id))
+            ->where('room_id', $this->room_id)
+            ->whereIn('status', ['scheduled', 'new_job', 'assign_team', 'assign_material'])
+            ->where('internal_notes', 'like', '%'.$note.'%')
+            ->get();
+        foreach ($jobs as $job) {
+            $notes = trim(preg_replace('/\n?'.preg_quote($note, '/').'/', '', (string) $job->internal_notes));
+            $job->update(['internal_notes' => $notes !== '' ? $notes : null]);
+            $result['job_notes']++;
+        }
+
+        // 3. Item MA yang diganti oleh Aroma Change ini dan belum keluar dari gudang.
+        if ($this->previous_product_id && $newProductId && \Illuminate\Support\Facades\Schema::hasTable('material_issue_items')) {
+            $items = \App\Models\MaterialIssueItem::query()
+                ->where('product_id', $newProductId)
+                ->where('notes', 'like', '%Aroma changed via Aroma Change Module: '.$this->change_number.'%')
+                ->whereHas('materialIssue', fn ($q) => $q->whereIn('status', ['draft', 'pending', 'approved', 'out_of_stock']))
+                ->get();
+
+            foreach ($items as $item) {
+                $item->forceFill([
+                    'product_id' => $this->previous_product_id,
+                    'updated_by' => $userId,
+                    'notes' => trim(($item->notes ?? '')."\n[SYSTEM] Aroma Change {$this->change_number} dibatalkan"),
+                ])->save();
+            }
+            $result['material_items'] = $items->count();
+        }
+
+        $this->update([
+            'status' => self::STATUS_CANCELLED,
+            'change_notes' => trim(($this->change_notes ? $this->change_notes."\n" : '')
+                .'Dibatalkan setelah selesai ('.now()->format('d/m/Y H:i').'): '.$reason),
+            'updated_by' => $userId,
+        ]);
+
+        \Log::info("Aroma Change {$this->change_number} (completed) dibatalkan oleh user {$userId}", $result);
+
+        return $result;
+    }
+
+    /**
      * Cancel aroma change
      */
     public function cancel()

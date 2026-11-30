@@ -577,6 +577,7 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::post('aroma-changes/{aromaChange}/reject', [AromaChangeController::class, 'reject'])->name('aroma-changes.reject');
         Route::post('aroma-changes/{aromaChange}/apply', [AromaChangeController::class, 'applyChange'])->name('aroma-changes.apply');
         Route::post('aroma-changes/{aromaChange}/cancel', [AromaChangeController::class, 'cancel'])->name('aroma-changes.cancel');
+        Route::post('aroma-changes/{aromaChange}/cancel-completed', [AromaChangeController::class, 'cancelCompleted'])->name('aroma-changes.cancel-completed');
         Route::get('aroma-changes-history', [AromaChangeController::class, 'history'])->name('aroma-changes.history');
 
         // Stock View (read-only) for Marketing

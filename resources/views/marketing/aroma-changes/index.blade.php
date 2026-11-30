@@ -4,6 +4,11 @@
 @section('breadcrumb', 'Home / Marketing / Aroma Switching')
 
 @section('content')
+@php
+    // Tim 30 Nov 2026: batalkan Aroma Change yang sudah selesai - sama dengan yang boleh approve.
+    $canCancelCompletedAromaChange = auth()->user()
+        && (auth()->user()->hasPermission('marketing.aroma-changes.approve') || auth()->user()->canApprove('aroma-changes'));
+@endphp
 <style>
     /* Global overflow control */
     html, body {
@@ -702,6 +707,12 @@
                                     @if($item->status == 'approved')
                                     <button class="btn btn-warning btn-sm" onclick="applyAromaChange({{ $item->id }})" title="Apply Change">
                                         <i class="fas fa-play"></i>
+                                    </button>
+                                    @endif
+                                    {{-- Tim 30 Nov 2026: batalkan Aroma Change yang sudah selesai (salah input / tidak jadi). --}}
+                                    @if($item->status == 'completed' && $canCancelCompletedAromaChange)
+                                    <button class="btn btn-secondary btn-sm" onclick="cancelCompletedAromaChange({{ $item->id }}, @js($item->change_number))" title="Batalkan">
+                                        <i class="fas fa-undo"></i>
                                     </button>
                                     @endif
                                 </div>
@@ -1508,6 +1519,27 @@ function approveAromaChange(id) {
             }
         });
     }
+}
+
+// Tim 30 Nov 2026: batalkan Aroma Change yang sudah selesai.
+function cancelCompletedAromaChange(id, changeNumber) {
+    const reason = prompt(`Batalkan ${changeNumber}? Aroma ruangan kembali ke aroma sebelumnya.\n\nAlasan pembatalan (wajib):`);
+    if (!reason || !reason.trim()) {
+        return;
+    }
+    $.ajax({
+        url: `/marketing/aroma-changes/${id}/cancel-completed`,
+        method: 'POST',
+        data: { reason: reason.trim() },
+        headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'), 'Accept': 'application/json' },
+        success: function(response) {
+            alert(response.message || 'Aroma Change dibatalkan');
+            location.reload();
+        },
+        error: function(xhr) {
+            alert('Error: ' + (xhr.responseJSON?.message || 'Gagal membatalkan'));
+        }
+    });
 }
 
 // Reject

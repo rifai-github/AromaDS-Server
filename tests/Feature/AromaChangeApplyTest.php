@@ -219,4 +219,31 @@ class AromaChangeApplyTest extends TestCase
         $schedule = DB::table('job_schedules')->where('id', 34)->first();
         $this->assertStringContainsString('Fragrance Loco Floral', $schedule->internal_notes ?? '');
     }
+
+    /**
+     * Tim 30 Nov 2026 (jawaban 1 Des): Aroma Change yang sudah selesai bisa dibatalkan (salah input
+     * / tidak jadi diganti): aroma SQ ruangan dan catatan job kembali seperti sebelum diterapkan.
+     */
+    public function test_completed_aroma_change_can_be_cancelled_and_reverts_the_room(): void
+    {
+        $this->test_apply_change_updates_quotation_room_even_when_effective_date_is_in_the_future();
+        DB::table('job_schedules')->where('id', 34)->update(['internal_notes' => "Catatan lama
+".DB::table('job_schedules')->where('id', 34)->value('internal_notes')]);
+
+        $aromaChange = AromaChange::where('change_number', 'JKT-AC/26-06/0002')->first();
+        $result = $aromaChange->revertCompleted(1, 'salah input');
+
+        $this->assertSame(AromaChange::STATUS_CANCELLED, $aromaChange->fresh()->status);
+        $this->assertStringContainsString('salah input', $aromaChange->fresh()->change_notes);
+        $this->assertTrue($result['quotation_room']);
+
+        $quotationRoom = DB::table('quotation_rooms')->where('id', 12)->first();
+        $this->assertEquals(20, $quotationRoom->aroma_product_id, 'aroma SQ kembali ke sebelumnya');
+        $this->assertSame('Fragrance Ginger Blossom', $quotationRoom->aroma_variant);
+
+        $this->assertSame('Catatan lama', DB::table('job_schedules')->where('id', 34)->value('internal_notes'), 'catatan Aroma Change dihapus, catatan lain tetap');
+
+        $this->expectException(\DomainException::class);
+        $aromaChange->fresh()->revertCompleted(1, 'lagi');
+    }
 }

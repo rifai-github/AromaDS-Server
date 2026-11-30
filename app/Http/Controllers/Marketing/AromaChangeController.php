@@ -962,6 +962,33 @@ class AromaChangeController extends Controller
     }
 
     /**
+     * Tim 30 Nov 2026 (jawaban 1 Des): batalkan Aroma Change yang sudah selesai (salah input /
+     * tidak jadi diganti). Hanya untuk yang boleh meng-approve Aroma Change.
+     */
+    public function cancelCompleted(Request $request, AromaChange $aromaChange)
+    {
+        if (! Auth::user()->hasPermission('marketing.aroma-changes.approve') && ! Auth::user()->canApprove('aroma-changes')) {
+            return response()->json(['status' => 'error', 'message' => 'Anda tidak memiliki akses untuk membatalkan Aroma Change.'], 403);
+        }
+
+        $request->validate(['reason' => 'required|string|max:1000'], ['reason.required' => 'Alasan pembatalan wajib diisi.']);
+
+        try {
+            $result = DB::transaction(fn () => $aromaChange->revertCompleted(Auth::id(), (string) $request->reason));
+        } catch (\DomainException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Aroma Change dibatalkan. Aroma ruangan kembali ke sebelumnya'
+                .($result['material_items'] ? ", {$result['material_items']} item Material Assign dikembalikan" : '')
+                .'.',
+            'data' => $result,
+        ]);
+    }
+
+    /**
      * Delete aroma change (soft delete)
      */
     public function destroy(AromaChange $aromaChange)
