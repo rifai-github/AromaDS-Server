@@ -5907,10 +5907,7 @@ class JobAssignMaterialIssueController extends Controller
                     ->exists();
 
                 if (!$isAllowedProductForRentalDetail) {
-                    return response()->json([
-                        'status' => 'error',
-                        'message' => 'Material ini tidak termasuk daftar material yang dipilih untuk detail rental tersebut.'
-                    ], 422);
+                    return $this->rejectMaterialUpdate($item, $request->product_id, 'Material ini tidak termasuk daftar material yang dipilih untuk detail rental tersebut.', 422);
                 }
             }
 
@@ -5918,21 +5915,15 @@ class JobAssignMaterialIssueController extends Controller
                 && $this->shouldEnforcePackageMaterialFamilyOnUpdate($item)
                 && !$this->productsHaveSamePackageMaterialFamily($item->product, $newProduct)
             ) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => 'Material copy/split hanya boleh diganti ke material yang sama dengan kemasan berbeda.'
-                ], 422);
+                return $this->rejectMaterialUpdate($item, $request->product_id, 'Material copy/split hanya boleh diganti ke material yang sama dengan kemasan berbeda.', 422);
             }
 
             if ($productChanged && !$isAllowedProductForRentalDetail && !$this->productsHaveSameBrandLine($item->product, $newProduct)) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => sprintf(
+                return $this->rejectMaterialUpdate($item, $request->product_id, sprintf(
                         'Brand Line tidak boleh berubah dari %s ke %s.',
                         $item->product?->brand_line ?: '-',
                         $newProduct->brand_line ?: '-'
-                    )
-                ], 422);
+                    ), 422);
             }
             
             // Allow changing material if:
@@ -5943,10 +5934,7 @@ class JobAssignMaterialIssueController extends Controller
             $canEdit = $item->is_copied || ($materialIssue && !in_array($materialIssue->status, ['issued', 'received', 'sent']));
             
             if (!$canEdit) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => 'Cannot change material for items that are already Issued or Received.'
-                ], 403);
+                return $this->rejectMaterialUpdate($item, $request->product_id, 'Cannot change material for items that are already Issued or Received.', 403);
             }
 
             $item->product_id = $request->product_id;
@@ -6025,11 +6013,42 @@ class JobAssignMaterialIssueController extends Controller
                 'status_class' => $statusClass,
             ]);
         } catch (\Exception $e) {
-            \Log::error('Error updating material: ' . $e->getMessage());
+            \Log::error('Error updating material: ' . $e->getMessage(), [
+                'material_issue_item_id' => $itemId,
+                'requested_product_id' => $request->input('product_id'),
+                'user_id' => auth()->id(),
+            ]);
             return response()->json([
                 'status' => 'error',
                 'message' => 'Failed to update material: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Tim 30 Nov 2026: penolakan ganti material di MA dicatat ke log supaya penyebabnya bisa
+     * dilacak (laporan "material tidak termasuk daftar" di job Kiyana Hotel tidak bisa ditelusuri
+     * karena percobaan ganti material tidak tercatat di mana pun).
+     */
+    private function rejectMaterialUpdate($item, $newProductId, string $message, int $status)
+    {
+        \Log::warning('MA ganti material ditolak', [
+            'material_issue_item_id' => $item?->id,
+            'material_issue_id' => $item?->material_issue_id,
+            'is_copied' => (bool) ($item?->is_copied ?? false),
+            'current_product_id' => $item?->product_id,
+            'current_product' => $item?->product?->name,
+            'requested_product_id' => $newProductId,
+            'requested_product' => MasterProduct::whereKey($newProductId)->value('name'),
+            'rental_detail_id' => $this->extractSavedItemComponentId($item?->notes),
+            'user_id' => auth()->id(),
+            'status' => $status,
+            'message' => $message,
+        ]);
+
+        return response()->json([
+            'status' => 'error',
+            'message' => $message,
+        ], $status);
     }
 }
