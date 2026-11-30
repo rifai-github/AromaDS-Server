@@ -226,9 +226,15 @@ class AuditLog extends Model
             'login-history' => 'Login History',
             'dashboard' => 'Dashboard',
             'profile' => 'User Profile',
+            'aroma-changes' => 'Aroma Switching',
+            'contract-assigned' => 'Contract Assign',
         ];
 
-        if ($this->page_name) {
+        // Baris lama mencatat nama aksi (store/update/...) sebagai page_name (QA 30 Nov 2026:
+        // menu Aroma Switching tampil "Store"); untuk itu label diambil dari jenis datanya.
+        $isActionName = in_array(strtolower((string) $this->page_name), ['store', 'update', 'destroy', 'create', 'edit', 'show'], true);
+
+        if ($this->page_name && ! $isActionName) {
             $normalizedPage = str_replace(['/', '_'], '-', strtolower($this->page_name));
             if (isset($pageMappings[$normalizedPage])) {
                 return $pageMappings[$normalizedPage];
@@ -266,6 +272,8 @@ class AuditLog extends Model
             'App\\Models\\Product' => 'Product Inventory',
             'App\\Models\\Warehouse' => 'Warehouse',
             'App\\Models\\MaterialIssue' => 'Material Issue',
+            'App\\Models\\AromaChange' => 'Aroma Switching',
+            'App\\Models\\ContractAssigned' => 'Contract Assign',
         ];
 
         return $menuLabels[$this->model_type] ?? $this->model_name;

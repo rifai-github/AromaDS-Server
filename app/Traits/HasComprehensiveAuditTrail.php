@@ -77,7 +77,7 @@ trait HasComprehensiveAuditTrail
             $changedFields = array_keys(array_diff_assoc($newValuesForComparison, $oldValuesForComparison));
         }
 
-        AuditLog::create([
+        $payload = [
             'model_type' => get_class($this),
             'model_id' => $this->getKey(),
             'action' => $action,
@@ -89,7 +89,48 @@ trait HasComprehensiveAuditTrail
             'user_agent' => Request::userAgent(),
             'page_name' => $this->getCurrentPageName(),
             'module_name' => $this->getCurrentModuleName(),
-        ]);
+        ];
+
+        if (AuditLog::supportsReferenceNumber()) {
+            $payload['reference_number'] = $this->resolveAuditReferenceNumber();
+        }
+
+        AuditLog::create($payload);
+    }
+
+    /**
+     * Nomor transaksi untuk audit trail (QA 30 Nov 2026: kolom Transaction No. kosong saat create /
+     * edit, mis. Aroma Switching & Contract Assign). Pakai nomor dokumen record itu sendiri; kalau
+     * tidak punya, nomor dokumen induknya (kontrak / SQ / job / JA).
+     */
+    protected function resolveAuditReferenceNumber(): ?string
+    {
+        try {
+            $own = AuditLog::referenceFromValues($this->getAttributes());
+            if ($own !== null) {
+                return $own;
+            }
+
+            $parents = [
+                'contract_id' => [\App\Models\Contract::class, 'contract_number'],
+                'quotation_id' => [\App\Models\Quotation::class, 'quotation_number'],
+                'job_schedule_id' => [\App\Models\JobSchedule::class, 'job_number'],
+                'job_advice_id' => [\App\Models\JobAdvice::class, 'job_advice_number'],
+            ];
+            foreach ($parents as $foreignKey => [$class, $column]) {
+                $id = $this->getAttributes()[$foreignKey] ?? null;
+                if ($id) {
+                    $number = $class::withoutGlobalScopes()->whereKey($id)->value($column);
+                    if (filled($number)) {
+                        return mb_substr((string) $number, 0, 100);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return null;
     }
 
     /**
@@ -156,8 +197,9 @@ trait HasComprehensiveAuditTrail
                 // Extract page name from route name
                 $parts = explode('.', $routeName);
                 
-                // If the last part is "index" and we have more parts, use the second to last part
-                if (end($parts) === 'index' && count($parts) >= 2) {
+                // If the last part is "index" (or a CRUD action such as store/update), use the
+                // resource segment - QA 30 Nov 2026: Aroma Switching "created" showed menu "Store".
+                if (in_array(end($parts), ['index', 'store', 'update', 'destroy', 'create', 'edit', 'show'], true) && count($parts) >= 2) {
                     return $parts[count($parts) - 2];
                 }
                 
