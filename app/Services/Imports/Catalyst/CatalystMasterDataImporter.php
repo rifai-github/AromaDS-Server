@@ -5223,11 +5223,54 @@ class CatalystMasterDataImporter
                     'legacy_room_code' => $this->cleanString($row['RoomCode'] ?? null),
                     'legacy_building_code' => $this->cleanString($row['Building'] ?? null),
                 ]),
-                'old_contract_number' => $this->cleanString($row['OldContractNo'] ?? null),
+                'old_contract_number' => $this->quotationRowOldContractNumber($row),
                 'created_by' => $this->actorId(),
                 'updated_by' => $this->actorId(),
             ], $row);
         });
+    }
+
+    /** @var array{room: array<string, list<string>>}|null */
+    private ?array $quotationOldContractFallbacks = null;
+
+    /**
+     * Nomor kontrak lama untuk satu baris MKTQuotationRental. Catalyst menulis OldContractNo hanya
+     * di baris rental LAMA (qty 0, diganti) - baris rental baru yang masuk KGI kosong (tim 30 Nov
+     * 2026, BDG-SQ/26-01/0008: A304 -> L2K). Urutan: nomor baris itu sendiri, lalu nomor di
+     * ruangan yang sama (nama ruang dibandingkan tanpa spasi/tanda baca: "H & M" = "H - M").
+     * Tidak diambil dari tingkat SQ: ruangan yang memang baru di SQ renewal harus tetap kosong.
+     */
+    protected function quotationRowOldContractNumber(array $row): ?string
+    {
+        $own = $this->cleanString($row['OldContractNo'] ?? null);
+        if ($own) {
+            return $own;
+        }
+
+        if ($this->quotationOldContractFallbacks === null) {
+            $this->quotationOldContractFallbacks = ['room' => []];
+            foreach ($this->sourceQuotationRentalRows() as $source) {
+                $old = $this->cleanString($source->OldContractNo ?? null);
+                if (! $old) {
+                    continue;
+                }
+                $sqNo = $this->normalizeDocumentNumber($source->TransNmbr ?? null);
+                $this->quotationOldContractFallbacks['room'][$this->quotationOldContractRoomKey($sqNo, (array) $source)][] = $old;
+            }
+        }
+
+        $sqNo = $this->normalizeDocumentNumber($row['TransNmbr'] ?? null);
+
+        return $this->joinOldContractNumbers($this->quotationOldContractFallbacks['room'][$this->quotationOldContractRoomKey($sqNo, $row)] ?? []);
+    }
+
+    private function quotationOldContractRoomKey(?string $sqNo, array $row): string
+    {
+        return implode('||', [
+            $sqNo,
+            mb_strtoupper(trim((string) ($row['Building'] ?? ''))),
+            preg_replace('/[^A-Z0-9]/', '', mb_strtoupper((string) ($row['Room'] ?? ''))),
+        ]);
     }
 
     /** Nomor kontrak lama per baris rental; satu baris gabungan bisa berasal dari >1 kontrak lama. */
@@ -5300,7 +5343,7 @@ class CatalystMasterDataImporter
 
         $oldByPrefix = [];
         foreach ($rows as $row) {
-            $old = $this->cleanString($row['OldContractNo'] ?? null);
+            $old = $this->quotationRowOldContractNumber($row);
             if (! $old) {
                 continue;
             }
