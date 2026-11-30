@@ -1853,11 +1853,6 @@ function openViewModal(id) {
                             <label class="form-label">Email</label>
                             <p class="detail-value">${data.email || 'N/A'}</p>
                         </div>
-@else
-                        <div class="detail-item">
-                            <label class="form-label">Phone / Email</label>
-                            <p class="detail-value">{{ \App\Models\User::PIC_INFO_HIDDEN_LABEL }}</p>
-                        </div>
 @endif
                         <div class="detail-item">
                             <label class="form-label">Survey Location</label>
@@ -2075,11 +2070,6 @@ function openEditModal(id) {
                             <div class="form-group">
                                 <label class="form-label">Phone 2</label>
                                 <input type="text" name="phone_2" class="form-input" value="${data.phone_2 || ''}">
-                            </div>
-@else
-                            <div class="form-group">
-                                <label class="form-label">Email / Phone</label>
-                                <p class="text-gray-500 text-sm">{{ \App\Models\User::PIC_INFO_HIDDEN_LABEL }}</p>
                             </div>
 @endif
                             <div class="form-group">
@@ -3092,11 +3082,6 @@ function openEditModal(id) {
                         <div class="form-group">
                             <label class="form-label">Phone Number *</label>
                             <input type="text" name="phone" class="form-input" value="${data.phone || ''}" required>
-                        </div>
-@else
-                        <div class="form-group">
-                            <label class="form-label">Phone / Email</label>
-                            <p class="text-gray-500 text-sm">{{ \App\Models\User::PIC_INFO_HIDDEN_LABEL }}</p>
                         </div>
 @endif
                     </div>

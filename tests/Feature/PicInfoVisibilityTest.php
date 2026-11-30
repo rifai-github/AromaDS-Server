@@ -356,9 +356,16 @@ class PicInfoVisibilityTest extends TestCase
             $this->assertStringContainsString($helper, $read($view), $view);
         }
 
+        // Tim 30 Nov 2026: tanpa izin PIC Info, judul & isi tidak dirender sama sekali (bukan label
+        // "Disembunyikan").
+        foreach (['marketing/surveys/show', 'marketing/surveys/index', 'marketing/quotations/show', 'marketing/contracts/show', 'finance/billing-groups/editbg'] as $view) {
+            $this->assertStringNotContainsString('PIC_INFO_HIDDEN_LABEL', $read($view), $view);
+            $this->assertStringNotContainsString('butuh izin PIC Info', $read($view), $view);
+        }
+
         $surveyShow = $read('marketing/surveys/show');
-        $this->assertStringContainsString('{{ $canSeePicInfo ? $survey->display_email : \App\Models\User::PIC_INFO_HIDDEN_LABEL }}', $surveyShow);
-        $this->assertStringContainsString('{{ $canSeePicInfo ? $survey->display_phone_one : \App\Models\User::PIC_INFO_HIDDEN_LABEL }}', $surveyShow);
+        $this->assertMatchesRegularExpression('/@if\(\$canSeePicInfo\)\n(?:.*\n){1,2}.*survey-field-label">E-mail</', $surveyShow);
+        $this->assertStringContainsString('{{ $survey->display_phone_one }}', $surveyShow);
         // Payload AJAX simpan/finalisasi tidak membawa email/telepon untuk user tanpa izin.
         $this->assertSame(2, preg_match_all('/@if\(\$canSeePicInfo\)\n\s*email: @json/', $surveyShow));
 
@@ -373,8 +380,11 @@ class PicInfoVisibilityTest extends TestCase
         $this->assertStringContainsString('{{ $survey->display_contact_person }}', $surveyPdf, 'Nama PIC tetap tampil');
 
         $quotationShow = $read('marketing/quotations/show');
-        $this->assertStringContainsString('{{ $canSeePicInfo ? ($quotation->pic_email', $quotationShow);
-        $this->assertStringContainsString('{{ $canSeePicInfo ? ($quotation->pic_phone', $quotationShow);
+        $this->assertMatchesRegularExpression('/@if\(\$canSeePicInfo\)\n(?:.*\n){1,2}.*quotation-field-label">PIC Email</', $quotationShow);
+
+        $contractShow = $read('marketing/contracts/show');
+        $this->assertMatchesRegularExpression('/@if\(\$canSeePicInfo\)\n(?:.*\n){1,2}.*contract-field-label">Email</', $contractShow);
+        $this->assertMatchesRegularExpression('/@if\(\$canSeePicInfo\)\n(?:.*\n){1,2}.*contract-field-label">PIC Service \(Email\)</', $contractShow);
         $this->assertStringContainsString('{{ $quotation->pic_name ?? \'-\' }}', $quotationShow);
 
         $quotationPdf = $read('marketing/quotations/pdf');

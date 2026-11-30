@@ -474,18 +474,26 @@
                 <td class="detail-label">Kontak Person</td>
                 <td style="width: 25%;">{{ $survey->display_contact_person }}</td>
             </tr>
+            {{-- Tim 30 Nov 2026: tanpa izin PIC Info, email & telepon tidak dicetak sama sekali. --}}
             <tr>
+                @if ($canSeePicInfo)
                 <td class="detail-label">Email</td>
                 <td>{{ $picEmail }}</td>
+                @else
+                <td class="detail-label"></td>
+                <td></td>
+                @endif
                 <td class="detail-label">Jabatan</td>
                 <td>{{ $survey->display_position }}</td>
             </tr>
+            @if ($canSeePicInfo)
             <tr>
                 <td class="detail-label">Telepon 1</td>
                 <td>{{ $picPhoneOne }}</td>
                 <td class="detail-label">Telepon 2</td>
                 <td>{{ $picPhoneTwo }}</td>
             </tr>
+            @endif
         </table>
     </div>
 

@@ -164,6 +164,8 @@
                                     @enderror
                                 </div>
                             </div>
+                            {{-- Tim 30 Nov 2026: tanpa izin PIC Info, judul & isi email/telepon tidak dirender. --}}
+                            @if($canSeePicInfo)
                             <div class="col-md-4">
                                 <div class="mb-3">
                                     <label for="pic_email" class="form-label">E-Mail</label>
@@ -173,9 +175,6 @@
                                         <input type="text" inputmode="email" class="form-control @error('pic_email') is-invalid @enderror"
                                                id="pic_email" name="pic_email"
                                                value="{{ $picEmailValue }}">
-                                    @else
-                                        {{-- Tanpa izin PIC Info: tidak ada input bernama, jadi tidak ada yang bisa menimpa nilai tersimpan. --}}
-                                        <input type="text" class="form-control" value="{{ \App\Models\User::PIC_INFO_HIDDEN_LABEL }}" disabled>
                                     @endif
                                     @error('pic_email')
                                         <div class="invalid-feedback d-block">{{ $message }}</div>
@@ -189,14 +188,13 @@
                                         <input type="text" class="form-control @error('pic_phone') is-invalid @enderror"
                                                id="pic_phone" name="pic_phone"
                                                value="{{ $picPhoneValue }}">
-                                    @else
-                                        <input type="text" class="form-control" value="{{ \App\Models\User::PIC_INFO_HIDDEN_LABEL }}" disabled>
                                     @endif
                                     @error('pic_phone')
                                         <div class="invalid-feedback d-block">{{ $message }}</div>
                                     @enderror
                                 </div>
                             </div>
+                            @endif
                         </div>
                         <div class="row">
                             <div class="col-md-12">

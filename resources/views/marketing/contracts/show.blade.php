@@ -726,6 +726,8 @@
                                             @endforelse
                                         </div>
                                     </div>
+                                    {{-- Tim 30 Nov 2026: tanpa izin PIC Info, kontak (email & telepon) tidak ditampilkan sama sekali. --}}
+                                    @if($canSeePicInfo)
                                     <div class="contract-field">
                                         <div class="contract-field-label">Email</div>
                                         <div class="contract-field-value">{{ $contract->customer->email ?? '-' }}</div>
@@ -734,6 +736,7 @@
                                         <div class="contract-field-label">Phone</div>
                                         <div class="contract-field-value">{{ $contract->customer->phone ?? '-' }}</div>
                                     </div>
+                                    @endif
                                     <div class="contract-field">
                                         <div class="contract-field-label">Address</div>
                                         <div class="contract-field-value">{{ $contract->customer->address ?? '-' }}</div>
@@ -1075,12 +1078,14 @@
                                             <div class="contract-field-value">{{ $contract->first_service_date ? $contract->first_service_date->format('d/M/Y') : '-' }}</div>
                                         </div>
                                     </div>
+                                    @if($canSeePicInfo)
                                     <div class="col-md-6 mb-3">
                                         <div class="contract-field">
                                             <div class="contract-field-label">PIC Service (Email)</div>
-                                            <div class="contract-field-value">{{ $canSeePicInfo ? ($contract->pic_service_email ?? '-') : 'Disembunyikan (butuh izin PIC Info)' }}</div>
+                                            <div class="contract-field-value">{{ $contract->pic_service_email ?? '-' }}</div>
                                         </div>
                                     </div>
+                                    @endif
                                     <div class="col-md-12 mb-3">
                                         <div class="contract-field">
                                             <div class="contract-field-label">Catatan Tambahan</div>
@@ -1173,15 +1178,13 @@
                                                 <small class="text-muted">Terkunci setelah kontrak di-post.</small>
                                             @endif
                                         </div>
+                                        {{-- UAT 19 Nov / Tim 30 Nov: tanpa izin PIC Info field tidak dirender (server tak menimpa nilainya). --}}
+                                        @if($canSeePicInfo)
                                         <div class="col-md-6 mb-3">
                                             <label class="form-label">PIC Service (Email)</label>
-                                            @if($canSeePicInfo)
-                                                <input type="email" name="pic_service_email" id="editPicServiceEmail" class="form-control" value="{{ $contract->pic_service_email ?? '' }}">
-                                            @else
-                                                {{-- UAT 19 Nov: tanpa izin PIC Info field tak dikirim; server juga tak menimpa nilainya. --}}
-                                                <input type="text" class="form-control" value="Disembunyikan (butuh izin PIC Info)" disabled>
-                                            @endif
+                                            <input type="email" name="pic_service_email" id="editPicServiceEmail" class="form-control" value="{{ $contract->pic_service_email ?? '' }}">
                                         </div>
+                                        @endif
                                         <div class="col-md-12 mb-3">
                                             <label class="form-label">Catatan Tambahan</label>
                                             <textarea name="external_remark" id="editExternalRemark" class="form-control" rows="3">{{ $contract->external_remark ?? '' }}</textarea>

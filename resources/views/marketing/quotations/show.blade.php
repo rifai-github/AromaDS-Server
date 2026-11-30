@@ -452,18 +452,21 @@
                                         <div class="quotation-field-label">PIC Quotation</div>
                                         <div class="quotation-field-value">{{ $quotation->pic_name ?? '-' }}</div>
                                     </div>
+                                    {{-- Tim 30 Nov 2026: tanpa izin PIC Info, judul & isi tidak ditampilkan sama sekali. --}}
+                                    @if($canSeePicInfo)
                                     <div class="quotation-field">
                                         <div class="quotation-field-label">PIC Email</div>
                                         <div class="quotation-field-value">
-                                            {{ $canSeePicInfo ? ($quotation->pic_email ?? ($quotation->prospect->contact_email ?? ($quotation->customer->email ?? '-'))) : \App\Models\User::PIC_INFO_HIDDEN_LABEL }}
+                                            {{ $quotation->pic_email ?? ($quotation->prospect->contact_email ?? ($quotation->customer->email ?? '-')) }}
                                         </div>
                                     </div>
                                     <div class="quotation-field">
                                         <div class="quotation-field-label">PIC Phone</div>
                                         <div class="quotation-field-value">
-                                            {{ $canSeePicInfo ? ($quotation->pic_phone ?? ($quotation->prospect->contact_phone ?? ($quotation->customer->phone ?? '-'))) : \App\Models\User::PIC_INFO_HIDDEN_LABEL }}
+                                            {{ $quotation->pic_phone ?? ($quotation->prospect->contact_phone ?? ($quotation->customer->phone ?? '-')) }}
                                         </div>
                                     </div>
+                                    @endif
                                     <div class="quotation-field">
                                         <div class="quotation-field-label">Lama Sewa</div>
                                         <div class="quotation-field-value">{{ $quotation->rental_period }} {{ $quotation->rental_unit ? ucfirst($quotation->rental_unit) : '' }}</div>

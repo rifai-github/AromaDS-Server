@@ -321,14 +321,17 @@
                                         <div class="survey-field-label">PIC</div>
                                         <div class="survey-field-value">{{ $survey->display_contact_person }}</div>
                                     </div>
+                                    {{-- Tim 30 Nov 2026: tanpa izin PIC Info, judul & isi tidak ditampilkan sama sekali. --}}
+                                    @if($canSeePicInfo)
                                     <div class="survey-field">
                                         <div class="survey-field-label">E-mail</div>
-                                        <div class="survey-field-value">{{ $canSeePicInfo ? $survey->display_email : \App\Models\User::PIC_INFO_HIDDEN_LABEL }}</div>
+                                        <div class="survey-field-value">{{ $survey->display_email }}</div>
                                     </div>
                                     <div class="survey-field">
                                         <div class="survey-field-label">Phone 1</div>
-                                        <div class="survey-field-value">{{ $canSeePicInfo ? $survey->display_phone_one : \App\Models\User::PIC_INFO_HIDDEN_LABEL }}</div>
+                                        <div class="survey-field-value">{{ $survey->display_phone_one }}</div>
                                     </div>
+                                    @endif
                                     <div class="survey-field">
                                         <div class="survey-field-label">Jabatan / Posisi</div>
                                         <div class="survey-field-value">{{ $survey->display_position }}</div>
