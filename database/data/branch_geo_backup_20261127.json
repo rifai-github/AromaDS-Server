@@ -1,0 +1,27 @@
+{
+    "source": "Prod backup ~/aroma/storage/app/catalyst/backups/aroma_qa_before_migration_full_apply_20261127_045349.sql.gz (sebelum import Catalyst 27 Nov 2026 04:53 yang menimpa provinsi/kota cabang). Nilai = hasil edit Pak Hengky 13-16 Nov 2026.",
+    "note": "Dicocokkan per id. id 23 berkode JKT di backup, sekarang ADS.",
+    "branches": [
+        {"id": 23, "code": "JKT", "province_id": 55, "city_id": 558, "district_id": 7870, "subdistrict_id": 92812, "postal_code": "11530"},
+        {"id": 24, "code": "BAL", "province_id": 31, "city_id": 265, "district_id": 4089, "subdistrict_id": 50636, "postal_code": "80117"},
+        {"id": 25, "code": "BDG", "province_id": 27, "city_id": 597, "district_id": 2140, "subdistrict_id": 28740, "postal_code": "40267"},
+        {"id": 26, "code": "BLP", "province_id": 37, "city_id": 343, "district_id": 5056, "subdistrict_id": 60976, "postal_code": "76122"},
+        {"id": 27, "code": "BNJ", "province_id": 36, "city_id": 329, "district_id": null, "subdistrict_id": null, "postal_code": null},
+        {"id": 28, "code": "BSD", "province_id": 55, "city_id": 558, "district_id": null, "subdistrict_id": null, "postal_code": null},
+        {"id": 29, "code": "BTM", "province_id": 54, "city_id": 553, "district_id": 7805, "subdistrict_id": 92547, "postal_code": "29432"},
+        {"id": 30, "code": "DIY", "province_id": 28, "city_id": 215, "district_id": 3218, "subdistrict_id": 40078, "postal_code": "55264"},
+        {"id": 31, "code": "JKP", "province_id": 55, "city_id": 558, "district_id": 7870, "subdistrict_id": 92812, "postal_code": "11530"},
+        {"id": 32, "code": "LPG", "province_id": 26, "city_id": 141, "district_id": 1736, "subdistrict_id": 23584, "postal_code": "35151"},
+        {"id": 33, "code": "MDN", "province_id": 23, "city_id": 638, "district_id": 436, "subdistrict_id": 6687, "postal_code": "20133"},
+        {"id": 34, "code": "MDO", "province_id": 39, "city_id": 358, "district_id": 5195, "subdistrict_id": 62679, "postal_code": "95254"},
+        {"id": 35, "code": "MJKT1", "province_id": 55, "city_id": 558, "district_id": null, "subdistrict_id": null, "postal_code": null},
+        {"id": 36, "code": "MKS", "province_id": 41, "city_id": 640, "district_id": 5594, "subdistrict_id": 67596, "postal_code": "90113"},
+        {"id": 37, "code": "PDG", "province_id": 50, "city_id": 514, "district_id": null, "subdistrict_id": null, "postal_code": null},
+        {"id": 38, "code": "PKU", "province_id": 24, "city_id": 83, "district_id": 1070, "subdistrict_id": 15159, "postal_code": "28281"},
+        {"id": 39, "code": "PLB", "province_id": 25, "city_id": 109, "district_id": 1227, "subdistrict_id": 19597, "postal_code": "30961"},
+        {"id": 40, "code": "SBY", "province_id": 29, "city_id": 610, "district_id": 3830, "subdistrict_id": 42282, "postal_code": "60232"},
+        {"id": 41, "code": "SMD", "province_id": 37, "city_id": 336, "district_id": null, "subdistrict_id": null, "postal_code": null},
+        {"id": 42, "code": "SMG", "province_id": 56, "city_id": 582, "district_id": 8022, "subdistrict_id": 101282, "postal_code": "50188"},
+        {"id": 43, "code": "MARS", "province_id": 49, "city_id": 496, "district_id": 7036, "subdistrict_id": 81279, "postal_code": "23652"}
+    ]
+}

@@ -573,9 +573,7 @@ class CatalystMasterDataImporter
                 return $this->failedRow('Source branch code or name is empty.');
             }
 
-            return $this->syncRecord('branches', 'MsBranch', $sourceKey, 'branches', [
-                'code' => $sourceKey,
-            ], [
+            $payload = [
                 'name' => $name,
                 'address_type' => 'office',
                 'address_1' => $this->cleanString($row['Address'] ?? null),
@@ -592,12 +590,50 @@ class CatalystMasterDataImporter
                     'CityName' => $city['name'] ?? null,
                     'WarehouseRR' => $this->cleanString($row['WarehouseRR'] ?? null),
                 ]),
-            ], $row);
+            ];
+
+            return $this->syncRecord('branches', 'MsBranch', $sourceKey, 'branches', [
+                'code' => $sourceKey,
+            ], $this->keepKgiManagedBranchFields($sourceKey, $payload), $row);
         });
 
         $summary['warehouses_provisioned'] = $this->provisionWarehousesFromBranches();
 
         return $summary;
+    }
+
+    /**
+     * Kolom Master Branch yang dikelola di KGI setelah go-live (alamat, provinsi/kota, kode pos,
+     * telepon, status gudang/pajak/aktif). Import 27 Nov 2026 04:53 menimpa provinsi/kota yang
+     * sudah dibetulkan Pak Hengky 13-16 Nov dengan DKI Jakarta / Jakarta Barat untuk 11 cabang.
+     */
+    private const KGI_MANAGED_BRANCH_FIELDS = [
+        'name', 'address_type', 'address_1', 'phone_1', 'fax', 'postal_code', 'city_id', 'province_id',
+        'has_warehouse', 'is_taxable', 'is_active',
+    ];
+
+    /**
+     * Cabang yang sudah ada di KGI hanya diisi kolom KGI-managed yang masih KOSONG; nilai yang
+     * sudah ada tidak ditimpa Catalyst. Cabang baru tetap mendapat data Catalyst lengkap.
+     */
+    private function keepKgiManagedBranchFields(string $sourceKey, array $payload): array
+    {
+        $targetId = $this->findMappedTargetId('MsBranch', $sourceKey, 'branches');
+        $existing = $targetId && $targetId > 0
+            ? DB::table('branches')->where('id', $targetId)->first()
+            : DB::table('branches')->where('code', $sourceKey)->first();
+
+        if (! $existing) {
+            return $payload;
+        }
+
+        foreach (self::KGI_MANAGED_BRANCH_FIELDS as $field) {
+            if (array_key_exists($field, $payload) && property_exists($existing, $field) && ! blank($existing->{$field})) {
+                unset($payload[$field]);
+            }
+        }
+
+        return $payload;
     }
 
     /**
