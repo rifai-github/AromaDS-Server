@@ -41,10 +41,16 @@ class CustomerVirtualAccountProvisioner
             ->unique()
             ->flip();
 
+        // Produksi tidak punya customers.company_id (30 Nov 2026); company default 7 dipakai saat membuat VA.
+        $columns = ['id', 'name', 'customer_code'];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('customers', 'company_id')) {
+            $columns[] = 'company_id';
+        }
+
         return DB::table('customers')
             ->whereNull('deleted_at')
             ->orderBy('id')
-            ->get(['id', 'name', 'customer_code', 'company_id'])
+            ->get($columns)
             ->reject(fn ($customer) => $withVa->has((int) $customer->id))
             ->when($limit, fn (Collection $rows) => $rows->take($limit))
             ->values();
@@ -68,7 +74,7 @@ class CustomerVirtualAccountProvisioner
         foreach ($customers as $customer) {
             try {
                 $number = $apply
-                    ? CompanyVirtualAccount::generateAccountNumberForBank($bankPayment, $customer->company_id ?: 7)
+                    ? CompanyVirtualAccount::generateAccountNumberForBank($bankPayment, ($customer->company_id ?? null) ?: 7)
                     : $this->previewNumber($bankPayment, count($result['created']));
             } catch (\RuntimeException $e) {
                 $result['error'] = $e->getMessage();
@@ -77,7 +83,7 @@ class CustomerVirtualAccountProvisioner
 
             if ($apply) {
                 CompanyVirtualAccount::create([
-                    'company_id' => $customer->company_id ?: 7,
+                    'company_id' => ($customer->company_id ?? null) ?: 7,
                     'customer_id' => $customer->id,
                     'bank_payment_id' => $bankPayment->id,
                     'account_number' => $number,

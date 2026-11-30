@@ -56,7 +56,7 @@ class GenerateMissingCustomerVirtualAccountsTest extends TestCase
             $t->id();
             $t->string('name');
             $t->string('customer_code')->nullable();
-            $t->unsignedBigInteger('company_id')->nullable();
+            // Sama dengan produksi: customers TIDAK punya company_id.
             $t->timestamps();
             $t->softDeletes();
         });
