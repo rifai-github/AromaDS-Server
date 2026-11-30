@@ -122,17 +122,25 @@ class StockAdjustmentController extends Controller
             // Hanya barang gudang — paket sewa (RNT/RNNQR), item biaya, dan aset
             // tetap tidak pernah di-adjust stoknya. Unit fisik (diffuser, dispenser)
             // tetap muncul.
-            $products = MasterProduct::whereHas('warehouseProducts', function ($query) use ($request) {
-                $query->where('warehouse_id', $request->warehouse_id);
-            })
+            // Tim 30 Nov 2026 (implementasi gudang 2 Des): dulu hanya produk yang sudah tercatat di
+            // gudang ini, padahal gudang baru belum punya warehouse_products sama sekali sehingga Add
+            // Item kosong. Semua barang gudang bisa dipilih (tipe tambah membuat warehouse_products
+            // saat approve); daftar SN tersedia hanya dihitung untuk produk yang sudah ada di gudang.
+            $registeredProductIds = \App\Models\WarehouseProduct::where('warehouse_id', $request->warehouse_id)
+                ->pluck('master_product_id')
+                ->map(fn ($id) => (int) $id)
+                ->flip();
+
+            $products = MasterProduct::query()
                 ->stockableGoods()
                 ->select('id', 'name', 'sku', 'packaging_size_id', 'packaging_size', 'product_category_id', 'product_type_id')
                 ->with(['packagingSize:id,name', 'productCategory:id,has_serial_number,is_unit', 'productType:id,has_serial_number,is_unit'])
                 ->withCount('serialNumbers')
                 ->orderBy('name')
                 ->get()
-                ->map(function (MasterProduct $product) use ($request) {
+                ->map(function (MasterProduct $product) use ($request, $registeredProductIds) {
                     $requiresSerialNumber = $product->requiresSerialNumber();
+                    $inWarehouse = $registeredProductIds->has((int) $product->id);
 
                     return [
                         'id' => $product->id,
@@ -143,7 +151,8 @@ class StockAdjustmentController extends Controller
                             : $product->packaging_size,
                         'requires_serial_number' => $requiresSerialNumber,
                         'requires_unique_serial_number' => $product->requiresUniqueSerialNumber(),
-                        'available_serial_numbers' => $requiresSerialNumber
+                        'in_warehouse' => $inWarehouse,
+                        'available_serial_numbers' => $requiresSerialNumber && $inWarehouse
                             ? $this->getAvailableSerialNumbers((int) $request->warehouse_id, (int) $product->id)
                             : [],
                     ];

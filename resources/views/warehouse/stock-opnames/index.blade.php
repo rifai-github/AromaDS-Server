@@ -1025,7 +1025,16 @@ function openCreateModal() {
                     <textarea name="notes" class="form-input form-textarea" placeholder="Pesan atau catatan tambahan..."></textarea>
                 </div>
             </div>
-            <p class="text-sm text-gray-500 italic mt-4">* Produk akan diinisialisasi otomatis dari stok gudang saat ini.</p>
+            <div class="form-group mt-4">
+                <label style="display: flex; gap: 8px; align-items: flex-start; cursor: pointer;">
+                    <input type="checkbox" name="include_all_products" value="1" style="margin-top: 3px;">
+                    <span>
+                        <strong>Sertakan semua produk (stok awal)</strong><br>
+                        <span class="text-sm text-gray-500">Untuk gudang yang belum punya data stok: semua barang gudang dimuat dengan stok sistem 0, hasil hitung fisik menjadi stok awal.</span>
+                    </span>
+                </label>
+            </div>
+            <p class="text-sm text-gray-500 italic mt-4">* Tanpa centang di atas, produk diinisialisasi dari stok gudang saat ini.</p>
         </form>
     `;
     

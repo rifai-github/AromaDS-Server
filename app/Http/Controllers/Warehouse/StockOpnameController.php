@@ -267,6 +267,22 @@ class StockOpnameController extends Controller
                 )
                 ->get();
 
+            // Tim 30 Nov 2026 (implementasi gudang 2 Des): gudang baru belum punya warehouse_products,
+            // jadi opname kosong. "Sertakan semua produk" memuat semua barang gudang (stockableGoods)
+            // dengan stok sistem 0 untuk yang belum tercatat; hasil hitung fisik menjadi stok awal
+            // lewat Create Adjustment (selisih +).
+            if ($request->boolean('include_all_products')) {
+                $registered = $products->keyBy('master_product_id');
+                $products = \App\Models\MasterProduct::query()
+                    ->stockableGoods()
+                    ->orderBy('name')
+                    ->pluck('id')
+                    ->map(fn ($productId) => (object) [
+                        'master_product_id' => $productId,
+                        'system_stock' => $registered->get($productId)->system_stock ?? 0,
+                    ]);
+            }
+
             // Prepare data for bulk insert
             $detailsData = [];
             $now = now()->toDateTimeString(); // Ensure string format for insert

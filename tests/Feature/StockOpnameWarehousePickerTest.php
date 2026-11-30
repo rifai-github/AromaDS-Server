@@ -116,6 +116,47 @@ class StockOpnameWarehousePickerTest extends TestCase
         parent::tearDown();
     }
 
+    /**
+     * Tim 30 Nov 2026 (implementasi gudang 2 Des): gudang baru belum punya warehouse_products, jadi
+     * opname kosong. "Sertakan semua produk" memuat semua barang gudang dengan stok sistem 0.
+     */
+    public function test_include_all_products_loads_every_stockable_good_for_an_empty_warehouse(): void
+    {
+        Schema::table('master_products', function (Blueprint $table) {
+            $table->unsignedBigInteger('product_type_id')->nullable();
+        });
+        Schema::create('product_types', function (Blueprint $table) {
+            $table->id();
+            $table->string('sku_prefix')->nullable();
+            $table->string('source_category')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        $branchId = DB::table('branches')->insertGetId(['name' => 'Cabang Mars', 'code' => 'MARS']);
+        $warehouse = Warehouse::create(['warehouse_code' => 'WHM', 'name' => 'Warehouse Mars', 'branch_id' => $branchId, 'is_active' => true]);
+        $stocked = DB::table('master_products')->insertGetId(['name' => 'Refill A']);
+        DB::table('master_products')->insert([['name' => 'Diffuser B'], ['name' => 'Cleaner C']]);
+        DB::table('warehouse_products')->insert(['warehouse_id' => $warehouse->id, 'master_product_id' => $stocked, 'quantity' => 7]);
+
+        $store = fn (array $extra) => app(StockOpnameController::class)->store(Request::create('/warehouse/stock-opnames', 'POST', [
+            'warehouse_id' => $warehouse->id,
+            'opname_date' => now()->toDateString(),
+            'status' => 'draft',
+        ] + $extra));
+
+        $store([]);
+        $this->assertSame(1, DB::table('stock_opname_details')->count(), 'tanpa centang: hanya produk yang tercatat di gudang');
+
+        $store(['include_all_products' => '1']);
+        $opnameId = StockOpname::orderByDesc('id')->value('id');
+        $details = DB::table('stock_opname_details')->where('stock_opname_id', $opnameId)->get();
+        $this->assertCount(3, $details);
+        $this->assertSame(7.0, (float) $details->firstWhere('master_product_id', $stocked)->system_stock);
+        $this->assertSame(0.0, (float) $details->where('master_product_id', '!=', $stocked)->sum('system_stock'));
+
+        Schema::dropIfExists('product_types');
+    }
+
     public function test_store_uses_the_exact_picked_warehouse_when_the_branch_has_several(): void
     {
         $branchId = DB::table('branches')->insertGetId(['name' => 'Cabang Surabaya', 'code' => 'SBY']);

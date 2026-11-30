@@ -511,7 +511,14 @@
     // Modal Controls
     function openAddItemModal() {
         const modal = document.getElementById('addItemModal');
-        modal.style.display = 'block';
+        // QA 30 Nov 2026: modal muncul di kiri. Overlay dipindah ke <body> (bebas dari container
+        // halaman) dan isinya diletakkan di tengah dengan flex.
+        if (modal.parentElement !== document.body) {
+            document.body.appendChild(modal);
+        }
+        modal.style.display = 'flex';
+        modal.style.justifyContent = 'center';
+        modal.style.alignItems = 'flex-start';
         modal.style.position = 'fixed';
         modal.style.top = '0';
         modal.style.left = '0';
