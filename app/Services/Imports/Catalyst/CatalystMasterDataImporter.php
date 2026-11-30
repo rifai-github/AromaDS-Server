@@ -1048,12 +1048,7 @@ class CatalystMasterDataImporter
                 $city = $this->resolveSourceCity($fallbackAddress['city_code']);
             }
             $postalCode = $this->cleanString($row['ZipCode'] ?? null) ?: ($fallbackAddress['postal_code'] ?? null);
-            $resolvedAddress = $this->combineLines(
-                $row['Address1'] ?? null,
-                $row['Address2'] ?? null,
-                $fallbackAddress['address_1'] ?? null,
-                $fallbackAddress['address_2'] ?? null,
-            );
+            $resolvedAddress = $this->customerAddressFromSource($row, $fallbackAddress);
             $location = $this->resolveAdministrativeAreaByPostalCode(
                 $postalCode,
                 $city['name'] ?? null,
@@ -1097,6 +1092,9 @@ class CatalystMasterDataImporter
                 'phone' => $this->normalizePhoneLike($row['Phone'] ?? null) ?: ($fallbackAddress['phone'] ?? null),
                 'address' => $resolvedAddress,
                 'city' => $city['name'] ?? null,
+                // DR 30 Nov 2026 (ADS-SMGY0009): kota customer tak pernah diisi - hanya nama kota &
+                // provinsi yang ditulis, jadi kolom City di detail customer kosong.
+                'city_id' => $city['target_city_id'] ?? null,
                 'postal_code' => $postalCode,
                 'customer_category_id' => $categoryId,
                 'province_id' => $city['target_province_id'] ?? null,
@@ -1862,6 +1860,85 @@ class CatalystMasterDataImporter
         }
 
         return DB::connection($name);
+    }
+
+    /**
+     * Alamat customer = MsCustomer.Address1/Address2; alamat MsCustAddress (pengiriman/invoice)
+     * HANYA dipakai bila keduanya kosong. DR 30 Nov 2026: keduanya dulu digabung sehingga alamat
+     * tampil dobel ("Jl. Braga No.10, Braga Jl. Braga No.10").
+     */
+    protected function customerAddressFromSource(array $row, array $fallbackAddress): ?string
+    {
+        return $this->combineLines($row['Address1'] ?? null, $row['Address2'] ?? null)
+            ?? $this->combineLines($fallbackAddress['address_1'] ?? null, $fallbackAddress['address_2'] ?? null);
+    }
+
+    /**
+     * Perbaiki customer yang SUDAH diimport (tanpa import ulang): alamat yang masih persis hasil
+     * penggabungan lama diganti alamat MsCustomer saja, dan city_id yang kosong diisi dari
+     * MsCustomer.City (atau kota alamat MsCustAddress). Alamat yang sudah diubah user di KGI dan
+     * city_id yang sudah terisi tidak disentuh.
+     *
+     * @return array<string, int>
+     */
+    public function repairImportedCustomerAddressAndCity(bool $apply): array
+    {
+        $this->loadSourceLookups();
+        $this->loadTargetCityLookup();
+        $stats = ['source_rows' => 0, 'mapped' => 0, 'address_fixed' => 0, 'address_edited_in_kgi' => 0, 'city_filled' => 0, 'city_unresolved' => 0];
+
+        foreach ($this->source()->table('MsCustomer')->whereNotNull('CustCode')->get() as $sourceRow) {
+            $row = (array) $sourceRow;
+            $stats['source_rows']++;
+            $sourceKey = $this->makeKey($row['CustCode'] ?? null);
+            $customerId = $this->findMappedTargetId('MsCustomer', $sourceKey, 'customers');
+            $customer = $customerId ? DB::table('customers')->where('id', $customerId)->first(['id', 'address', 'city_id', 'city']) : null;
+            if (! $customer) {
+                continue;
+            }
+            $stats['mapped']++;
+
+            $fallbackAddress = $this->sourceCustomerAddressLookup[$sourceKey] ?? [];
+            $update = [];
+
+            $oldCombined = $this->combineLines(
+                $row['Address1'] ?? null,
+                $row['Address2'] ?? null,
+                $fallbackAddress['address_1'] ?? null,
+                $fallbackAddress['address_2'] ?? null,
+            );
+            $correct = $this->customerAddressFromSource($row, $fallbackAddress);
+            if ((string) $customer->address !== (string) $correct) {
+                if ((string) $customer->address === (string) $oldCombined) {
+                    $update['address'] = $correct;
+                    $stats['address_fixed']++;
+                } else {
+                    $stats['address_edited_in_kgi']++;
+                }
+            }
+
+            if (! $customer->city_id) {
+                $city = $this->resolveSourceCity($row['City'] ?? null);
+                if (($city['target_city_id'] ?? null) === null && ! empty($fallbackAddress['city_code'])) {
+                    $city = $this->resolveSourceCity($fallbackAddress['city_code']);
+                }
+                if ($city['target_city_id'] ?? null) {
+                    $update['city_id'] = $city['target_city_id'];
+                    if (blank($customer->city) && filled($city['name'] ?? null)) {
+                        $update['city'] = $city['name'];
+                    }
+                    $stats['city_filled']++;
+                } else {
+                    $stats['city_unresolved']++;
+                }
+            }
+
+            if ($update && $apply) {
+                DB::table('customers')->where('id', $customer->id)->update($update);
+            }
+        }
+
+        return $stats;
     }
 
     protected function loadSourceLookups(): void

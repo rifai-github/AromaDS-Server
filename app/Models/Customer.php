@@ -40,6 +40,9 @@ class Customer extends Model
         'phone',
         'address',
         'city',
+        // Kolom baru 30 Nov 2026 (migrasi add_city_id_to_customers_table): form & import sudah
+        // mengirim city_id, tapi dulu dibuang karena kolom/fillable-nya tidak ada.
+        'city_id',
         'postal_code',
         'customer_category_id',
         'assigned_to',
