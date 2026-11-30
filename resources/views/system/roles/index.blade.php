@@ -873,7 +873,16 @@
                                 <span class="text-gray-500">User</span>
                             @endif
                         </td>
-                        <td>{{ $role->users_count ?? 0 }}</td>
+                        <td>
+                            @if(($role->users_count ?? 0) > 0)
+                                {{-- QA 30 Nov 2026: user count bisa diklik untuk melihat siapa saja pemakai role ini. --}}
+                                <a href="#" class="role-user-count" title="Lihat user dengan role ini"
+                                   style="color: #1e3a8a; font-weight: 600; text-decoration: underline;"
+                                   onclick="event.preventDefault(); event.stopPropagation(); showRoleUsers({{ $role->id }}, @js($role->name));">{{ $role->users_count }}</a>
+                            @else
+                                0
+                            @endif
+                        </td>
                         <td>{{ $role->createdBy->name ?? 'N/A' }}</td>
                         <td>
                             @if($role->created_at)
@@ -1106,6 +1115,43 @@ function openCreateModal() {
         <button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>
         <button type="submit" form="createForm" class="btn btn-primary">Simpan Role</button>
     `;
+}
+
+function escapeRoleUserHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+}
+
+function showRoleUsers(id, roleName) {
+    Swal.fire({ title: 'User role ' + roleName, text: 'Memuat...', didOpen: () => Swal.showLoading() });
+
+    fetch(`/system/roles/${id}`, {
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    })
+        .then(response => response.json())
+        .then(result => {
+            const users = (result.data && result.data.users) ? result.data.users : [];
+            const rows = users
+                .slice()
+                .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+                .map((user, index) => `<tr>
+                    <td style="padding:4px 8px;">${index + 1}</td>
+                    <td style="padding:4px 8px; text-align:left;">${escapeRoleUserHtml(user.name)}</td>
+                    <td style="padding:4px 8px; text-align:left;">${escapeRoleUserHtml(user.username || '-')}</td>
+                    <td style="padding:4px 8px;">${user.is_active === false || user.is_active === 0 ? 'Nonaktif' : 'Aktif'}</td>
+                </tr>`).join('');
+
+            Swal.fire({
+                title: `User role ${escapeRoleUserHtml(roleName)} (${users.length})`,
+                width: 700,
+                html: users.length
+                    ? `<div style="max-height:420px; overflow:auto;"><table style="width:100%; font-size:13px; border-collapse:collapse;">
+                        <thead><tr style="background:#1e3a8a; color:#fff;"><th style="padding:6px 8px;">No</th><th style="padding:6px 8px;">Nama</th><th style="padding:6px 8px;">Username</th><th style="padding:6px 8px;">Status</th></tr></thead>
+                        <tbody>${rows}</tbody></table></div>`
+                    : 'Belum ada user dengan role ini.',
+                confirmButtonText: 'Tutup'
+            });
+        })
+        .catch(() => Swal.fire('Gagal', 'Daftar user tidak bisa dimuat.', 'error'));
 }
 
 function openViewModal(id) {
