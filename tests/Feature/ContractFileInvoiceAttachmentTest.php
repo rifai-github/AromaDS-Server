@@ -124,4 +124,35 @@ class ContractFileInvoiceAttachmentTest extends TestCase
 
         $this->assertSame(0, DB::table('invoice_files')->count());
     }
+
+    /**
+     * Tim 30 Nov 2026: centang pelengkap invoice tersedia sejak upload. Pengunggah boleh mengatur
+     * file pending-nya sendiri (ikut invoice baru setelah verified); file verified tetap hanya
+     * oleh approver.
+     */
+    public function test_uploader_can_mark_pending_file_but_not_verified_one(): void
+    {
+        DB::table('contract_files')->where('id', 2)->update(['uploaded_by' => 7]);
+        DB::table('contract_files')->where('id', 1)->update(['uploaded_by' => 7]);
+
+        $user = \Mockery::mock(\App\Models\User::class)->makePartial();
+        $user->shouldReceive('hasPermission')->andReturn(false);
+        $user->shouldReceive('canApprove')->andReturn(false);
+        $user->id = 7;
+        $this->actingAs($user);
+
+        $controller = $this->app->make(\App\Http\Controllers\Marketing\ContractController::class);
+        $contract = \App\Models\Contract::withoutGlobalScopes()->find(1);
+        $request = fn (bool $attach) => \Illuminate\Http\Request::create('/x', 'POST', ['is_invoice_attachment' => $attach]);
+
+        $response = $controller->updateFileInvoiceAttachment($request(true), $contract, 2);
+        $this->assertSame(200, $response->getStatusCode(), json_encode($response->getData(true)));
+        $this->assertTrue(ContractFile::find(2)->is_invoice_attachment);
+        $this->assertSame(0, DB::table('invoice_files')->count(), 'belum verified: belum ikut invoice');
+
+        $this->assertSame(403, $controller->updateFileInvoiceAttachment($request(true), $contract, 1)->getStatusCode(), 'file verified hanya approver');
+
+        $user->id = 8;
+        $this->assertSame(403, $controller->updateFileInvoiceAttachment($request(false), $contract, 2)->getStatusCode(), 'bukan pengunggahnya');
+    }
 }

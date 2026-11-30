@@ -543,6 +543,17 @@ class User extends Authenticatable
 
     public const PIC_INFO_HIDDEN_LABEL = 'Disembunyikan (butuh izin PIC Info)';
 
+    /**
+     * Tim 30 Nov 2026: edit Billing Group di kontrak butuh izin sendiri (role "Edit Billing
+     * Group", migration 2026_11_30_000006). Admin/Management tetap bisa.
+     */
+    public const CONTRACT_BILLING_GROUP_EDIT_PERMISSION = 'marketing.contract-billing-groups.update';
+
+    public function canEditContractBillingGroup(): bool
+    {
+        return $this->canPerform(self::CONTRACT_BILLING_GROUP_EDIT_PERMISSION);
+    }
+
     public function canSeePicInfo(): bool
     {
         return $this->canPerform(self::PIC_INFO_PERMISSION);

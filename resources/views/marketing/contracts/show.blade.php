@@ -19,6 +19,8 @@
     // dengan izin marketing.contract-pic-info.view; lainnya hanya melihat nama PIC.
     // Aturan tunggal di User::canSeePicInfo() (dipakai juga Survey & SQ, web + PDF).
     $canSeePicInfo = \App\Models\User::currentCanSeePicInfo();
+    // Tim 30 Nov 2026: tombol Edit Billing Group hanya untuk role "Edit Billing Group" / Admin / Management.
+    $canEditBillingGroup = (bool) auth()->user()?->canEditContractBillingGroup();
     // MOM 19 Nov 2026 p6: Suspend/Unsuspend room kontrak.
     $canSuspendRooms = auth()->check() && (
         auth()->user()->hasRole('super_admin')
@@ -1467,10 +1469,12 @@
                                 <div class="d-flex gap-2">
                                     {{-- Aksi berdasarkan baris yang dicentang, supaya tidak perlu menggulir ke
                                          kolom Action paling kanan (UAT 19 Nov). --}}
+                                    @if($canEditBillingGroup)
                                     <button type="button" id="bgEditSelectedBtn" class="btn btn-outline-primary btn-sm" disabled
                                             onclick="editSelectedBillingGroup()" title="Centang tepat 1 billing group">
                                         <i class="fas fa-edit me-1"></i> EDIT
                                     </button>
+                                    @endif
                                     <button type="button" id="bgDeleteSelectedBtn" class="btn btn-outline-danger btn-sm" disabled
                                             onclick="deleteSelectedBillingGroups()" title="Centang billing group yang akan dihapus">
                                         <i class="fas fa-trash me-1"></i> HAPUS
@@ -1765,9 +1769,11 @@
                                                 <td>{{ $billingGroup->updater->name ?? ($billingGroup->creator->name ?? '-') }}</td>
                                                 <td>
                                                     <div class="btn-group btn-group-sm">
+                                                        @if($canEditBillingGroup)
                                                         <a href="{{ route('finance.billing-groups.edit-for-contract', [$contract->id, $billingGroup->id]) }}" class="btn btn-primary btn-sm" title="Edit">
                                                             <i class="fas fa-edit"></i>
                                                         </a>
+                                                        @endif
                                                         <button type="button" class="btn btn-danger btn-sm" onclick="deleteBillingGroup({{ $billingGroup->id }})" title="Delete">
                                                             <i class="fas fa-trash"></i>
                                                         </button>
@@ -2104,20 +2110,21 @@
                                                 @endif
                                             </td>
                                             <td class="text-center">
-                                                {{-- Spec Report 24 Nov 2026 poin 1: hanya file verified + "Ya" yang ikut invoice --}}
-                                                @if($file->verification_status === 'verified')
-                                                    @if($file->is_invoice_attachment === true)
-                                                        <span class="badge bg-success">Ya</span>
-                                                    @elseif($file->is_invoice_attachment === false)
-                                                        <span class="badge bg-secondary">Tidak</span>
-                                                    @else
-                                                        <span class="badge bg-warning text-dark">Belum dipilih</span>
-                                                    @endif
-                                                    @if(auth()->user()->hasPermission('marketing.contract_files.approve') || auth()->user()->canApprove('contract_files'))
-                                                        <button type="button" class="btn btn-link btn-sm p-0 ms-1" title="Ubah pelengkap invoice"
-                                                            onclick="setFileInvoiceAttachment({{ $contract->id }}, {{ $file->id }}, {{ $file->is_invoice_attachment === true ? 'false' : 'true' }})">
-                                                            {{ $file->is_invoice_attachment === true ? 'Jadikan Tidak' : 'Jadikan Ya' }}
-                                                        </button>
+                                                {{-- Spec Report 24 Nov 2026 poin 1: hanya file verified + centang yang ikut invoice.
+                                                     Tim 30 Nov 2026: centang tersedia sejak upload (file pending: oleh pengunggahnya). --}}
+                                                @php
+                                                    $fileIsApprover = auth()->user()->hasPermission('marketing.contract_files.approve') || auth()->user()->canApprove('contract_files');
+                                                    $canToggleInvoiceAttachment = ($file->verification_status === 'verified' && $fileIsApprover)
+                                                        || ($file->verification_status === 'pending' && ($fileIsApprover || (int) $file->uploaded_by === (int) auth()->id()));
+                                                @endphp
+                                                @if(in_array($file->verification_status, ['pending', 'verified'], true))
+                                                    <input type="checkbox" class="form-check-input invoice-attachment-toggle"
+                                                        title="Pelengkap invoice"
+                                                        {{ $file->is_invoice_attachment === true ? 'checked' : '' }}
+                                                        {{ $canToggleInvoiceAttachment ? '' : 'disabled' }}
+                                                        onchange="setFileInvoiceAttachment({{ $contract->id }}, {{ $file->id }}, this.checked, this)">
+                                                    @if($file->verification_status === 'pending' && $file->is_invoice_attachment === true)
+                                                        <small class="d-block text-muted">ikut invoice setelah diverifikasi</small>
                                                     @endif
                                                 @else
                                                     <span class="text-muted">-</span>
@@ -2136,7 +2143,7 @@
                                                     
                                                     <!-- Verify Button (Admin/Manager only, for pending files) -->
                                                     @if($file->verification_status === 'pending' && (auth()->user()->hasPermission('marketing.contract_files.approve') || auth()->user()->canApprove('contract_files')))
-                                                        <button type="button" class="btn btn-sm btn-success" onclick="verifyFile({{ $contract->id }}, {{ $file->id }})" title="Verify">
+                                                        <button type="button" class="btn btn-sm btn-success" onclick="verifyFile({{ $contract->id }}, {{ $file->id }}, {{ $file->is_invoice_attachment === null ? 'null' : ($file->is_invoice_attachment ? 'true' : 'false') }})" title="Verify">
                                                             <i class="fas fa-check"></i>
                                                         </button>
                                                         <button type="button" class="btn btn-sm btn-warning" onclick="rejectFile({{ $contract->id }}, {{ $file->id }})" title="Reject">
@@ -3648,6 +3655,15 @@ body.modal-open {
                     <small class="text-muted">Accepted formats: PDF, JPG, PNG, DOC, DOCX (Max: 5MB)</small>
                 </div>
 
+                {{-- Tim 30 Nov 2026: pelengkap invoice bisa dicentang sejak upload. --}}
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="upload_is_invoice_attachment" value="1">
+                    <label class="form-check-label" for="upload_is_invoice_attachment">
+                        Jadikan pelengkap invoice
+                    </label>
+                    <small class="d-block text-muted">File ikut menjadi lampiran invoice kontrak ini setelah diverifikasi.</small>
+                </div>
+
                 <!-- Preview -->
                 <div id="filePreview" class="alert alert-info" style="display: none;">
                     <strong>Selected File:</strong>
@@ -3943,6 +3959,7 @@ function uploadFile() {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('file_type', fileType);
+    formData.append('is_invoice_attachment', document.getElementById('upload_is_invoice_attachment')?.checked ? '1' : '0');
     
     // Show loading
     const uploadBtn = event.target;
@@ -5766,7 +5783,7 @@ function deleteRemark(remarkId) {
     });
 }
 
-async function verifyFile(contractId, fileId) {
+async function verifyFile(contractId, fileId, currentAttachment = null) {
     const confirmResult = await showConfirmDialog({
         title: 'Verifikasi File?',
         text: 'Apakah file ini valid dan siap diverifikasi?',
@@ -5790,7 +5807,7 @@ async function verifyFile(contractId, fileId) {
 
     if (noteResult.dismiss === Swal.DismissReason.cancel) return;
 
-    const attachment = await askInvoiceAttachment('Jadikan file ini pelengkap invoice?');
+    const attachment = await askInvoiceAttachment('Jadikan file ini pelengkap invoice?', currentAttachment);
     if (attachment === null) return;
 
     fetch(`/marketing/contracts/${contractId}/files/${fileId}/verify`, {
@@ -5818,11 +5835,13 @@ async function verifyFile(contractId, fileId) {
 
 // Spec Report 24 Nov 2026 poin 1: file verified dipilih Ya/Tidak sebagai pelengkap invoice.
 // Mengembalikan true/false, atau null bila dibatalkan.
-async function askInvoiceAttachment(title) {
+async function askInvoiceAttachment(title, current = null) {
     const result = await Swal.fire({
         title: title,
         text: 'Hanya file yang dipilih "Ya" yang ikut menjadi lampiran invoice.',
         input: 'radio',
+        // Tim 30 Nov 2026: pilihan saat upload jadi default.
+        inputValue: current === true ? 'ya' : (current === false ? 'tidak' : ''),
         // Kunci teks (bukan '1'/'0') supaya urutan tampil tetap Ya lalu Tidak.
         inputOptions: { ya: 'Ya', tidak: 'Tidak' },
         inputValidator: (value) => (value === null || value === undefined || value === '') ? 'Pilih Ya atau Tidak.' : undefined,
@@ -5834,7 +5853,9 @@ async function askInvoiceAttachment(title) {
     return result.value === 'ya';
 }
 
-function setFileInvoiceAttachment(contractId, fileId, attach) {
+function setFileInvoiceAttachment(contractId, fileId, attach, checkbox = null) {
+    // Centang dikembalikan bila batal / gagal disimpan.
+    const revert = () => { if (checkbox) checkbox.checked = !attach; };
     showConfirmDialog({
         title: attach ? 'Jadikan pelengkap invoice?' : 'Keluarkan dari pelengkap invoice?',
         text: attach
@@ -5844,7 +5865,7 @@ function setFileInvoiceAttachment(contractId, fileId, attach) {
         confirmButtonText: 'Ya, simpan',
         cancelButtonText: 'Batal'
     }).then((result) => {
-        if (!result.isConfirmed) return;
+        if (!result.isConfirmed) { revert(); return; }
 
         fetch(`/marketing/contracts/${contractId}/files/${fileId}/invoice-attachment`, {
             method: 'POST',
@@ -5863,7 +5884,7 @@ function setFileInvoiceAttachment(contractId, fileId, attach) {
                 throw new Error(data.message || 'Gagal menyimpan pelengkap invoice');
             }
         })
-        .catch(error => showErrorDialog('Gagal menyimpan: ' + error.message));
+        .catch(error => { revert(); showErrorDialog('Gagal menyimpan: ' + error.message); });
     });
 }
 

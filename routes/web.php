@@ -1064,8 +1064,9 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         // Billing Group from Contract routes
         Route::get('contracts/{contract}/billing-groups/add', [BillingGroupController::class, 'createForContract'])->name('billing-groups.add');
         Route::post('contracts/{contract}/billing-groups/store', [BillingGroupController::class, 'storeForContract'])->name('billing-groups.store-for-contract');
-        Route::get('contracts/{contract}/billing-groups/{billingGroup}/edit', [BillingGroupController::class, 'editForContract'])->name('billing-groups.edit-for-contract');
-        Route::put('billing-groups/{billingGroup}', [BillingGroupController::class, 'update'])->name('billing-groups.update');
+        // Tim 30 Nov 2026: edit Billing Group butuh izin/role sendiri ("Edit Billing Group").
+        Route::get('contracts/{contract}/billing-groups/{billingGroup}/edit', [BillingGroupController::class, 'editForContract'])->name('billing-groups.edit-for-contract')->middleware('permission:marketing.contract-billing-groups.update');
+        Route::put('billing-groups/{billingGroup}', [BillingGroupController::class, 'update'])->name('billing-groups.update')->middleware('permission:marketing.contract-billing-groups.update');
         Route::delete('billing-groups/{billingGroup}', [BillingGroupController::class, 'destroy'])->name('billing-groups.destroy');
 
         // // Billing Group Building Management Routes

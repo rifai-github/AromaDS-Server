@@ -211,6 +211,24 @@ class MasterRoleAuditTest extends TestCase
         $this->assertTrue($this->passesRoute($other, 'store', 'warehouse.variant.view'));
     }
 
+    /**
+     * Tim 30 Nov 2026: edit Billing Group di kontrak butuh izin/role sendiri.
+     */
+    public function test_contract_billing_group_edit_needs_its_own_permission(): void
+    {
+        foreach (['finance.billing-groups.edit-for-contract', 'finance.billing-groups.update'] as $name) {
+            $this->assertContains(
+                'permission:'.User::CONTRACT_BILLING_GROUP_EDIT_PERMISSION,
+                Route::getRoutes()->getByName($name)->gatherMiddleware(),
+                $name
+            );
+        }
+
+        $this->assertFalse($this->user('Marketing Staff', ['marketing.contracts.view'])->canEditContractBillingGroup());
+        $this->assertTrue($this->user('Edit Billing Group', [User::CONTRACT_BILLING_GROUP_EDIT_PERMISSION])->canEditContractBillingGroup());
+        $this->assertTrue($this->user('Management Manager')->canEditContractBillingGroup());
+    }
+
     public function test_menu_wildcard_accepts_any_permission_of_that_menu_only(): void
     {
         $viewer = $this->user('Operational Staff', ['system.roles.view']);

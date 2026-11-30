@@ -2914,6 +2914,8 @@ class ContractController extends Controller
         $validator = Validator::make($request->all(), [
             'file' => 'required|file|mimes:pdf,jpg,jpeg,png,doc,docx|max:10240', // Max 10MB
             'file_type' => 'required|string|in:'.implode(',', $allowedTypes),
+            // Tim 30 Nov 2026: pelengkap invoice bisa dicentang sejak upload.
+            'is_invoice_attachment' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -2955,6 +2957,9 @@ class ContractController extends Controller
                 'uploaded_by' => Auth::id(),
                 'uploaded_at' => now(),
                 'verification_status' => 'pending',
+                'is_invoice_attachment' => $request->filled('is_invoice_attachment')
+                    ? $request->boolean('is_invoice_attachment')
+                    : null,
             ]);
 
             return response()->json([
@@ -3653,21 +3658,28 @@ class ContractController extends Controller
             ], 422);
         }
 
-        if (! Auth::user()->hasPermission('marketing.contract_files.approve') && ! Auth::user()->canApprove('contract_files')) {
+        $contractFile = \App\Models\ContractFile::where('contract_id', $contract->id)
+            ->where('id', $fileId)
+            ->firstOrFail();
+
+        // Tim 30 Nov 2026: centang pelengkap invoice tersedia sejak upload. File pending boleh
+        // diatur oleh pengunggahnya (baru ikut invoice setelah diverifikasi); file verified tetap
+        // hanya oleh approver file kontrak. File rejected tidak bisa.
+        $isApprover = Auth::user()->hasPermission('marketing.contract_files.approve') || Auth::user()->canApprove('contract_files');
+        $isPendingUploader = $contractFile->verification_status === 'pending'
+            && (int) $contractFile->uploaded_by === (int) Auth::id();
+
+        if (! $isApprover && ! $isPendingUploader) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Anda tidak memiliki akses untuk mengubah pelengkap invoice.',
             ], 403);
         }
 
-        $contractFile = \App\Models\ContractFile::where('contract_id', $contract->id)
-            ->where('id', $fileId)
-            ->firstOrFail();
-
-        if ($contractFile->verification_status !== 'verified') {
+        if (! in_array($contractFile->verification_status, ['pending', 'verified'], true)) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Pelengkap invoice hanya bisa diatur untuk file yang sudah diverifikasi.',
+                'message' => 'Pelengkap invoice tidak bisa diatur untuk file yang ditolak.',
             ], 422);
         }
 
