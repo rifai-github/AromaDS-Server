@@ -37,6 +37,21 @@ class CustomerController extends Controller
         Cache::forget('survey-wizard:customers');
     }
 
+    /**
+     * Customer yang boleh dilihat user di Master Customer: dibuat/diubah user itu atau
+     * bawahannya, ATAU punya SQ/kontrak dengan marketing user itu atau bawahannya.
+     * Admin/Management/Hirarki Perusahaan tetap tanpa batas (applyAccessControlFilter).
+     */
+    protected function applyCustomerAccessFilter($query, $user)
+    {
+        $accessibleMarketingIds = $this->getAccessibleUserIds($user);
+
+        return $this->applyAccessControlFilter($query, $user, 'created_by', 'updated_by', null, function ($q) use ($accessibleMarketingIds) {
+            $q->orWhereHas('quotations', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds))
+                ->orWhereHas('contracts', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds));
+        }, null);
+    }
+
     public function index(Request $request)
     {
         // IMPORTANT: Remove manually handled filters from request BEFORE creating query
@@ -139,7 +154,11 @@ class CustomerController extends Controller
             // UAT 17 Nov: kolom Category pakai customerCategory; customerType tak dipakai di list.
             ->with(['assignedTo', 'customerCategory', 'province', 'city', 'district', 'subdistrict', 'createdBy', 'updatedBy', 'classification']);
 
-        $this->applyAccessControlFilter($query, Auth::user(), 'created_by', 'updated_by', null, null, null);
+        // 30 Nov 2026 (maria1, 5 bawahan): ke-8.100 customer hasil import Catalyst tercatat dibuat
+        // oleh Administrator, jadi user ber-hirarki tidak melihat satu customer pun. Keputusan tim:
+        // customer tetap terlihat oleh pembuat/bawahannya, DITAMBAH customer yang punya SQ atau
+        // kontrak dengan marketing dari user itu atau bawahannya.
+        $this->applyCustomerAccessFilter($query, Auth::user());
 
         // Handle updated_at filter (date filter with 3-digit month format)
         if ($hasUpdatedAtFilter && ! empty($updatedAtFilterValue)) {
