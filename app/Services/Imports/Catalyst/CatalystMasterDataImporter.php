@@ -3,6 +3,7 @@
 namespace App\Services\Imports\Catalyst;
 
 use App\Models\Branch;
+use App\Services\Location\CityPostalCodeResolver;
 use App\Services\Warehouse\BranchWarehouseProvisioner;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -224,6 +225,8 @@ class CatalystMasterDataImporter
     private array $targetMasterProductIdsByCategoryLookup = [];
     private array $sourceMarketingRentalProductCodes = [];
     private array $postalAdministrativeAreaLookup = [];
+
+    private ?CityPostalCodeResolver $cityPostalCodeResolver = null;
     private array $targetRowCache = [];
     private $progressCallback = null;
     private ?int $actorUserId = null;
@@ -1048,12 +1051,15 @@ class CatalystMasterDataImporter
                 $city = $this->resolveSourceCity($fallbackAddress['city_code']);
             }
             $postalCode = $this->cleanString($row['ZipCode'] ?? null) ?: ($fallbackAddress['postal_code'] ?? null);
+            $city = $this->disambiguateCityByPostalCode($city, $postalCode);
             $resolvedAddress = $this->customerAddressFromSource($row, $fallbackAddress);
-            $location = $this->resolveAdministrativeAreaByPostalCode(
-                $postalCode,
-                $city['name'] ?? null,
-                $city['target_province_id'] ?? null
-            );
+            $location = ($city['target_city_id'] ?? null)
+                ? $this->cityPostalCodeResolver()->locate((int) $city['target_city_id'], $postalCode)
+                : $this->resolveAdministrativeAreaByPostalCode(
+                    $postalCode,
+                    $city['name'] ?? null,
+                    $city['target_province_id'] ?? null
+                );
             $customerGroupName = $categoryId
                 ? DB::table('customer_categories')->where('id', $categoryId)->value('name')
                 : null;
@@ -1427,6 +1433,7 @@ class CatalystMasterDataImporter
             }
 
             $zipCode = $this->cleanString($row['ZipCode'] ?? null);
+            $city = $this->disambiguateCityByPostalCode($city, $zipCode);
             $district = $this->resolveBuildingDistrict(
                 $area['name'] ?? null,
                 $city['target_city_id'] ?? null,
@@ -2198,6 +2205,32 @@ class CatalystMasterDataImporter
             'target_city_id' => $target['id'] ?? null,
             'target_province_id' => $target['province_id'] ?? null,
         ];
+    }
+
+    protected function cityPostalCodeResolver(): CityPostalCodeResolver
+    {
+        return $this->cityPostalCodeResolver ??= new CityPostalCodeResolver();
+    }
+
+    /**
+     * Tim 30 Nov 2026: nama kota Catalyst tidak membedakan Kota/Kabupaten dan lookup nama selalu
+     * jatuh ke Kabupaten. Kode pos alamat yang memutuskan (lihat CityPostalCodeResolver); tanpa
+     * kode pos yang cocok, hasil lookup nama tetap dipakai.
+     */
+    protected function disambiguateCityByPostalCode(array $city, ?string $postalCode): array
+    {
+        $cityId = $city['target_city_id'] ?? null;
+        if (! $cityId) {
+            return $city;
+        }
+
+        $resolved = $this->cityPostalCodeResolver()->resolve((int) $cityId, $postalCode);
+        if ($resolved !== (int) $cityId) {
+            $city['target_city_id'] = $resolved;
+            $city['target_province_id'] = $this->cityPostalCodeResolver()->provinceOf($resolved) ?? ($city['target_province_id'] ?? null);
+        }
+
+        return $city;
     }
 
     protected function resolveSourceArea($code): array
