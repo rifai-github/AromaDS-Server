@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Traits\AccessControlFilterTrait;
 use App\Http\Traits\ColumnFilterTrait;
 use App\Models\Contract;
+use App\Models\Finance\BillingGroup;
 use App\Models\Customer;
 use App\Models\Finance\Invoice;
 use App\Models\Finance\InvoiceActivity;
@@ -283,6 +284,32 @@ class InvoiceController extends Controller
             ->get();
     }
 
+    /**
+     * Billing Group customer untuk form invoice manual, termasuk yang sudah nonaktif (kontrak
+     * diterminasi tetap bisa ditagih penaltinya).
+     */
+    public function customerBillingGroups(Request $request)
+    {
+        $customerId = (int) $request->query('customer_id');
+
+        $groups = BillingGroup::with('contract:id,contract_number,contract_status,status')
+            ->where('customer_id', $customerId)
+            ->orderByDesc('is_active')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (BillingGroup $group) => [
+                'id' => $group->id,
+                'name' => $group->billing_group_name,
+                'transaction_number' => $group->transaction_number,
+                'contract_number' => $group->contract?->contract_number,
+                'contract_status' => $group->contract?->contract_status ?: $group->contract?->status,
+                'is_active' => (bool) $group->is_active,
+            ])
+            ->values();
+
+        return response()->json(['success' => true, 'data' => $groups]);
+    }
+
     public function getRegenerationContracts()
     {
         try {
@@ -520,6 +547,9 @@ class InvoiceController extends Controller
             'additional_notes' => 'nullable|string',
             'terms_conditions' => 'nullable|string',
             'virtual_account_number' => 'nullable|string',
+            'billing_group_id' => 'nullable|integer|exists:billing_groups,id',
+            'reference_number' => 'nullable|string|max:100',
+            'ppn_exempt' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -534,27 +564,48 @@ class InvoiceController extends Controller
             DB::beginTransaction();
 
             $customer = Customer::findOrFail($request->customer_id);
+            $billingGroup = $request->filled('billing_group_id')
+                ? BillingGroup::with('contract:id,contract_number')->find($request->billing_group_id)
+                : null;
+            if ($billingGroup && (int) $billingGroup->customer_id !== (int) $customer->id) {
+                DB::rollBack();
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Billing Group yang dipilih bukan milik customer ini.',
+                ], 422);
+            }
+
+            $ppnExempt = $request->boolean('ppn_exempt');
             $taxPayload = $this->buildInvoiceTaxPayload(
                 $customer,
                 (float) $request->subtotal,
                 (float) ($request->discount_amount ?? 0),
                 $request->tax_code,
-                $request->invoice_date
+                $request->invoice_date,
+                $ppnExempt
             );
 
-            $contract = $request->contract_number
-                ? Contract::where('contract_number', $request->contract_number)->first()
+            // Invoice manual untuk Billing Group (mis. penalti kontrak yang diterminasi) ikut
+            // memakai kontrak Billing Group itu bila kontrak tidak diisi.
+            $contractNumber = $request->contract_number ?: $billingGroup?->contract?->contract_number;
+            $contract = $contractNumber
+                ? Contract::where('contract_number', $contractNumber)->first()
                 : null;
 
             // Always use DocumentNumberService for branch-aware invoice numbers.
             $invoiceNumber = $request->invoice_number ?: $this->generateStandardInvoiceNumber($contract);
 
             $invoice = Invoice::create([
-                'contract_number' => $request->contract_number,
+                'contract_number' => $contractNumber,
+                'contract_id' => $contract?->id,
+                'billing_group_id' => $billingGroup?->id,
+                'reference_number' => $request->reference_number,
+                'ppn_exempt' => $ppnExempt,
                 'invoice_number' => $invoiceNumber,
                 'po_number' => $request->po_number,
                 'customer_id' => $request->customer_id,
-                'billing_address' => $request->billing_address,
+                'billing_address' => $request->billing_address ?: $billingGroup?->pic_address,
                 'period_invoice' => $request->period_invoice,
                 'invoice_status' => $request->invoice_status,
                 'invoice_date' => $request->invoice_date,
@@ -1109,12 +1160,14 @@ class InvoiceController extends Controller
             DB::beginTransaction();
 
             $customer = Customer::findOrFail($request->customer_id);
+            $ppnExempt = $request->has('ppn_exempt') ? $request->boolean('ppn_exempt') : (bool) $invoice->ppn_exempt;
             $taxPayload = $this->buildInvoiceTaxPayload(
                 $customer,
                 (float) $request->subtotal,
                 (float) ($request->discount_amount ?? 0),
                 $request->tax_code,
-                $request->invoice_date
+                $request->invoice_date,
+                $ppnExempt
             );
 
             $becomesPaid = $request->invoice_status === 'paid' && $invoice->invoice_status !== 'paid';
@@ -1194,10 +1247,17 @@ class InvoiceController extends Controller
         }
     }
 
-    private function buildInvoiceTaxPayload(Customer $customer, float $subtotal, float $discountAmount = 0, ?string $requestedTaxCode = null, $invoiceDate = null): array
+    private function buildInvoiceTaxPayload(Customer $customer, float $subtotal, float $discountAmount = 0, ?string $requestedTaxCode = null, $invoiceDate = null, bool $ppnExempt = false): array
     {
         $resolver = app(InvoiceTaxResolver::class);
         $context = $resolver->resolve($customer, $requestedTaxCode, $invoiceDate);
+
+        // Tim 30 Nov 2026: invoice manual bisa ditandai tanpa PPN (mis. penalti terminasi), dan
+        // tanda itu bertahan saat invoice dihitung ulang / pajaknya dimuat ulang.
+        if ($ppnExempt) {
+            $context['applies_ppn'] = false;
+            $context['rate'] = 0.0;
+        }
 
         $customerTax = $context['customer_tax'];
         $financeTaxCode = $context['finance_tax_code'];
@@ -1298,14 +1358,18 @@ class InvoiceController extends Controller
             return;
         }
 
-        $subtotal = $this->calculateInvoiceSubtotal($invoice);
-        $discount = $this->calculateInvoiceDiscount($invoice);
+        // Invoice manual (mis. penalti) hanya punya header tanpa baris rental/detail; dulu dihitung
+        // ulang jadi 0. Tanpa baris, subtotal & diskon header tetap dipakai, hanya pajaknya dihitung.
+        $hasLines = $invoice->invoiceRentalDetails()->exists() || $invoice->invoiceDetails()->exists();
+        $subtotal = $hasLines ? $this->calculateInvoiceSubtotal($invoice) : round((float) $invoice->subtotal, 2);
+        $discount = $hasLines ? $this->calculateInvoiceDiscount($invoice) : round((float) $invoice->discount_amount, 2);
         $taxPayload = $this->buildInvoiceTaxPayload(
             $invoice->customer,
             $subtotal,
             $discount,
             $invoice->tax_code,
-            $invoice->invoice_date
+            $invoice->invoice_date,
+            (bool) $invoice->ppn_exempt
         );
 
         $expectedOutstanding = max($taxPayload['grand_total'] - ((float) $invoice->total_paid), 0);
@@ -2104,7 +2168,8 @@ class InvoiceController extends Controller
                 (float) $invoice->subtotal,
                 (float) ($invoice->discount_amount ?? 0),
                 $invoice->tax_code,
-                $invoice->invoice_date
+                $invoice->invoice_date,
+                (bool) $invoice->ppn_exempt
             );
 
             // Identitas pajak diambil dari billing group invoice ini, bukan dari
@@ -2709,7 +2774,8 @@ class InvoiceController extends Controller
                 $subtotal,
                 $discountAmount,
                 $invoice->tax_code,
-                $invoice->invoice_date
+                $invoice->invoice_date,
+                (bool) $invoice->ppn_exempt
             );
 
             $invoice->update([
@@ -2811,7 +2877,8 @@ class InvoiceController extends Controller
                 $subtotal,
                 $totalDiscount,
                 $invoice->tax_code,
-                $invoice->invoice_date
+                $invoice->invoice_date,
+                (bool) $invoice->ppn_exempt
             );
 
             $invoice->update([

@@ -923,6 +923,7 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         // `GET invoices/{invoice}` (invoices.show) swallows them and returns 404.
         Route::get('invoices/export', [InvoiceController::class, 'export'])->name('invoices.export')->middleware('permission:finance.invoices.view');
         Route::get('invoices/contracts-ready', [InvoiceController::class, 'getContractsReadyForInvoice'])->name('invoices.contracts-ready')->middleware('permission:finance.invoices.view');
+        Route::get('invoices/customer-billing-groups', [InvoiceController::class, 'customerBillingGroups'])->name('invoices.customer-billing-groups')->middleware('permission:finance.invoices.view');
         Route::get('invoices/regeneration-contracts', [InvoiceController::class, 'getRegenerationContracts'])->name('invoices.regeneration-contracts')->middleware('permission:finance.invoices.view');
         Route::resource('invoices', InvoiceController::class)->middleware('permission:finance.invoices.view');
         Route::post('invoices/{invoice}/email', [InvoiceController::class, 'emailInvoice'])->name('finance.invoices.email')->middleware('permission:finance.invoices.update');

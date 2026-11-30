@@ -1393,7 +1393,8 @@ function updateTaxPreview(prefix = '') {
     const taxCode = getTaxField(prefix, 'tax_code')?.value || '';
     const rule = getTaxRule(taxCode);
     const subtotalAfterDiscount = Math.max(subtotal - discount, 0);
-    const taxRate = (rule && rule.applies_ppn_to_invoice)
+    const ppnExempt = !!getTaxField(prefix, 'ppn_exempt')?.checked;
+    const taxRate = (!ppnExempt && rule && rule.applies_ppn_to_invoice)
         ? parseFloat(vatSetting?.tax_rate || fallbackVatRate)
         : 0;
     const taxAmount = subtotalAfterDiscount * taxRate / 100;
@@ -1451,7 +1452,7 @@ function openCreateModal() {
             </div>
             <div class="form-group">
                 <label class="form-label">Customer *</label>
-                <select name="customer_id" id="customer_id" class="form-select" required onchange="loadCustomerTaxNumber()">
+                <select name="customer_id" id="customer_id" class="form-select" required onchange="loadCustomerTaxNumber(); loadCustomerBillingGroups();">
                     <option value="">Select Customer</option>
                     @forelse($customers as $customer)
                         <option value="{{ $customer->id }}">{{ $customer->name }}</option>
@@ -1459,6 +1460,24 @@ function openCreateModal() {
                         <option value="" disabled>No customers available</option>
                     @endforelse
                 </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Billing Group</label>
+                <select name="billing_group_id" id="billing_group_id" class="form-select">
+                    <option value="">- Tanpa Billing Group -</option>
+                </select>
+                <small class="text-gray-500 text-xs">Opsional. Termasuk Billing Group kontrak yang sudah diterminasi (mis. invoice penalti).</small>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Referensi</label>
+                <input type="text" name="reference_number" class="form-input" maxlength="100" placeholder="Opsional, mis. nomor terminasi">
+            </div>
+            <div class="form-group">
+                <label class="form-label" style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
+                    <input type="checkbox" name="ppn_exempt" id="ppn_exempt" value="1" onchange="calculateTotal()">
+                    Tanpa PPN
+                </label>
+                <small class="text-gray-500 text-xs">Centang untuk invoice yang tidak kena PPN, mis. penalti terminasi.</small>
             </div>
             <div class="form-group">
                 <label class="form-label">Invoice Date *</label>
@@ -2316,6 +2335,48 @@ function submitTaxFileExport() {
 }
 
 // Auto-fill Tax Number from Customer Taxes (per report-mom5.md)
+function loadCustomerBillingGroups() {
+    const select = document.getElementById('billing_group_id');
+    const customerId = document.getElementById('customer_id')?.value;
+    if (!select) return;
+    // Select2 global membungkus select ini; tampilannya harus disegarkan setiap isi berganti.
+    const refresh = () => {
+        if (typeof $ !== 'undefined' && $(select).hasClass('select2-hidden-accessible')) {
+            $(select).trigger('change.select2');
+        }
+    };
+
+    if (!customerId) {
+        select.innerHTML = '<option value="">- Tanpa Billing Group -</option>';
+        refresh();
+        return;
+    }
+
+    // Teks opsi kosong dibuat tetap: Select2 memakainya sebagai placeholder sejak pertama dipasang.
+    select.innerHTML = '<option value="">- Tanpa Billing Group -</option>';
+    refresh();
+    fetch(`/finance/invoices/customer-billing-groups?customer_id=${encodeURIComponent(customerId)}`, {
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    })
+    .then(response => response.json())
+    .then(result => {
+        const groups = (result && result.data) || [];
+        const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        select.innerHTML = '<option value="">- Tanpa Billing Group -</option>' + groups.map(group => {
+            const parts = [group.transaction_number, group.name, group.contract_number].filter(Boolean).map(escape);
+            const status = group.is_active ? '' : ' (nonaktif)';
+            const contractStatus = group.contract_status ? ` [${escape(group.contract_status)}]` : '';
+            return `<option value="${group.id}">${parts.join(' - ')}${contractStatus}${status}</option>`;
+        }).join('');
+        refresh();
+    })
+    .catch(() => {
+        select.innerHTML = '<option value="">- Tanpa Billing Group -</option>';
+        showErrorDialog('Gagal memuat Billing Group customer ini.');
+        refresh();
+    });
+}
+
 function loadCustomerTaxNumber() {
     const customerId = document.getElementById('customer_id').value;
     
