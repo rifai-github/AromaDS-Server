@@ -355,6 +355,19 @@
                             </button>
                             @endif
                         </div>
+                        @php
+                            // Pak Hengky 1 Des 2026: setelah resi diisi, item Issued < Approved bisa
+                            // diduplikasi jadi IRQ baru (Draft) berisi qty kekurangannya.
+                            $canDuplicateShortfall = filled($requestData->shipping_tracking_number)
+                                && $requestData->items->contains(fn ($i) => (int) ($i->approved_qty ?? 0) > (int) ($i->issued_qty ?? 0))
+                                && (auth()->user()?->bypassesPermissionChecks() || auth()->user()?->hasPermission('warehouse.inventory-requests.create'));
+                        @endphp
+                        @if($canDuplicateShortfall)
+                        <button type="button" class="btn btn-primary btn-sm ms-2" id="btnDuplicateShortfall" onclick="duplicateShortfall()" disabled
+                                title="Centang item yang Issued-nya kurang dari Approved">
+                            <i class="fas fa-copy"></i> Duplikasi
+                        </button>
+                        @endif
                         @if($requestData->status === 'draft')
                         <div style="display: flex; gap: 8px;">
                             {{-- QA 23 Nov: import banyak item sekaligus dari Excel/CSV. --}}
@@ -411,6 +424,9 @@
                                     <td style="text-align: center;">
                                         @if(!$isRowLocked)
                                         <input type="checkbox" class="item-checkbox" value="{{ $item->id }}" onchange="updateBulkActionUI()">
+                                        @elseif($canDuplicateShortfall && (int) ($item->approved_qty ?? 0) > (int) ($item->issued_qty ?? 0))
+                                        <input type="checkbox" class="shortfall-checkbox" value="{{ $item->id }}" onchange="updateDuplicateShortfallButton()"
+                                               title="Kurang {{ (int) $item->approved_qty - (int) ($item->issued_qty ?? 0) }} (Approved {{ (int) $item->approved_qty }}, Issued {{ (int) ($item->issued_qty ?? 0) }})">
                                         @else
                                         <i class="fas fa-lock text-muted small"></i>
                                         @endif
@@ -1508,5 +1524,53 @@ editRequiredDate = function() {
         saveHeader({ required_date: val });
     });
 };
+
+// Pak Hengky 1 Des 2026: duplikasi item kekurangan (Issued < Approved) ke IRQ baru berstatus Draft.
+function updateDuplicateShortfallButton() {
+    const btn = document.getElementById('btnDuplicateShortfall');
+    if (btn) {
+        btn.disabled = document.querySelectorAll('.shortfall-checkbox:checked').length === 0;
+    }
+}
+
+function duplicateShortfall() {
+    const ids = Array.from(document.querySelectorAll('.shortfall-checkbox:checked')).map(cb => cb.value);
+    if (ids.length === 0) {
+        Swal.fire({ icon: 'warning', title: 'Pilih item', text: 'Centang item yang Issued-nya kurang dari Approved.' });
+        return;
+    }
+
+    Swal.fire({
+        icon: 'question',
+        title: 'Duplikasi kekurangan?',
+        text: `${ids.length} item akan dibuat menjadi Inventory Request baru (Draft) dengan qty kekurangannya.`,
+        showCancelButton: true,
+        confirmButtonText: 'Ya, buat',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#214589'
+    }).then(result => {
+        if (!result.isConfirmed) return;
+
+        fetch(@js(route('warehouse.inventory-requests.duplicate-shortfall', $requestData->id)), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+            },
+            body: JSON.stringify({ item_ids: ids })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (!data.success) {
+                throw new Error(data.message || 'Gagal membuat Inventory Request baru');
+            }
+            Swal.fire({ icon: 'success', title: 'Berhasil', text: data.message, confirmButtonColor: '#214589' })
+                .then(() => { window.location.href = data.data.url; });
+        })
+        .catch(error => Swal.fire({ icon: 'error', title: 'Gagal', text: error.message }));
+    });
+}
 </script>
 @endpush

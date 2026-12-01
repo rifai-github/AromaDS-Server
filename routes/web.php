@@ -1202,6 +1202,8 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         // Pak Hengky 1 Des 2026: tombol hapus (Delete terpilih) memanggil route ini, tetapi route-nya
         // tidak pernah terdaftar sehingga hapus Inventory Request selalu "Terjadi kesalahan jaringan".
         Route::post('inventory-requests/bulk-delete', [InventoryRequestController::class, 'bulkDelete'])->name('inventory-requests.bulk-delete')->middleware('permission:warehouse.inventory-requests.delete');
+        // Pak Hengky 1 Des 2026: item yang Issued < Approved diduplikasi jadi IRQ baru (Draft).
+        Route::post('inventory-requests/{inventoryRequest}/duplicate-shortfall', [InventoryRequestController::class, 'duplicateShortfall'])->name('inventory-requests.duplicate-shortfall')->middleware('permission:warehouse.inventory-requests.create');
         Route::resource('inventory-requests', InventoryRequestController::class)->middleware('permission:warehouse.inventory-requests.view');
         Route::post('inventory-requests/{inventoryRequest}/approve', [InventoryRequestController::class, 'approve'])->name('inventory-requests.approve')->middleware('permission:warehouse.inventory-requests.update');
         Route::post('inventory-requests/{inventoryRequest}/reject', [InventoryRequestController::class, 'reject'])->name('inventory-requests.reject')->middleware('permission:warehouse.inventory-requests.update');

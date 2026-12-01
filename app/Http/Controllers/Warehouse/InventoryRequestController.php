@@ -1063,6 +1063,100 @@ class InventoryRequestController extends Controller
     /**
      * Bulk delete inventory requests.
      */
+    /**
+     * Pak Hengky 1 Des 2026: setelah nomor resi diisi, item yang Qty Issued-nya kurang dari
+     * Approved bisa diduplikasi menjadi Inventory Request BARU berstatus Draft, berisi item
+     * terpilih dengan qty kekurangannya (Approved - Issued). Request asal tidak diubah.
+     */
+    public function duplicateShortfall(Request $request, InventoryRequest $inventoryRequest)
+    {
+        $request->validate([
+            'item_ids' => 'required|array|min:1',
+            'item_ids.*' => 'integer',
+        ], ['item_ids.required' => 'Pilih item yang akan diduplikasi.']);
+
+        if (blank($inventoryRequest->shipping_tracking_number)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Duplikasi baru bisa dilakukan setelah nomor resi diisi.',
+            ], 422);
+        }
+
+        $items = $inventoryRequest->items()
+            ->whereIn('id', $request->input('item_ids'))
+            ->get()
+            ->filter(fn ($item) => $this->shortfallQty($item) > 0)
+            ->values();
+
+        if ($items->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tidak ada item terpilih yang Qty Issued-nya kurang dari Approved.',
+            ], 422);
+        }
+
+        try {
+            $newRequest = DB::transaction(function () use ($inventoryRequest, $items) {
+                $requestNumber = app(\App\Services\DocumentNumberService::class)->generate(
+                    'inventory_request', null, null, null, null, null, null, $inventoryRequest->branch_id
+                );
+                $reason = "Kekurangan dari {$inventoryRequest->request_number}";
+
+                $newRequest = InventoryRequest::create([
+                    'request_number' => $requestNumber,
+                    'warehouse_id' => null,
+                    'branch_id' => $inventoryRequest->branch_id,
+                    'request_date' => now(),
+                    'required_date' => $inventoryRequest->required_date && $inventoryRequest->required_date->isFuture()
+                        ? $inventoryRequest->required_date
+                        : now()->toDateString(),
+                    'priority' => $inventoryRequest->priority ?: 'medium',
+                    'reason' => $reason,
+                    'notes' => $reason,
+                    'status' => 'draft',
+                    'requested_by' => Auth::id(),
+                    'created_by' => Auth::id(),
+                    'updated_by' => Auth::id(),
+                ]);
+
+                foreach ($items as $item) {
+                    $newRequest->items()->create([
+                        'master_product_id' => $item->master_product_id,
+                        'quantity' => $this->shortfallQty($item),
+                        'notes' => "Kekurangan dari {$inventoryRequest->request_number}",
+                        'created_by' => Auth::id(),
+                        'updated_by' => Auth::id(),
+                    ]);
+                }
+
+                return $newRequest;
+            });
+        } catch (\Throwable $e) {
+            \Log::error('Duplikasi kekurangan Inventory Request gagal: '.$e->getMessage(), ['inventory_request_id' => $inventoryRequest->id]);
+
+            return response()->json(['success' => false, 'message' => 'Gagal membuat Inventory Request baru: '.$e->getMessage()], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Inventory Request {$newRequest->request_number} (Draft) dibuat dengan {$items->count()} item kekurangan.",
+            'data' => [
+                'id' => $newRequest->id,
+                'request_number' => $newRequest->request_number,
+                'url' => route('warehouse.inventory-requests.show', $newRequest),
+            ],
+        ]);
+    }
+
+    /** Qty kekurangan sebuah item: Approved - Issued (tidak pernah negatif). */
+    private function shortfallQty($item): int
+    {
+        $approved = (int) ($item->approved_qty ?? 0);
+        $issued = (int) ($item->issued_qty ?? 0);
+
+        return max(0, $approved - $issued);
+    }
+
     public function bulkDelete(Request $request)
     {
         $request->validate([
