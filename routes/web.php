@@ -1199,6 +1199,9 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::get('inventory-requests/import-template', [InventoryRequestImportController::class, 'template'])->name('inventory-requests.import-template')->middleware('permission:warehouse.inventory-requests.create');
         Route::post('inventory-requests/import-preview', [InventoryRequestImportController::class, 'preview'])->name('inventory-requests.import-preview')->middleware('permission:warehouse.inventory-requests.create');
         Route::post('inventory-requests/import', [InventoryRequestImportController::class, 'import'])->name('inventory-requests.import')->middleware('permission:warehouse.inventory-requests.create');
+        // Pak Hengky 1 Des 2026: tombol hapus (Delete terpilih) memanggil route ini, tetapi route-nya
+        // tidak pernah terdaftar sehingga hapus Inventory Request selalu "Terjadi kesalahan jaringan".
+        Route::post('inventory-requests/bulk-delete', [InventoryRequestController::class, 'bulkDelete'])->name('inventory-requests.bulk-delete')->middleware('permission:warehouse.inventory-requests.delete');
         Route::resource('inventory-requests', InventoryRequestController::class)->middleware('permission:warehouse.inventory-requests.view');
         Route::post('inventory-requests/{inventoryRequest}/approve', [InventoryRequestController::class, 'approve'])->name('inventory-requests.approve')->middleware('permission:warehouse.inventory-requests.update');
         Route::post('inventory-requests/{inventoryRequest}/reject', [InventoryRequestController::class, 'reject'])->name('inventory-requests.reject')->middleware('permission:warehouse.inventory-requests.update');

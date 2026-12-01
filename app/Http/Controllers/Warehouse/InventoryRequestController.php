@@ -17,6 +17,9 @@ use App\Http\Traits\AccessControlFilterTrait;
 
 class InventoryRequestController extends Controller
 {
+    /** Pak Hengky 1 Des 2026: status yang belum diproses dan boleh dihapus. */
+    private const DELETABLE_STATUSES = ['draft', 'pending'];
+
     use ColumnFilterTrait, AccessControlFilterTrait;
 
     private function normalizeRequestItems(array $items): array
@@ -712,8 +715,9 @@ class InventoryRequestController extends Controller
      */
     public function destroy(InventoryRequest $inventoryRequest)
     {
-        if ($inventoryRequest->status !== 'pending') {
-            return back()->with('error', 'Cannot delete request that is not in pending status.');
+        // Request baru kini dimulai sebagai draft; draft & pending sama-sama belum diproses.
+        if (! in_array($inventoryRequest->status, self::DELETABLE_STATUSES, true)) {
+            return back()->with('error', 'Hanya Inventory Request berstatus Draft atau Pending yang bisa dihapus.');
         }
 
         try {
@@ -1070,14 +1074,16 @@ class InventoryRequestController extends Controller
             DB::beginTransaction();
 
             $requests = InventoryRequest::whereIn('id', $request->ids)
-                ->where('status', 'pending')
+                ->whereIn('status', self::DELETABLE_STATUSES)
                 ->get();
 
             if ($requests->isEmpty()) {
+                DB::rollBack();
+
                 return response()->json([
                     'success' => false,
-                    'message' => 'No pending requests found to delete.'
-                ], 400);
+                    'message' => 'Hanya Inventory Request berstatus Draft atau Pending yang bisa dihapus.'
+                ], 422);
             }
 
             $count = 0;
