@@ -955,8 +955,10 @@ class CatalystClientFindings27NovImportTest extends TestCase
 
         $quotation = DB::table('quotations')->where('quotation_number', 'ADS-SQ/26-07/1544')->first();
         $this->assertSame('contract', $quotation->status, 'Dulu "expired" karena memakai revisi 0 yang FgActive N.');
-        $this->assertSame(64800000.0, (float) $quotation->total_amount);
-        $this->assertSame(71928000.0, (float) $quotation->grand_total);
+        // Nilai revisi terakhir (64,8 jt / 71,928 jt per periode), ditampilkan per TOP (1 Des 2026):
+        // Term 00 = bulanan, periode 12 -> dibagi 12.
+        $this->assertSame(5400000.0, (float) $quotation->total_amount);
+        $this->assertSame(5994000.0, (float) $quotation->grand_total);
         $this->assertSame('room', $quotation->price_basis);
     }
 
@@ -1006,6 +1008,14 @@ class CatalystClientFindings27NovImportTest extends TestCase
         $this->assertSame(5400000.0, $importer->catalystPricePerTop(10800000, '2x', 12));
         // Kode tak dikenal -> 1 bulan (default Contract::top_interval_months).
         $this->assertSame(900000.0, $importer->catalystPricePerTop(10800000, null, 12));
+
+        // Pak Hengky 1 Des 2026: nilai header (BaseForex dst.) = nilai seluruh periode -> per TOP.
+        // SBY-AG/26-07/0065: 4.560.000, 12 bulan, 2x per periode -> 2.280.000.
+        $this->assertSame(2280000.0, $importer->catalystHeaderAmountPerTop(4560000, '2x', 12));
+        // Kontrak 24 bulan TOP bulanan: 21.600.000 per periode -> 900.000 per bulan.
+        $this->assertSame(900000.0, $importer->catalystHeaderAmountPerTop(21600000, '00', 24));
+        // "1x" (sekali bayar seluruh periode) tidak berubah.
+        $this->assertSame(9000000.0, $importer->catalystHeaderAmountPerTop(9000000, '1x', 10));
     }
 
     private function createContractRentalTables(): void

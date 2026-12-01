@@ -490,7 +490,7 @@
                                         <div class="quotation-field-value">{{ currency_symbol() }} {{ number_format($quotation->tax_amount ?? 0, 0, ',', '.') }}</div>
                                     </div> -->
                                     <div class="quotation-field">
-                                        <div class="quotation-field-label">Total Penawaran</div>
+                                        <div class="quotation-field-label">Total Penawaran / TOP</div>
                                         <div class="quotation-field-value"><strong>{{ currency_symbol() }} {{ number_format($quotation->grand_total ?? 0, 0, ',', '.') }}</strong></div>
                                     </div>
                                 </div>
@@ -528,7 +528,7 @@
                                             <th data-column="qty" data-type="numeric">Qty</th>
                                             <th data-column="qty_free" data-type="numeric">Qty Free</th>
                                             <th data-column="rental_price" data-type="numeric">Harga Rental / TOP</th>
-                                            <th data-column="total_price" data-type="numeric">Total</th>
+                                            <th data-column="total_price" data-type="numeric">Total / TOP</th>
                                             @if($quotation->status === 'draft')
                                             <th data-no-filter style="width: 100px; text-align: center;">Action</th>
                                             @endif
@@ -821,7 +821,7 @@
                                     </tbody>
                                     <tfoot>
                                         <tr>
-                                            <td colspan="{{ $quotation->quotation_type === 'renewal' ? 11 : 10 }}"><strong>Sub Total</strong></td>
+                                            <td colspan="{{ $quotation->quotation_type === 'renewal' ? 11 : 10 }}"><strong>Sub Total / TOP</strong></td>
                                             <td><strong>{{ currency_symbol() }} {{ number_format($quotation->total_amount ?? 0, 0, ',', '.') }}</strong></td>
                                             @if($quotation->status === 'draft')
                                             <td></td>
@@ -832,7 +832,7 @@
                                             <td><strong>{{ currency_symbol() }} {{ number_format($quotation->tax_amount ?? 0, 0, ',', '.') }}</strong></td>
                                         </tr> -->
                                         <tr>
-                                            <td colspan="{{ $quotation->quotation_type === 'renewal' ? 11 : 10 }}"><strong>Grand Total</strong></td>
+                                            <td colspan="{{ $quotation->quotation_type === 'renewal' ? 11 : 10 }}"><strong>Grand Total / TOP</strong></td>
                                             <td><strong>{{ currency_symbol() }} {{ number_format($quotation->grand_total ?? 0, 0, ',', '.') }}</strong></td>
                                             @if($quotation->status === 'draft')
                                             <td></td>

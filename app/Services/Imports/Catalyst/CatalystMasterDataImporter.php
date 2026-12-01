@@ -1891,6 +1891,22 @@ class CatalystMasterDataImporter
         return $this->source();
     }
 
+    /** Header MKTQuotationHd (revisi terakhir) untuk nomor SQ, dipakai perintah repair. */
+    public function sourceQuotationHeaderFor(?string $quotationNumber): ?array
+    {
+        $header = $this->findSourceQuotationHeader($quotationNumber);
+
+        return $header ? (array) $header : null;
+    }
+
+    /** Header MKTContractHd untuk nomor kontrak, dipakai perintah repair. */
+    public function sourceContractHeaderFor(?string $contractNumber): ?array
+    {
+        $key = $this->makeKey(trim((string) $contractNumber));
+
+        return $key ? ($this->sourceContractHeadersByNumber()[$key] ?? null) : null;
+    }
+
     protected function source()
     {
         $name = config('catalyst-import.connection_name', 'catalyst_import');
@@ -3895,6 +3911,20 @@ class CatalystMasterDataImporter
         return round($annualPrice * $this->catalystTopPriceFactor($termCode, $periodMonths), 2);
     }
 
+    /**
+     * Pak Hengky 1 Des 2026: nilai header Catalyst (BaseForex/DiscForex/PPnForex/TotalForex SQ &
+     * kontrak) adalah nilai SELURUH periode kontrak = SUM(harga per tahun) x periode / 12. KGI
+     * menampilkan nilai per TOP, jadi:  nilai per TOP = nilai periode x bulan per TOP / periode
+     * (= catalystTopPriceFactor() x 12 / periode). Contoh SBY-AG/26-07/0065: 4.560.000, 12 bulan,
+     * 2x per periode (6 bulan) -> 2.280.000 = jumlah Total baris Room & Rental.
+     */
+    public function catalystHeaderAmountPerTop($periodAmount, $termCode, int $periodMonths): float
+    {
+        $periodMonths = max(1, $periodMonths);
+
+        return round((float) $periodAmount * $this->catalystTopPriceFactor($termCode, $periodMonths) * 12 / $periodMonths, 2);
+    }
+
     public function catalystTopPriceFactor($termCode, int $periodMonths): float
     {
         $periodMonths = max(1, $periodMonths);
@@ -5001,12 +5031,14 @@ class CatalystMasterDataImporter
                 // "6 bulan" di sini bikin list SQ menampilkan "6 bulan Bulan".
                 'rental_period' => (string) $periodMonths,
                 'rental_unit' => 'bulan',
-                'total_amount' => (float)($row['BaseForex'] ?? 0),
-                'discount_amount' => (float)($row['DiscForex'] ?? 0),
+                // Pak Hengky 1 Des 2026: total header SQ per TOP (standar KGI), sama dengan harga
+                // baris rental. BaseForex/DiscForex/PPnForex/TotalForex Catalyst per periode kontrak.
+                'total_amount' => $this->catalystHeaderAmountPerTop($row['BaseForex'] ?? 0, $row['Term'] ?? null, $periodMonths),
+                'discount_amount' => $this->catalystHeaderAmountPerTop($row['DiscForex'] ?? 0, $row['Term'] ?? null, $periodMonths),
                 // Kolom sumbernya `PPnForex` (lihat sourceValue()). Salah ejaan di sini
                 // membuat SELURUH quotation hasil import bernilai pajak 0.
-                'tax_amount' => (float) ($this->sourceValue($row, 'PPnForex', 'PPNForex', 'PpnForex') ?? 0),
-                'grand_total' => (float)($row['TotalForex'] ?? 0),
+                'tax_amount' => $this->catalystHeaderAmountPerTop($this->sourceValue($row, 'PPnForex', 'PPNForex', 'PpnForex') ?? 0, $row['Term'] ?? null, $periodMonths),
+                'grand_total' => $this->catalystHeaderAmountPerTop($row['TotalForex'] ?? 0, $row['Term'] ?? null, $periodMonths),
                 'terms_of_payment' => $term['top'] ?? $this->cleanString($row['Term'] ?? null),
                 'top_months' => $this->catalystTopMonths($term, $periodMonths),
                 'payment_method' => $term['timing'] ?? null,
@@ -5521,8 +5553,9 @@ class CatalystMasterDataImporter
                 'contract_date' => $contractDate,
                 'start_date' => $startDate,
                 'end_date' => $endDate,
-                'contract_value' => (float) ($row['BaseForex'] ?? 0),
-                'net_value' => (float) ($row['BaseForex'] ?? 0),
+                // Pak Hengky 1 Des 2026: Contract Value/Net per TOP (standar KGI). BaseForex per periode.
+                'contract_value' => $this->catalystHeaderAmountPerTop($row['BaseForex'] ?? 0, $row['Terms'] ?? null, $periodMonths),
+                'net_value' => $this->catalystHeaderAmountPerTop($row['BaseForex'] ?? 0, $row['Terms'] ?? null, $periodMonths),
                 // Pakai nilai TOP ADS, bukan kode mentah Catalyst - accessor
                 // Contract::getTopIntervalMonthsAttribute() mem-parse string ini
                 // untuk menentukan interval invoice.

@@ -551,7 +551,7 @@
                                         <div class="contract-field-value">{{ $contract->actual_end_date ? \Carbon\Carbon::parse($contract->actual_end_date)->format('d/M/Y') : '-' }}</div>
                                     </div>
                                     <div class="contract-field">
-                                        <div class="contract-field-label">Contract Value</div>
+                                        <div class="contract-field-label">Contract Value / TOP</div>
                                         <div class="contract-field-value">{{ currency_symbol() }} {{ number_format($contract->contract_value, 0, ',', '.') }}</div>
                                     </div>
                                     @php
@@ -562,7 +562,7 @@
 
                                     @if($hasViewNet)
                                         <div class="contract-field">
-                                            <div class="contract-field-label">Contract Net</div>
+                                            <div class="contract-field-label">Contract Net / TOP</div>
                                             <div class="contract-field-value">
                                                 <div style="display: flex !important; align-items: center !important;">
                                                     <span style="margin-right: 8px;">{{ currency_symbol() }}</span>
@@ -911,11 +911,11 @@
                                         <div class="contract-field-value">{{ $contract->display_valid_until }}</div>
                                     </div>
                                     <div class="contract-field">
-                                        <div class="contract-field-label">Total Amount</div>
+                                        <div class="contract-field-label">Total Amount / TOP</div>
                                         <div class="contract-field-value">{{ currency_symbol() }} {{ number_format($contract->display_quotation_total_amount, 0, ',', '.') }}</div>
                                     </div>
                                     <div class="contract-field">
-                                        <div class="contract-field-label">Grand Total</div>
+                                        <div class="contract-field-label">Grand Total / TOP</div>
                                         <div class="contract-field-value">{{ currency_symbol() }} {{ number_format($contract->display_quotation_grand_total, 0, ',', '.') }}</div>
                                     </div>
                                     <div class="contract-field">
@@ -1327,7 +1327,7 @@
                                             <th data-column="quantity">Qty</th>
                                             <th data-column="qty_free">Qty Free</th>
                                             <th data-column="unit_price">Price / TOP</th>
-                                            <th data-column="total_price">Total</th>
+                                            <th data-column="total_price">Total / TOP</th>
                                             <th data-column="masterRental.description">Description</th>
                                         </tr>
                                     </thead>
@@ -1412,7 +1412,7 @@
                                     @if($roomRentalRows->isNotEmpty())
                                     <tfoot>
                                         <tr>
-                                            <td colspan="11"><strong>Total</strong></td>
+                                            <td colspan="11"><strong>Total / TOP</strong></td>
                                             <td><strong>{{ currency_symbol() }} {{ number_format($roomRentalTotal, 0, ',', '.') }}</strong></td>
                                             <td></td>
                                         </tr>
