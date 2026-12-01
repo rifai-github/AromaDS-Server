@@ -1366,10 +1366,47 @@ class StockOpnameController extends Controller
             $details = $stockOpname->stockOpnameDetails()
                 ->with('masterProduct')
                 ->get();
-            
+
+            // Tim 1 Des 2026 (MARS-SO/26-11/0003): opname dibuat saat gudang belum punya stok, jadi
+            // daftarnya kosong, sedangkan Export menampilkan 8 produk gudang. Import dulu hanya mengisi
+            // baris daftar opname -> "Berhasil import 0 produk". Produk yang tercatat di gudang ini
+            // tetapi belum ada di daftar opname kini ditambahkan (stok sistem = stok gudang saat ini).
+            $opnameSkus = [];
             foreach ($details as $detail) {
                 $sku = $detail->masterProduct->sku ?? $detail->masterProduct->sku_code ?? '';
-                
+                if ($sku !== '') {
+                    $opnameSkus[$sku] = true;
+                }
+            }
+
+            $missingSkus = array_keys(array_diff_key($stockData, $opnameSkus));
+            if ($missingSkus) {
+                $warehouseRows = \App\Models\WarehouseProduct::query()
+                    ->where('warehouse_id', $stockOpname->warehouse_id)
+                    ->whereHas('masterProduct', fn ($q) => $q->whereIn('sku', $missingSkus))
+                    ->with('masterProduct')
+                    ->get();
+
+                foreach ($warehouseRows as $warehouseRow) {
+                    $systemStock = (float) ($warehouseRow->quantity ?? 0);
+                    $stockOpname->stockOpnameDetails()->create([
+                        'master_product_id' => $warehouseRow->master_product_id,
+                        'system_stock' => $systemStock,
+                        'physical_stock' => null,
+                        'variance' => -$systemStock,
+                    ]);
+                    $opnameSkus[$warehouseRow->masterProduct->sku] = true;
+                }
+
+                if ($warehouseRows->isNotEmpty()) {
+                    $details = $stockOpname->stockOpnameDetails()->with('masterProduct')->get();
+                }
+            }
+            $notInOpname = array_keys(array_diff_key($stockData, $opnameSkus));
+
+            foreach ($details as $detail) {
+                $sku = $detail->masterProduct->sku ?? $detail->masterProduct->sku_code ?? '';
+
                 if (isset($stockData[$sku])) {
                     $newPhysicalStock = $stockData[$sku];
                     $variance = $newPhysicalStock - $detail->system_stock;
@@ -1388,10 +1425,27 @@ class StockOpnameController extends Controller
                 }
             }
 
+            $notInOpnameText = '';
+            if ($notInOpname) {
+                $sample = implode(', ', array_slice($notInOpname, 0, 5)).(count($notInOpname) > 5 ? ', ...' : '');
+                $notInOpnameText = ' '.count($notInOpname)." produk di file tidak ada di daftar opname ini ({$sample}).";
+            }
+
+            if ($updatedCount === 0) {
+                DB::rollBack();
+
+                $hint = $details->isEmpty()
+                    ? 'Stock Opname ini tidak punya daftar produk dan produk di file belum tercatat di gudang ini. Buat Stock Opname baru dengan centang "Sertakan semua produk", lalu Export dan Import dari opname baru itu.'
+                    : 'Tidak ada produk yang terisi. Pastikan file berasal dari tombol Export Stock opname ini dan kolom Product Code tidak diubah.';
+
+                return redirect()->route('warehouse.stock-opnames.show', $stockOpname->id)
+                    ->with('error', $hint.$notInOpnameText);
+            }
+
             DB::commit();
 
             return redirect()->route('warehouse.stock-opnames.show', $stockOpname->id)
-                ->with('success', "Berhasil import {$updatedCount} produk. {$emptyOrZeroCount} produk dilewati karena Stock Fisik kosong/0. {$skippedCount} produk tidak ditemukan dalam file.");
+                ->with('success', "Berhasil import {$updatedCount} produk. {$emptyOrZeroCount} produk dilewati karena Stock Fisik kosong/0. {$skippedCount} produk tidak ditemukan dalam file.".$notInOpnameText);
                 
         } catch (\Exception $e) {
             DB::rollback();
@@ -1409,18 +1463,23 @@ class StockOpnameController extends Controller
         $stockOpname->load(['warehouse.branch', 'warehouse.managerUser']);
         $warehouse = $stockOpname->warehouse;
         
-        // Get ONLY products that exist in this warehouse
-        $warehouseProducts = \App\Models\WarehouseProduct::where('warehouse_id', $warehouse->id)
-            ->with(['masterProduct' => function($q) {
-                $q->where('is_active', true);
-            }])
-            ->whereHas('masterProduct', function($q) {
-                $q->where('is_active', true);
-            })
+        // Tim 1 Des 2026 (MARS-SO/26-11/0003): dulu daftar hanya dari warehouse_products, sehingga
+        // opname "semua produk" (848 baris) hanya ter-export 8 produk gudang. Kini daftar produk opname
+        // ini + produk gudang yang belum ada di daftar (import menambahkannya ke opname).
+        $opnameRows = $stockOpname->stockOpnameDetails()
+            ->with('masterProduct')
             ->get()
-            ->sortBy(function($wp) {
-                return $wp->masterProduct->name ?? '';
-            });
+            ->filter(fn ($detail) => $detail->masterProduct !== null && $detail->masterProduct->is_active);
+        $inOpname = $opnameRows->pluck('master_product_id')->flip();
+        $warehouseOnly = \App\Models\WarehouseProduct::where('warehouse_id', $warehouse->id)
+            ->with('masterProduct')
+            ->whereHas('masterProduct', fn ($q) => $q->where('is_active', true))
+            ->get()
+            ->reject(fn ($wp) => $inOpname->has($wp->master_product_id));
+
+        $warehouseProducts = $opnameRows->concat($warehouseOnly)
+            ->unique('master_product_id')
+            ->sortBy(fn ($row) => $row->masterProduct->name ?? '');
         
         // Create spreadsheet
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();

@@ -200,6 +200,73 @@ class Uat18NovWarehouseFixesTest extends TestCase
         );
     }
 
+    private function importOpnameFile(int $opnameId, array $rows): void
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->fromArray(array_merge([['No', 'Product Code', 'Product Name', 'Stock Fisik']], $rows));
+        $path = tempnam(sys_get_temp_dir(), 'opname').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        $request = Request::create("/warehouse/stock-opnames/{$opnameId}/import-stock", 'POST', [], [], [
+            'import_file' => new UploadedFile($path, 'opname.xlsx', null, null, true),
+        ]);
+        app(StockOpnameController::class)->importStock($request, StockOpname::findOrFail($opnameId));
+        @unlink($path);
+    }
+
+    /**
+     * Tim 1 Des 2026 (MARS-SO/26-11/0003): opname tanpa daftar produk menampilkan "Berhasil import
+     * 0 produk" seolah sukses; file yang SKU-nya tak ada di daftar opname juga "berhasil 0".
+     */
+    public function test_stock_opname_import_adds_warehouse_products_missing_from_the_opname(): void
+    {
+        Schema::create('warehouse_products', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('warehouse_id')->nullable();
+            $table->foreignId('master_product_id')->nullable();
+            $table->integer('quantity')->default(0);
+            $table->softDeletes();
+            $table->timestamps();
+        });
+
+        DB::table('master_products')->insert([
+            ['id' => 1, 'name' => 'ADS Difuser W600', 'sku' => 'ADSW600', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 2, 'name' => 'Lain', 'sku' => 'TIDAKDIGUDANG', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        DB::table('warehouse_products')->insert(['warehouse_id' => 141, 'master_product_id' => 1, 'quantity' => 4]);
+        DB::table('stock_opnames')->insert([
+            ['id' => 6, 'opname_number' => 'MARS-SO/26-11/0003', 'warehouse_id' => 141, 'status' => 'in-progress', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 7, 'opname_number' => 'MARS-SO/26-11/0002', 'warehouse_id' => 141, 'status' => 'in-progress', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        // MARS-SO/26-11/0003: daftar opname kosong, produk tercatat di gudang -> ditambahkan & terisi.
+        $this->importOpnameFile(6, [[1, 'ADSW600', 'ADS Difuser W600', 5], [2, 'TIDAKDIGUDANG', 'Lain', 2]]);
+        $detail = DB::table('stock_opname_details')->where('stock_opname_id', 6)->first();
+        $this->assertSame(1, (int) $detail->master_product_id);
+        $this->assertSame([4, 5, 1], [(int) $detail->system_stock, (int) $detail->physical_stock, (int) $detail->variance]);
+        $this->assertStringContainsString('Berhasil import 1 produk', session('success'));
+        $this->assertStringContainsString('1 produk di file tidak ada di daftar opname ini (TIDAKDIGUDANG)', session('success'));
+
+        // Hanya produk yang tidak tercatat di gudang -> error, bukan "Berhasil import 0".
+        session()->forget(['success', 'error']);
+        $this->importOpnameFile(7, [[1, 'TIDAKDIGUDANG', 'Lain', 3]]);
+        $this->assertNull(session('success'));
+        $this->assertStringContainsString('Sertakan semua produk', session('error'));
+        $this->assertSame(0, DB::table('stock_opname_details')->where('stock_opname_id', 7)->count());
+
+        Schema::dropIfExists('warehouse_products');
+    }
+
+    public function test_stock_opname_export_lists_the_opname_products_not_warehouse_stock(): void
+    {
+        $source = file_get_contents(app_path('Http/Controllers/Warehouse/StockOpnameController.php'));
+        $export = substr($source, strpos($source, 'public function exportStock'));
+
+        // Daftar opname + produk gudang yang belum ada di daftar (dulu hanya produk gudang).
+        $this->assertStringContainsString('$stockOpname->stockOpnameDetails()', $export);
+        $this->assertStringContainsString('$opnameRows->concat($warehouseOnly)', $export);
+    }
+
     public function test_stock_adjustment_increase_keeps_serial_case_and_neutral_wording(): void
     {
         $source = file_get_contents(resource_path('views/warehouse/stock-adjustments/show.blade.php'));
