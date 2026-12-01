@@ -396,7 +396,7 @@
                         </th>
                         <th style="background-color: #f9fafb !important; position: sticky; top: 40px; z-index: 19; border: none; padding: 0 5px;">
                             <select class="form-control form-control-sm table-filter" name="filter[is_active]" onchange="applyFilters()" style="height: 30px !important; font-size: 11px !important; padding: 0 4px !important; background-color: white !important; border: 1px solid #d1d5db !important; border-radius: 4px !important; width: 100%;">
-                                <option value="">All Status</option>
+                                <option value="all" {{ request('filter.is_active') === 'all' ? 'selected' : '' }}>All Status</option>
                                 <option value="1" {{ request('filter.is_active', '1') === '1' ? 'selected' : '' }}>Active</option>
                                 <option value="0" {{ request('filter.is_active') === '0' ? 'selected' : '' }}>Inactive</option>
                             </select>

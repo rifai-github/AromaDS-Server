@@ -82,8 +82,14 @@ class UserController extends Controller
 
         $this->applyAccessControlFilter($query, Auth::user(), 'id', null, 'branch_id', null, null);
 
+        // Default: hanya user aktif. Pak Hengky 1 Des 2026: "All Status" dulu tidak bisa dipilih karena
+        // nilainya kosong = sama dengan default (aktif saja). Sekarang bernilai "all" = tanpa filter status.
         $statusFilter = $request->input('filter.is_active');
-        if ($statusFilter === null || $statusFilter === '') {
+        if ($statusFilter === 'all') {
+            $filters = (array) $request->input('filter', []);
+            unset($filters['is_active']);
+            $request->merge(['filter' => $filters]);
+        } elseif ($statusFilter === null || $statusFilter === '') {
             $query->where('is_active', true);
         }
 
@@ -103,6 +109,12 @@ class UserController extends Controller
             'is_commission_achiever' => ['boolean' => true, 'column' => 'is_commission_achiever'],
             'phone' => ['column' => 'phone'],
         ]);
+
+        // Filter "All Status" sudah diterapkan (tanpa filter status); kembalikan nilainya supaya
+        // dropdown tetap menampilkan All Status dan pagination membawanya.
+        if ($statusFilter === 'all') {
+            $request->merge(['filter' => array_merge((array) $request->input('filter', []), ['is_active' => 'all'])]);
+        }
 
         $users = $query->orderBy('created_at', 'desc')->paginateStd(25);
         $departments = Cache::remember('user:index:departments', 300, function () {
