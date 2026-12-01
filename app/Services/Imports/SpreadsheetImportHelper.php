@@ -42,16 +42,38 @@ class SpreadsheetImportHelper
      */
     public static function parse(UploadedFile $file): array
     {
+        return self::matrixToHeaderedRows(self::readMatrix($file));
+    }
+
+    /**
+     * Read the first sheet (or the CSV) as a raw 2D array, without header handling.
+     *
+     * @return array<int, array<int, mixed>>
+     */
+    public static function readMatrix(UploadedFile $file): array
+    {
         $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension());
 
         if (in_array($extension, ['xlsx', 'xls'], true)) {
             $matrix = Excel::toArray([], $file->getRealPath(), null, self::readerTypeForExtension($extension));
-            $matrix = $matrix[0] ?? [];
-        } else {
-            $matrix = self::readCsv($file->getRealPath());
+
+            return $matrix[0] ?? [];
         }
 
-        return self::matrixToHeaderedRows($matrix);
+        return self::readCsv($file->getRealPath());
+    }
+
+    /**
+     * True when the first row contains at least one of the expected header names.
+     *
+     * @param  array<int, mixed>  $firstRow
+     * @param  array<int, string>  $expectedHeaders
+     */
+    public static function rowHasAnyHeader(array $firstRow, array $expectedHeaders): bool
+    {
+        $keys = array_map(static fn ($h) => self::normalizeHeaderKey($h), $firstRow);
+
+        return count(array_intersect($keys, $expectedHeaders)) > 0;
     }
 
     private static function readerTypeForExtension(string $extension): string

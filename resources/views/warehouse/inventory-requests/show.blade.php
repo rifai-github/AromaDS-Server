@@ -1164,6 +1164,7 @@ function openImportItemsModal() {
                 <div class="modal-body">
                     <p class="small text-muted mb-2">
                         Kolom: <code>product_sku</code> atau <code>product_name</code>, dan <code>quantity</code>.
+                        File tanpa judul kolom juga bisa: kolom A = SKU atau nama produk, kolom B = qty.
                         Produk yang sudah ada di request akan dijumlahkan qty-nya.
                     </p>
                     <p class="small mb-3">

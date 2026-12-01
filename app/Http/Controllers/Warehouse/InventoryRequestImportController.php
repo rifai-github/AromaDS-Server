@@ -273,7 +273,14 @@ class InventoryRequestImportController extends Controller
         $request->validate(SpreadsheetImportHelper::validationRules());
 
         try {
-            $rows = SpreadsheetImportHelper::parse($request->file('file'));
+            $matrix = SpreadsheetImportHelper::readMatrix($request->file('file'));
+            if (empty($matrix)) {
+                throw new \RuntimeException('File kosong atau tidak terbaca.');
+            }
+            $hasHeader = SpreadsheetImportHelper::rowHasAnyHeader($matrix[0], self::ITEM_TEMPLATE_HEADERS);
+            $rows = $hasHeader
+                ? SpreadsheetImportHelper::parse($request->file('file'))
+                : $this->headerlessItemRows($matrix);
         } catch (\Throwable $e) {
             return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
         }
@@ -283,7 +290,7 @@ class InventoryRequestImportController extends Controller
         $names = [];
 
         foreach ($rows as $index => $row) {
-            $line = $index + 2; // baris 1 = header
+            $line = $hasHeader ? $index + 2 : $index + 1; // dengan header, baris 1 = header
             $sku = trim((string) ($row['product_sku'] ?? ''));
             $name = trim((string) ($row['product_name'] ?? ''));
             $rawQty = trim((string) ($row['quantity'] ?? ''));
@@ -353,6 +360,34 @@ class InventoryRequestImportController extends Controller
             'message' => count($quantities).' produk ditambahkan ke request.',
             'products' => array_values($names),
         ]);
+    }
+
+    /**
+     * Pak Hengky 1 Des 2026: file tanpa baris judul ("MAISONCHOC1000 | 1") dulu ditolak "File tidak
+     * berisi item" karena baris pertama dianggap header. Tanpa header: kolom A = SKU atau nama
+     * produk, kolom B = quantity. Baris kosong tetap disimpan supaya nomor baris di pesan error pas.
+     *
+     * @param  array<int, array<int, mixed>>  $matrix
+     * @return array<int, array<string, string>>
+     */
+    private function headerlessItemRows(array $matrix): array
+    {
+        // Judul kolom dengan nama lain ("SKU | Qty"): baris 1 yang qty-nya bukan angka dilewati.
+        $firstQty = trim((string) (array_values((array) $matrix[0])[1] ?? ''));
+        if ($firstQty !== '' && ! is_numeric(str_replace(',', '.', $firstQty))) {
+            $matrix[0] = [];
+        }
+
+        return array_map(static function ($raw) {
+            $raw = array_values((array) $raw);
+            $product = trim((string) ($raw[0] ?? ''));
+
+            return [
+                'product_sku' => $product,
+                'product_name' => $product,
+                'quantity' => trim((string) ($raw[1] ?? '')),
+            ];
+        }, $matrix);
     }
 
     private function groupRows(array $rows): array
