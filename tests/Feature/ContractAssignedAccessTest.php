@@ -137,6 +137,41 @@ class ContractAssignedAccessTest extends TestCase
         parent::tearDown();
     }
 
+    /**
+     * Pak Hengky 1 Des 2026: Current Marketing = marketing yang ada kontraknya, termasuk yang
+     * resign dan sudah dinonaktifkan/dihapus di Master User.
+     */
+    public function test_current_marketing_lists_contract_owners_including_inactive_users(): void
+    {
+        DB::table('users')->insert([
+            ['id' => 1, 'name' => 'Manager', 'is_active' => true, 'deleted_at' => null],
+            ['id' => 2, 'name' => 'Budi Resign', 'is_active' => false, 'deleted_at' => null],
+            ['id' => 3, 'name' => 'Sari Aktif', 'is_active' => true, 'deleted_at' => null],
+            ['id' => 4, 'name' => 'Tono Dihapus', 'is_active' => true, 'deleted_at' => now()],
+            ['id' => 5, 'name' => 'Tanpa Kontrak Aktif', 'is_active' => true, 'deleted_at' => null],
+        ]);
+        DB::table('roles')->insert(['id' => 1, 'name' => 'Management Manager']);
+        DB::table('user_roles')->insert(['user_id' => 1, 'role_id' => 1]);
+        DB::table('contracts')->insert([
+            ['contract_number' => 'C-1', 'marketing_id' => 2, 'contract_status' => 'active', 'status' => 'active'],
+            ['contract_number' => 'C-2', 'marketing_id' => 2, 'contract_status' => 'active', 'status' => 'active'],
+            ['contract_number' => 'C-3', 'marketing_id' => 3, 'contract_status' => 'active', 'status' => 'active'],
+            ['contract_number' => 'C-4', 'marketing_id' => 4, 'contract_status' => 'active', 'status' => 'active'],
+            ['contract_number' => 'C-5', 'marketing_id' => 5, 'contract_status' => 'terminated', 'status' => 'terminated'],
+        ]);
+
+        $this->actingAs(User::find(1));
+        $method = new \ReflectionMethod(ContractAssignedController::class, 'buildCurrentMarketingCollection');
+        $method->setAccessible(true);
+        $rows = $method->invoke(app(ContractAssignedController::class))->keyBy('id');
+
+        $this->assertSame([2, 3, 4], $rows->keys()->sort()->values()->all(), 'hanya pemilik kontrak yang bisa ditransfer');
+        $this->assertSame('Budi Resign (Nonaktif)', $rows[2]['name']);
+        $this->assertSame(2, $rows[2]['contract_count']);
+        $this->assertSame('Sari Aktif', $rows[3]['name']);
+        $this->assertSame('Tono Dihapus (Nonaktif)', $rows[4]['name']);
+    }
+
     public function test_contract_assigned_list_is_filtered_to_hierarchy_and_peer_users(): void
     {
         DB::table('users')->insert([

@@ -75,12 +75,14 @@ class ContractAssignedController extends Controller
         }
 
         $marketingUsers = $this->buildMarketingUserCollection()->values();
-        $contractsByMarketing = $this->buildTransferableContractCollection()
+        $transferableContracts = $this->buildTransferableContractCollection();
+        $currentMarketingUsers = $this->buildCurrentMarketingCollection($transferableContracts)->values();
+        $contractsByMarketing = $transferableContracts
             ->groupBy(fn ($contract) => (string) ($contract['marketing_id'] ?? ''))
             ->map(fn ($group) => $group->values())
             ->toArray();
 
-        return view('marketing.contract-assigned.index', compact('assigned', 'stats', 'marketingUsers', 'contractsByMarketing'));
+        return view('marketing.contract-assigned.index', compact('assigned', 'stats', 'marketingUsers', 'currentMarketingUsers', 'contractsByMarketing'));
     }
 
     public function store(Request $request)
@@ -291,7 +293,11 @@ class ContractAssignedController extends Controller
     {
         $marketingUsers = $this->buildMarketingUserCollection()->values();
 
-        return response()->json(['status' => 'success', 'data' => $marketingUsers]);
+        return response()->json([
+            'status' => 'success',
+            'data' => $marketingUsers,
+            'current' => $this->buildCurrentMarketingCollection()->values(),
+        ]);
     }
 
     protected function buildTransferableContractCollection($marketingId = null)
@@ -331,6 +337,38 @@ class ContractAssignedController extends Controller
                     'status' => $contract->contract_status ?: $contract->status ?: 'active',
                 ];
             });
+    }
+
+    /**
+     * Pak Hengky 1 Des 2026: "Current Marketing" = marketing yang tercatat di kontrak (yang bisa
+     * ditransfer), bukan daftar user aktif. Marketing yang resign dan sudah dinonaktifkan di Master
+     * User tetap muncul supaya kontraknya bisa dialihkan. "New Marketing" tetap user aktif
+     * (buildMarketingUserCollection).
+     */
+    protected function buildCurrentMarketingCollection($transferableContracts = null)
+    {
+        $transferableContracts ??= $this->buildTransferableContractCollection();
+
+        $counts = collect($transferableContracts)
+            ->pluck('marketing_id')
+            ->filter()
+            ->countBy();
+
+        if ($counts->isEmpty()) {
+            return collect();
+        }
+
+        return User::withoutGlobalScopes()
+            ->whereIn('id', $counts->keys()->all())
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'is_active', 'deleted_at'])
+            ->map(fn ($user) => [
+                'id' => $user->id,
+                'name' => $user->name.($user->is_active && ! $user->deleted_at ? '' : ' (Nonaktif)'),
+                'email' => $user->email,
+                'is_active' => (bool) $user->is_active && ! $user->deleted_at,
+                'contract_count' => (int) ($counts[$user->id] ?? 0),
+            ]);
     }
 
     protected function buildMarketingUserCollection()

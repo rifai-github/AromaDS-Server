@@ -843,6 +843,8 @@
 <script>
 const contractAssignedBootstrap = {
     marketingUsers: @json(($marketingUsers ?? collect())->values()),
+    // Pak Hengky 1 Des 2026: Current Marketing = marketing di kontrak (termasuk yang nonaktif).
+    currentMarketingUsers: @json(($currentMarketingUsers ?? collect())->values()),
     contractsByMarketing: @json($contractsByMarketing ?? new \stdClass()),
 };
 
@@ -937,8 +939,12 @@ function loadMarketingUsers() {
         ? contractAssignedBootstrap.marketingUsers
         : [];
 
-    if (bootstrapUsers.length > 0) {
-        populateMarketingUserOptions(bootstrapUsers);
+    const bootstrapCurrentUsers = Array.isArray(contractAssignedBootstrap.currentMarketingUsers)
+        ? contractAssignedBootstrap.currentMarketingUsers
+        : [];
+
+    if (bootstrapUsers.length > 0 || bootstrapCurrentUsers.length > 0) {
+        populateMarketingUserOptions(bootstrapUsers, bootstrapCurrentUsers);
         return;
     }
 
@@ -947,8 +953,10 @@ function loadMarketingUsers() {
         method: 'GET',
         success: function(response) {
             const users = Array.isArray(response.data) ? response.data : [];
+            const currentUsers = Array.isArray(response.current) ? response.current : [];
             contractAssignedBootstrap.marketingUsers = users;
-            populateMarketingUserOptions(users);
+            contractAssignedBootstrap.currentMarketingUsers = currentUsers;
+            populateMarketingUserOptions(users, currentUsers);
         },
         error: function(xhr) {
             console.error('Error loading marketing users:', xhr);
@@ -1019,26 +1027,33 @@ function formatDate(dateString) {
     return `${day} ${month} ${year}`;
 }
 
-function populateMarketingUserOptions(users) {
+function populateMarketingUserOptions(users, currentUsers = []) {
     const oldSelect = $('#oldMarketingSelect');
     const newSelect = $('#newMarketingSelect');
 
     oldSelect.empty().append('<option value="">Pilih marketing...</option>');
     newSelect.empty().append('<option value="">Pilih marketing baru...</option>');
 
+    // Current Marketing: marketing yang tercatat di kontrak (termasuk yang sudah nonaktif).
+    if (currentUsers.length > 0) {
+        currentUsers.forEach(user => {
+            oldSelect.append($('<option>', { value: user.id, text: user.name }));
+        });
+    } else {
+        oldSelect.append('<option value="">Tidak ada kontrak yang bisa ditransfer</option>');
+    }
+
+    // New Marketing: user marketing yang aktif di Master User.
     if (users.length > 0) {
         users.forEach(user => {
-            const option = `<option value="${user.id}">${user.name}</option>`;
-            oldSelect.append(option);
-            newSelect.append(option);
+            newSelect.append($('<option>', { value: user.id, text: user.name }));
         });
-        
+
         initSelect2For(oldSelect);
         initSelect2For(newSelect);
         return;
     }
 
-    oldSelect.append('<option value="">Tidak ada user marketing</option>');
     newSelect.append('<option value="">Tidak ada user marketing</option>');
     
     // Initialize Select2 properties
