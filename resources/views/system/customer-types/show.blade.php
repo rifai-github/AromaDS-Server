@@ -71,12 +71,17 @@
                                         
                                         <dt class="col-sm-3">Created At:</dt>
                                         <dd class="col-sm-9">
-                                            {{ $customerType->created_at->format('d/M/Y H:i:s') }}
+                                            {{ $customerType->created_at?->format('d/M/Y H:i:s') ?? '-' }}
                                         </dd>
                                         
                                         <dt class="col-sm-3">Updated At:</dt>
                                         <dd class="col-sm-9">
-                                            {{ $customerType->updated_at->format('d/M/Y H:i:s') }}
+                                            {{ $customerType->updated_at?->format('d/M/Y H:i:s') ?? '-' }}
+                                        </dd>
+
+                                        <dt class="col-sm-3">Jumlah Customer:</dt>
+                                        <dd class="col-sm-9">
+                                            {{ number_format($customerType->customers_count ?? 0, 0, ',', '.') }}
                                         </dd>
                                     </dl>
                                 </div>

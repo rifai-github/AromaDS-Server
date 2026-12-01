@@ -64,7 +64,7 @@
                                               id="description" 
                                               name="description" 
                                               rows="3" 
-                                              placeholder="Enter a description for this customer type">{{ old('description') }}</textarea>
+                                              placeholder="Enter a description for this customer category">{{ old('description') }}</textarea>
                                     @error('description')
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror

@@ -3,39 +3,41 @@
 namespace App\Http\Controllers\System;
 
 use App\Http\Controllers\Controller;
-use App\Models\CustomerType;
+use App\Models\CustomerCategory;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
+/**
+ * Menu "Master Customer Category" (route & izin tetap system.customer-types / marketing.customer-types
+ * supaya pengaturan role tidak berubah).
+ *
+ * Tim 1 Des 2026: menu ini dulu mengelola tabel customer_types (PT, UD, CV, test) yang sudah tidak
+ * dipakai, sedangkan pilihan Category di form customer (Hotel, Mall, Restaurant, ...) diambil dari
+ * customer_categories (Customer::customerCategory(), sejak UAT 17 Nov) dan tidak punya menu.
+ * Kini menu ini mengelola customer_categories.
+ */
 class CustomerTypeController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
     public function index()
     {
-        $customerTypes = CustomerType::with(['createdBy', 'updatedBy'])->orderBy('name')->get();
+        $customerTypes = CustomerCategory::with(['createdBy', 'updatedBy'])
+            ->withCount('customers')
+            ->orderBy('name')
+            ->get();
+
         return view('system.customer-types.index', compact('customerTypes'));
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
     public function create()
     {
         return view('system.customer-types.create');
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255|unique:customer_types,name',
-            'description' => 'nullable|string',
-            'is_active' => 'boolean'
-        ]);
+        $validator = Validator::make($request->all(), $this->rules());
 
         if ($validator->fails()) {
             return redirect()->back()
@@ -43,51 +45,44 @@ class CustomerTypeController extends Controller
                 ->withInput();
         }
 
-        CustomerType::create($request->all());
+        CustomerCategory::create([
+            'name' => trim($request->input('name')),
+            'description' => $request->input('description'),
+            'is_active' => $request->boolean('is_active', true),
+            'created_by' => Auth::id(),
+            'updated_by' => Auth::id(),
+        ]);
 
         return redirect()->route('system.customer-types.index')
-            ->with('success', 'Customer type created successfully.');
+            ->with('success', 'Customer category berhasil dibuat.');
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(CustomerType $customerType)
+    public function show(CustomerCategory $customerType)
     {
+        $customerType->loadCount('customers');
+
         return view('system.customer-types.show', compact('customerType'));
     }
 
-    /**
-     * Get customer types for API
-     */
+    /** Daftar category aktif (JSON). */
     public function getCustomerTypes()
     {
-        $customerTypes = CustomerType::active()->orderBy('name')->get();
-        
+        $customerTypes = CustomerCategory::active()->orderBy('name')->get(['id', 'name', 'description', 'is_active']);
+
         return response()->json([
             'status' => 'success',
-            'data' => $customerTypes
+            'data' => $customerTypes,
         ]);
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(CustomerType $customerType)
+    public function edit(CustomerCategory $customerType)
     {
         return view('system.customer-types.edit', compact('customerType'));
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, CustomerType $customerType)
+    public function update(Request $request, CustomerCategory $customerType)
     {
-        $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255|unique:customer_types,name,' . $customerType->id,
-            'description' => 'nullable|string',
-            'is_active' => 'boolean'
-        ]);
+        $validator = Validator::make($request->all(), $this->rules($customerType->id));
 
         if ($validator->fails()) {
             return redirect()->back()
@@ -95,21 +90,44 @@ class CustomerTypeController extends Controller
                 ->withInput();
         }
 
-        $customerType->update($request->all());
+        $customerType->update([
+            'name' => trim($request->input('name')),
+            'description' => $request->input('description'),
+            'is_active' => $request->boolean('is_active', (bool) $customerType->is_active),
+            'updated_by' => Auth::id(),
+        ]);
 
         return redirect()->route('system.customer-types.index')
-            ->with('success', 'Customer type updated successfully.');
+            ->with('success', 'Customer category berhasil diperbarui.');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(CustomerType $customerType)
+    public function destroy(CustomerCategory $customerType)
     {
+        // Category yang masih dipakai customer tidak dihapus (customer akan kehilangan kategorinya);
+        // nonaktifkan saja supaya tidak muncul lagi di pilihan.
+        $used = $customerType->customers()->count();
+        if ($used > 0) {
+            return redirect()->route('system.customer-types.index')
+                ->with('error', "Category \"{$customerType->name}\" masih dipakai {$used} customer. Nonaktifkan saja (Edit → Status Nonaktif) supaya tidak muncul di pilihan.");
+        }
+
         $customerType->delete();
 
         return redirect()->route('system.customer-types.index')
-            ->with('success', 'Customer type deleted successfully.');
+            ->with('success', 'Customer category berhasil dihapus.');
     }
 
+    private function rules(?int $ignoreId = null): array
+    {
+        $unique = Rule::unique('customer_categories', 'name')->whereNull('deleted_at');
+        if ($ignoreId) {
+            $unique->ignore($ignoreId);
+        }
+
+        return [
+            'name' => ['required', 'string', 'max:255', $unique],
+            'description' => 'nullable|string',
+            'is_active' => 'boolean',
+        ];
+    }
 }

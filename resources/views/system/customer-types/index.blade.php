@@ -232,6 +232,7 @@
                     <th data-column="name">Name</th>
                     <th data-column="description">Description</th>
                     <th data-column="is_active">Status</th>
+                    <th data-column="customers_count" data-type="numeric">Jumlah Customer</th>
                     <th data-column="created_at" data-type="date">Created At</th>
                     <th data-column="createdBy.name">Created By</th>
                     <th data-column="updated_at" data-type="date">Updated At</th>
@@ -243,6 +244,7 @@
                     <th><input type="text" placeholder="Filter Name" class="form-control form-control-sm"></th>
                     <th><input type="text" placeholder="Filter Description" class="form-control form-control-sm"></th>
                     <th><input type="text" placeholder="Filter Status" class="form-control form-control-sm"></th>
+                    <th><input type="text" placeholder="Filter Jumlah" class="form-control form-control-sm"></th>
                     <th><input type="date" class="form-control form-control-sm"></th>
                     <th><input type="text" placeholder="Filter User" class="form-control form-control-sm"></th>
                     <th><input type="date" class="form-control form-control-sm"></th>
@@ -263,9 +265,10 @@
                             <span class="badge badge-secondary">Tidak Aktif</span>
                         @endif
                     </td>
-                    <td>{{ $type->created_at->format('d/M/Y H:i') }}</td>
+                    <td>{{ number_format($type->customers_count ?? 0, 0, ',', '.') }}</td>
+                    <td>{{ $type->created_at?->format('d/M/Y H:i') ?? '-' }}</td>
                     <td>{{ $type->createdBy->name ?? '-' }}</td>
-                    <td>{{ $type->updated_at->format('d/M/Y H:i') }}</td>
+                    <td>{{ $type->updated_at?->format('d/M/Y H:i') ?? '-' }}</td>
                     <td>{{ $type->updatedBy->name ?? '-' }}</td>
                     <td>
                         <div class="action-btn-group" onclick="event.stopPropagation()">
@@ -287,7 +290,7 @@
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="9" class="p-8 text-center text-gray-500">Belum ada kategori customer.</td>
+                    <td colspan="10" class="p-8 text-center text-gray-500">Belum ada kategori customer.</td>
                 </tr>
                 @endforelse
             </tbody>

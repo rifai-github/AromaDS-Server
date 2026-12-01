@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Company;
 use App\Http\Controllers\Controller;
 use App\Models\City;
 use App\Models\Customer;
-use App\Models\CustomerType;
+use App\Models\CustomerCategory;
 use App\Models\District;
 use App\Models\Province;
 use App\Models\Subdistrict;
@@ -136,7 +136,7 @@ class CustomerImportController extends Controller
                             throw new \Exception('name wajib diisi');
                         }
 
-                        $categoryId = $this->resolveLookupId(CustomerType::class, $row['customer_category'] ?? '', 'customer_category');
+                        $categoryId = $this->resolveLookupId(CustomerCategory::class, $row['customer_category'] ?? '', 'customer_category');
                         $provinceId = $this->resolveLookupId(Province::class, $row['province'] ?? '', 'province');
                         $cityId = $this->resolveLookupId(City::class, $row['city'] ?? '', 'city');
                         $districtId = $this->resolveLookupId(District::class, $row['district'] ?? '', 'district');
@@ -207,7 +207,7 @@ class CustomerImportController extends Controller
     {
         $warnings = [];
         $checks = [
-            'customer_category' => CustomerType::class,
+            'customer_category' => CustomerCategory::class, // Tim 1 Des 2026: dulu CustomerType (PT/UD/CV), salah tabel
             'province' => Province::class,
             'city' => City::class,
             'district' => District::class,
