@@ -24,10 +24,12 @@ class MainDashboardPermissionTest extends TestCase
         return $user;
     }
 
-    public function test_admin_management_and_permitted_roles_see_the_main_dashboard(): void
+    public function test_only_roles_with_the_dashboard_checkbox_see_the_main_dashboard(): void
     {
-        $this->assertTrue(DashboardController::canView($this->user(['Admin'])));
-        $this->assertTrue(DashboardController::canView($this->user([], [], true)));
+        // Tim 1 Des 2026: Admin/Management tidak lagi otomatis boleh; centang Dashboard yang menentukan.
+        $this->assertFalse(DashboardController::canView($this->user(['Admin'])));
+        $this->assertFalse(DashboardController::canView($this->user([], ['system.admin.view'], true)));
+        $this->assertTrue(DashboardController::canView($this->user([], [DashboardController::PERMISSION], true)));
         $this->assertTrue(DashboardController::canView($this->user([], [DashboardController::PERMISSION])));
         $this->assertFalse(DashboardController::canView($this->user(['Teknisi'])));
         $this->assertFalse(DashboardController::canView(null));

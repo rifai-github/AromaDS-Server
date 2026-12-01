@@ -458,14 +458,10 @@ class AuthController extends Controller
      */
     private function getRedirectUrlByRole($user)
     {
-        // Priority Based Redirect by Permission
-        if ($user->hasPermission('system.admin.view')) {
-            return route('dashboard');
-        }
-
         // Audit Master Role 27 Nov 2026: role yang sengaja diberi "Dashboard Utama" mendarat di
-        // /dashboard, bukan di dashboard modul.
-        if ($user->hasPermission(\App\Http\Controllers\DashboardController::PERMISSION)) {
+        // /dashboard, bukan di dashboard modul. Tim 1 Des 2026: system.admin.view tidak lagi
+        // membawa ke /dashboard; hanya centang Dashboard yang menentukan.
+        if (\App\Http\Controllers\DashboardController::canView($user)) {
             return route('dashboard');
         }
 

@@ -1289,16 +1289,13 @@
                 $user = auth()->user();
                 $roleName = $user->getRoleName(); // MOM10: Use Individual Role only
                 $roleLower = strtolower($roleName ?? '');
-                $isAdminOrManagement = $user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasRoleStartingWith('Management');
-                $isMarketing = !$isAdminOrManagement && $user->hasPermission('marketing.dashboard');
-                // Audit 27 Nov 2026: role yang diberi Dashboard Utama dibawa ke /dashboard walau juga punya
-                // dashboard marketing; selain itu tetap ke dashboard marketing.
-                $dashboardRoute = (! $isAdminOrManagement && $user->hasPermission(\App\Http\Controllers\DashboardController::PERMISSION)) || ! $isMarketing
-                    ? route('dashboard')
-                    : route('marketing.dashboard');
-                // QA 26 Nov 2026: Dashboard utama hanya untuk Admin/Management atau role yang
-                // diberi izin "Dashboard" di Master Role; user Marketing tetap ke dashboard marketing.
-                $showDashboardMenu = $isMarketing || \App\Http\Controllers\DashboardController::canView($user);
+                // Tim 1 Des 2026: Dashboard utama hanya untuk role yang dicentang "Dashboard" di Master
+                // Role, termasuk Admin/Management. Role yang tidak dicentang tetapi punya dashboard
+                // marketing dibawa ke dashboard marketing.
+                $canViewMainDashboard = \App\Http\Controllers\DashboardController::canView($user);
+                $isMarketing = $user->hasPermission('marketing.dashboard');
+                $dashboardRoute = $canViewMainDashboard ? route('dashboard') : route('marketing.dashboard');
+                $showDashboardMenu = $canViewMainDashboard || $isMarketing;
             @endphp
             @if($showDashboardMenu)
             <div class="menu-item {{ request()->routeIs('dashboard') || request()->routeIs('marketing.dashboard') ? 'active' : '' }}" onclick="navigateTo('{{ $dashboardRoute }}', event)">

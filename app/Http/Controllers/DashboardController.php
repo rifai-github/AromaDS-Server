@@ -25,19 +25,16 @@ class DashboardController extends Controller
     public const PERMISSION = 'system.dashboard.view';
 
     /**
-     * QA 26 Nov 2026: Dashboard utama disembunyikan untuk non-admin selama sosialisasi &
-     * implementasi, dan bisa dibuka per role lewat Master Role. Admin/Management selalu boleh.
+     * QA 26 Nov 2026: Dashboard utama disembunyikan selama sosialisasi & implementasi dan dibuka
+     * per role lewat Master Role (System > Dashboard).
+     *
+     * Tim 1 Des 2026: dulu Admin/Management SELALU boleh, sehingga menghapus centang Dashboard di
+     * role Management Manager tidak berpengaruh dan angka dashboard tetap terlihat saat login
+     * (Pak Jeff ingin angka itu tidak terlihat karyawan). Kini centang itu berlaku untuk semua role.
      */
     public static function canView(?User $user): bool
     {
-        if (! $user) {
-            return false;
-        }
-
-        return $user->hasRole('Admin')
-            || $user->hasRole('super_admin')
-            || $user->hasRoleStartingWith('Management')
-            || $user->hasPermission(self::PERMISSION);
+        return $user !== null && $user->hasPermission(self::PERMISSION);
     }
 
     /**
