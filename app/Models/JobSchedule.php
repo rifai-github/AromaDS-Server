@@ -823,10 +823,12 @@ class JobSchedule extends Model
      * Complain Job Advice marked "No" still had to go through Material Assign - QA could not
      * test the no-material path at all (25 Aug 2026).
      *
-     * Deliberately scoped to Complain Job Advices. The create form's "With Materials"
+     * Deliberately scoped to Complain and Extra Job Advices. The create form's "With Materials"
      * default is "No", so honouring the flag for every type would let real installs walk
      * past the warehouse: 52 install Job Advices on QA alone carry that unintended "No".
      * Widening this to other types is a data-cleanup task, not a one-line change.
+     * Extra ikut sejak Tim 2 Des 2026: "with material no, itu tetap bisa material assign,
+     * harusnya ga bs ... action nya pilih langsung teamnya" (prod belum punya JA Extra).
      *
      * Guarded on an actual recorded MaterialIssue, NOT the material_checked flag: a
      * Complain job that legitimately bypasses Material Assign has its material_checked
@@ -862,7 +864,7 @@ class JobSchedule extends Model
 
         $jobAdviceType = strtolower(trim(str_replace(['-', ' '], '_', (string) $jobAdvice->type)));
 
-        if ($jobAdviceType !== 'complain' || $jobAdvice->with_materials) {
+        if (! in_array($jobAdviceType, ['complain', 'extra'], true) || $jobAdvice->with_materials) {
             return false;
         }
 

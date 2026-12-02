@@ -118,14 +118,24 @@ class ComplainJobAdviceNoMaterialBypassTest extends TestCase
         $this->assertFalse($job->skips_material_assignment);
     }
 
-    public function test_extra_job_advice_marked_no_material_is_not_affected(): void
+    public function test_extra_job_advice_marked_no_material_skips_material_assign(): void
     {
-        // Whether Extra should follow the same rule is still an open question with the client,
-        // so it deliberately keeps the old behavior until that is answered.
+        // Tim 2 Des 2026: Extra "With Materials = No" langsung Assign Team, tanpa Material
+        // Assign / Inventory Issuing - sama seperti Complain.
         $job = $this->makeJob('Extra', false, 'extra');
+
+        $this->assertTrue($job->skipsMaterialByJobAdviceDeclaration());
+        $this->assertTrue($job->canBypassMaterialAssignFlow());
+        $this->assertTrue($job->skips_material_assignment);
+    }
+
+    public function test_extra_job_advice_marked_with_material_still_goes_through_material_assign(): void
+    {
+        $job = $this->makeJob('Extra', true, 'extra');
 
         $this->assertFalse($job->skipsMaterialByJobAdviceDeclaration());
         $this->assertFalse($job->canBypassMaterialAssignFlow());
+        $this->assertFalse($job->skips_material_assignment);
     }
 
     public function test_job_whose_material_was_already_prepared_never_claims_to_be_material_less(): void

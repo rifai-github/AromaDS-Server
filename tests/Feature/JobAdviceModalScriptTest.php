@@ -177,5 +177,10 @@ class JobAdviceModalScriptTest extends TestCase
 "),
         );
         $this->assertStringContainsString('option.dataset.rentalId = unit.rental_id', $view);
+
+        // Remove Room tidak boleh menyembunyikan tombol "+ Add Room" selama ruangan masih bisa dipilih,
+        // dan Extra yang pindah ke Yes memunculkan lagi ruangan Unit On Wall.
+        $this->assertStringContainsString('const hasSelectableRooms = contractRooms.length > 0 || quotationRooms.length > 0;', $view);
+        $this->assertStringContainsString("pendingExtraContractRoomId = unitOption?.dataset?.contractRoomId || null;", $view);
     }
 }

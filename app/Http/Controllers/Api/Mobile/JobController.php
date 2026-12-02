@@ -2179,7 +2179,7 @@ class JobController extends Controller
             // behavior that must not apply to Complain). Checked separately here so this
             // merge stays in sync with the mobile button's own gate without widening
             // isServiceLikeJob() itself.
-            if ($this->isServiceLikeJob($job) || $this->isComplainJobType($job)) {
+            if ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job)) {
                 $swapUnitOnWallQuery = \App\Models\UnitOnWall::where('status', 'active')
                     ->where('customer_id', $job->jobAdvice->customer_id)
                     ->where('building_id', $job->building_id);
@@ -3537,6 +3537,26 @@ class JobController extends Controller
      * the answer for Complain is yes. Kept as its own helper so those points stay in
      * sync without widening isServiceLikeJob() itself.
      */
+    /**
+     * Job yang mendatangi unit yang SUDAH terpasang tanpa material dari gudang: semua Complain,
+     * dan Extra dengan "With Materials = No" (Tim 2 Des 2026). Tidak ada inventory issuing
+     * untuk dicocokkan, jadi SN unit dicocokkan ke Unit On Wall di ruangan job itu.
+     */
+    private function usesInstalledUnitWithoutMaterial($job): bool
+    {
+        if ($this->isComplainJobType($job)) {
+            return true;
+        }
+
+        if (is_string($job) || strtolower(trim((string) ($job->type ?? ''))) !== 'extra') {
+            return false;
+        }
+
+        $jobAdvice = $job->jobAdvice ?? null;
+
+        return $jobAdvice !== null && ! $jobAdvice->with_materials;
+    }
+
     private function isComplainJobType($jobOrType): bool
     {
         $type = is_string($jobOrType) ? $jobOrType : ($jobOrType->type ?? '');
@@ -5886,7 +5906,7 @@ class JobController extends Controller
         // Complain has no material of its own to match against (QA 3 Sep 2026, job 725
         // SBY-NR/26-08/0004), so without it the unit lookup falls through to the MAC branch
         // and the technician gets "Gagal Mendapatkan Data Unit" for a perfectly valid SN.
-        if (!$serialNumber && ($this->isServiceLikeJob($jobSchedule) || $this->isComplainJobType($jobSchedule) || in_array(strtolower($jobSchedule->type), ['check'], true))) {
+        if (!$serialNumber && ($this->isServiceLikeJob($jobSchedule) || $this->usesInstalledUnitWithoutMaterial($jobSchedule) || in_array(strtolower($jobSchedule->type), ['check'], true))) {
             $serialNumber = \App\Models\SerialNumber::where('serial_number', $input)
                 ->with(['masterProduct.productType', 'warehouse'])
                 ->first();
@@ -8244,7 +8264,7 @@ class JobController extends Controller
         // terdaftar untuk job ini" (confirmed live on QA 3 Sep 2026, job 725
         // SBY-NR/26-08/0004, SN DW300W2606017 which is active on the wall in the job's own
         // room). The customer/building/room/room-name checks below still apply unchanged.
-        if (!$serialNumber && ($this->isServiceLikeJob($job) || $this->isComplainJobType($job))) {
+        if (!$serialNumber && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job))) {
             // Web Alignment: Even for fallback, we must stay within the job's registered rooms
             $jobAdvice = $job->jobAdvice;
             $roomIds = [];
@@ -8404,7 +8424,7 @@ class JobController extends Controller
         // punya SN tercatat, SN yang diinput teknisi langsung dicatat dan pekerjaan bisa
         // dimulai. Bila ruangan itu sudah punya SN, atau SN-nya sudah terdaftar di tempat lain,
         // validasi tetap berlaku seperti biasa.
-        if (! $request->boolean('resolve_only') && ($this->isServiceLikeJob($job) || $this->isComplainJobType($job))) {
+        if (! $request->boolean('resolve_only') && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job))) {
             $recorded = $this->recordSerialForUnitWithoutSn($job, $serialNumberInput, $selectedRoomName);
             if ($recorded instanceof \Illuminate\Http\JsonResponse) {
                 return $recorded;

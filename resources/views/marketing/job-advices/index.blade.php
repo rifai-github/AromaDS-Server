@@ -1522,6 +1522,19 @@ window.syncExtraRoomsVisibility = function() {
     const isExtra = isExtraWithoutMaterials();
     roomsSection.classList.toggle('ja-rooms-hidden', withoutMaterials && isExtra);
     roomsSection.classList.toggle('ja-rental-hidden', withoutMaterials && !isExtra);
+
+    // Extra pindah ke "Yes" setelah baris room dihapus: munculkan lagi ruangan dari Unit On Wall
+    // yang dipilih, supaya Rental Rooms tidak kosong.
+    const roomsContainer = document.getElementById('roomsContainer');
+    if (!withoutMaterials && normalizeJobAdviceType(getCreateModalJobAdviceType()) === 'extra'
+        && roomsContainer && !roomsContainer.querySelector('.room-row') && contractRooms.length > 0) {
+        const unitSelect = document.getElementById('extra_unit_on_wall_id');
+        const unitOption = unitSelect?.options?.[unitSelect.selectedIndex];
+        pendingExtraContractRoomId = unitOption?.dataset?.contractRoomId || null;
+        pendingExtraRentalId = unitOption?.dataset?.rentalId || null;
+        roomsSection.style.display = 'block';
+        addRoomRow();
+    }
 }
 
 // Rental wajib di server (rooms.*.rental_product_id). Kalau isiannya disembunyikan dan masih
@@ -3202,10 +3215,13 @@ function removeRoomRow(rowId) {
         roomRow.remove();
     }
     
-    // If no rooms left, hide section
+    // If no rooms left, hide section - kecuali masih ada ruangan kontrak/quotation yang bisa
+    // dipilih: tombol "+ Add Room" ada di section ini, jadi menyembunyikannya membuat ruangan
+    // tak bisa ditambah lagi (Tim 2 Des 2026: "klik Remove Room ... pilih Yes malah ga muncul").
     const roomsContainer = document.getElementById('roomsContainer');
     const roomsSection = document.getElementById('roomsSection');
-    if (roomsContainer && roomsContainer.children.length === 0 && roomsSection) {
+    const hasSelectableRooms = contractRooms.length > 0 || quotationRooms.length > 0;
+    if (roomsContainer && roomsContainer.children.length === 0 && roomsSection && !hasSelectableRooms) {
         roomsSection.style.display = 'none';
     }
 }

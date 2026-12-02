@@ -489,6 +489,27 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(self::SERIAL, $payload['data']['serial_number']);
     }
 
+    /** Tim 2 Des 2026: Extra "With Materials = No" juga tanpa issuing, jadi SN dicocokkan ke unit terpasang. */
+    public function test_extra_job_without_material_accepts_the_serial_number_on_the_wall(): void
+    {
+        $job = $this->seedNoMaterialFixture('extra');
+
+        [$status, $payload] = $this->validate($job, self::SERIAL);
+
+        $this->assertSame(200, $status, 'Extra tanpa material harus bisa membaca SN terpasang: '.json_encode($payload));
+        $this->assertSame('unit_on_wall', $payload['source']);
+    }
+
+    public function test_extra_job_with_material_keeps_matching_against_issued_material_only(): void
+    {
+        $job = $this->seedNoMaterialFixture('extra');
+        JobAdvice::whereKey($job->job_advice_id)->update(['with_materials' => true]);
+
+        [$status] = $this->validate($job->fresh(), self::SERIAL);
+
+        $this->assertSame(404, $status);
+    }
+
     public function test_install_job_without_material_still_rejects_an_installed_serial_number(): void
     {
         $job = $this->seedNoMaterialFixture('install');
