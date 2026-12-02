@@ -216,10 +216,22 @@ class Uat18NovWarehouseFixesTest extends TestCase
 
     /**
      * Tim 1 Des 2026 (MARS-SO/26-11/0003): opname tanpa daftar produk menampilkan "Berhasil import
-     * 0 produk" seolah sukses; file yang SKU-nya tak ada di daftar opname juga "berhasil 0".
+     * 0 produk". Tim 2 Des 2026: template = seluruh Master Product; produk yang diisi ditambahkan ke
+     * daftar opname (stok sistem = stok gudang, 0 bila belum tercatat di gudang).
      */
-    public function test_stock_opname_import_adds_warehouse_products_missing_from_the_opname(): void
+    public function test_stock_opname_import_adds_any_master_product_filled_in_the_file(): void
     {
+        Schema::table('master_products', function (Blueprint $table) {
+            $table->boolean('is_active')->default(true);
+            $table->foreignId('product_type_id')->nullable();
+        });
+        Schema::create('product_types', function (Blueprint $table) {
+            $table->id();
+            $table->string('sku_prefix')->nullable();
+            $table->string('source_category')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
         Schema::create('warehouse_products', function (Blueprint $table) {
             $table->id();
             $table->foreignId('warehouse_id')->nullable();
@@ -231,7 +243,7 @@ class Uat18NovWarehouseFixesTest extends TestCase
 
         DB::table('master_products')->insert([
             ['id' => 1, 'name' => 'ADS Difuser W600', 'sku' => 'ADSW600', 'created_at' => now(), 'updated_at' => now()],
-            ['id' => 2, 'name' => 'Lain', 'sku' => 'TIDAKDIGUDANG', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 2, 'name' => 'Battery R6', 'sku' => 'BTRATR6ALK', 'created_at' => now(), 'updated_at' => now()],
         ]);
         DB::table('warehouse_products')->insert(['warehouse_id' => 141, 'master_product_id' => 1, 'quantity' => 4]);
         DB::table('stock_opnames')->insert([
@@ -239,32 +251,35 @@ class Uat18NovWarehouseFixesTest extends TestCase
             ['id' => 7, 'opname_number' => 'MARS-SO/26-11/0002', 'warehouse_id' => 141, 'status' => 'in-progress', 'created_at' => now(), 'updated_at' => now()],
         ]);
 
-        // MARS-SO/26-11/0003: daftar opname kosong, produk tercatat di gudang -> ditambahkan & terisi.
-        $this->importOpnameFile(6, [[1, 'ADSW600', 'ADS Difuser W600', 5], [2, 'TIDAKDIGUDANG', 'Lain', 2]]);
-        $detail = DB::table('stock_opname_details')->where('stock_opname_id', 6)->first();
-        $this->assertSame(1, (int) $detail->master_product_id);
-        $this->assertSame([4, 5, 1], [(int) $detail->system_stock, (int) $detail->physical_stock, (int) $detail->variance]);
-        $this->assertStringContainsString('Berhasil import 1 produk', session('success'));
-        $this->assertStringContainsString('1 produk di file tidak ada di daftar opname ini (TIDAKDIGUDANG)', session('success'));
+        // Daftar opname kosong: produk gudang (stok 4) dan produk master yang belum di gudang (stok 0)
+        // ditambahkan & terisi; SKU yang tak ada di Master Product dilaporkan.
+        $this->importOpnameFile(6, [[1, 'ADSW600', 'ADS Difuser W600', 5], [2, 'BTRATR6ALK', 'Battery R6', 22], [3, 'TIDAKADA', 'Lain', 2]]);
+        $rows = DB::table('stock_opname_details')->where('stock_opname_id', 6)->get()->keyBy('master_product_id');
+        $this->assertSame([4, 5, 1], [(int) $rows[1]->system_stock, (int) $rows[1]->physical_stock, (int) $rows[1]->variance]);
+        $this->assertSame([0, 22, 22], [(int) $rows[2]->system_stock, (int) $rows[2]->physical_stock, (int) $rows[2]->variance]);
+        $this->assertStringContainsString('Berhasil import 2 produk', session('success'));
+        $this->assertStringContainsString('1 produk di file tidak ada di daftar opname ini (TIDAKADA)', session('success'));
 
-        // Hanya produk yang tidak tercatat di gudang -> error, bukan "Berhasil import 0".
+        // Hanya SKU yang tak ada di Master Product -> error, bukan "Berhasil import 0".
         session()->forget(['success', 'error']);
-        $this->importOpnameFile(7, [[1, 'TIDAKDIGUDANG', 'Lain', 3]]);
+        $this->importOpnameFile(7, [[1, 'TIDAKADA', 'Lain', 3]]);
         $this->assertNull(session('success'));
-        $this->assertStringContainsString('Sertakan semua produk', session('error'));
+        $this->assertStringContainsString('tidak ditemukan di Master Product', session('error'));
         $this->assertSame(0, DB::table('stock_opname_details')->where('stock_opname_id', 7)->count());
 
         Schema::dropIfExists('warehouse_products');
+        Schema::dropIfExists('product_types');
     }
 
-    public function test_stock_opname_export_lists_the_opname_products_not_warehouse_stock(): void
+    public function test_stock_opname_export_template_lists_all_master_products(): void
     {
         $source = file_get_contents(app_path('Http/Controllers/Warehouse/StockOpnameController.php'));
         $export = substr($source, strpos($source, 'public function exportStock'));
 
-        // Daftar opname + produk gudang yang belum ada di daftar (dulu hanya produk gudang).
+        // Daftar opname + seluruh Master Product (barang gudang aktif) yang belum ada di daftar.
         $this->assertStringContainsString('$stockOpname->stockOpnameDetails()', $export);
-        $this->assertStringContainsString('$opnameRows->concat($warehouseOnly)', $export);
+        $this->assertStringContainsString('->stockableGoods()', $export);
+        $this->assertStringContainsString('$opnameRows->concat($masterOnly)', $export);
     }
 
     public function test_stock_adjustment_increase_keeps_serial_case_and_neutral_wording(): void
