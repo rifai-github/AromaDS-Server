@@ -24,12 +24,16 @@ class Uat17NovRemainingFixesTest extends TestCase
         $this->assertStringNotContainsString("setTimeout(() => {\n                button.disabled = true;\n            }, 100);", str_replace("\r\n", "\n", $layout));
     }
 
-    public function test_jenis_ruangan_and_inventory_transfer_menus_are_hidden(): void
+    public function test_jenis_ruangan_menu_is_hidden_and_inventory_transfer_is_back(): void
     {
         $layout = str_replace("\r\n", "\n", $this->viewSource('layouts.app'));
 
         $this->assertMatchesRegularExpression('/\{\{-- UAT 17 Nov: menu Jenis Ruangan.*?Jenis Ruangan<\/li>\s*--\}\}/s', $layout);
-        $this->assertMatchesRegularExpression('/\{\{-- UAT 17 Nov: Inventory Transfer.*?Inventory Transfer<\/li>\s*@endif\s*--\}\}/s', $layout);
+        // Tim 2 Des 2026: dimunculkan lagi untuk retur cabang -> pusat; visibilitas lewat permission role.
+        $this->assertMatchesRegularExpression(
+            "/--\}\}\s*@if\(auth\(\)->user\(\)->canAccessMenuItem\('warehouse\.inventory-transfers'\)\)\s*<li data-tooltip=\"Inventory Transfer\".*?>Inventory Transfer<\/li>\s*@endif/s",
+            $layout
+        );
     }
 
     public function test_role_edit_sends_existing_permission_ids_and_index_selects_updated_at(): void

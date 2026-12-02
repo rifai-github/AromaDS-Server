@@ -261,6 +261,15 @@ class WarehouseController extends Controller
     public function edit(Warehouse $warehouse)
     {
         $branches = Branch::all();
+
+        // 2 Des 2026: cabang BSD-PUSAT di-soft-delete di Master Branch, gudangnya tetap aktif.
+        // Tanpa ini dropdown Branch kosong dan browser diam-diam menolak Update (field required).
+        if ($warehouse->branch_id && ! $branches->contains('id', $warehouse->branch_id)) {
+            $currentBranch = Branch::withTrashed()->find($warehouse->branch_id);
+            if ($currentBranch) {
+                $branches->push($currentBranch);
+            }
+        }
         $users = User::all();
         $warehouseTypes = WarehouseType::active()->get();
 

@@ -1622,11 +1622,11 @@
                 @if(auth()->user()->canAccessMenuItem('warehouse.inventory-requests'))
                 <li data-tooltip="Inventory Request" class="{{ request()->routeIs('warehouse.inventory-requests.*') ? 'active' : '' }}" onclick="navigateTo('{{ route('warehouse.inventory-requests.index') }}')">Inventory Request</li>
                 @endif
-                {{-- UAT 17 Nov: Inventory Transfer tidak dipakai, menu disembunyikan (route & permission tetap ada).
+                {{-- Disembunyikan UAT 17 Nov, dimunculkan lagi 2 Des 2026 untuk retur cabang -> pusat.
+                     Siapa yang melihatnya diatur lewat permission role (warehouse.inventory-transfers.view). --}}
                 @if(auth()->user()->canAccessMenuItem('warehouse.inventory-transfers'))
                 <li data-tooltip="Inventory Transfer" class="{{ request()->routeIs('warehouse.inventory-transfers.*') ? 'active' : '' }}" onclick="navigateTo('{{ route('warehouse.inventory-transfers.index') }}')">Inventory Transfer</li>
                 @endif
-                --}}
                 
                 <!-- 5. STOCK MANAGEMENT -->
                 <li class="menu-divider"></li>

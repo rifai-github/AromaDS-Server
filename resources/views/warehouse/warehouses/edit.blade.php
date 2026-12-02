@@ -194,7 +194,7 @@
                             @foreach($branches as $branch)
                                 <option value="{{ $branch->id }}" 
                                         {{ old('branch_id', $warehouse->branch_id) == $branch->id ? 'selected' : '' }}>
-                                    {{ $branch->name ?? $branch->branch_name }}
+                                    {{ $branch->name ?? $branch->branch_name }}{{ $branch->trashed() ? ' (dihapus di Master Branch)' : '' }}
                                 </option>
                             @endforeach
                         </select>

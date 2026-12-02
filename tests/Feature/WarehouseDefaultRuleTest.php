@@ -262,6 +262,29 @@ class WarehouseDefaultRuleTest extends TestCase
         $this->assertSame([$default->id], $this->defaultIds(1));
     }
 
+    public function test_edit_form_keeps_the_current_branch_even_when_soft_deleted(): void
+    {
+        // Prod 2 Des 2026: branch BSD-PUSAT soft-deleted, so the Branch dropdown was empty
+        // and the browser silently blocked "Update Warehouse" on the required field.
+        DB::table('warehouse_types')->insert(['id' => 1, 'code' => 'RS', 'name' => 'Ready Stock']);
+        Schema::create('warehouse_admins', function (Blueprint $table) {
+            $table->unsignedBigInteger('warehouse_id');
+            $table->unsignedBigInteger('user_id');
+            $table->timestamps();
+        });
+        $warehouse = $this->makeWarehouse(true, 2);
+        DB::table('branches')->where('id', 2)->update(['deleted_at' => now()]);
+
+        $this->jsonRequest('GET', []);
+        $branches = collect($this->controller()->edit($warehouse)->getData(true)['data']['branches']);
+
+        $this->assertTrue($branches->contains('id', 2));
+
+        $response = $this->update($warehouse, ['branch_id' => 2, 'is_center' => true, 'warehouse_type_id' => 1]);
+        $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+        $this->assertTrue($warehouse->fresh()->is_center);
+    }
+
     public function test_edit_modal_json_booleans_are_accepted(): void
     {
         $default = $this->makeWarehouse(true);
