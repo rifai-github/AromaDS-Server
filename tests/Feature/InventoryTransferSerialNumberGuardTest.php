@@ -315,6 +315,8 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
         $this->assertSame('pending', $receiving->status);
         $this->assertSame(1, DB::table('inventory_receiving_items')->where('inventory_receiving_id', $receiving->id)->count());
         $this->assertSame(3.0, (float) DB::table('inventory_receiving_items')->where('inventory_receiving_id', $receiving->id)->value('quantity'));
+        // Tim 2 Des 2026 (PSTEST-IRC/26-12/0002): SN sudah terpasang, jadi Qty Received langsung 3, bukan 0.
+        $this->assertSame(3.0, (float) DB::table('inventory_receiving_items')->where('inventory_receiving_id', $receiving->id)->value('quantity_received'));
 
         // Tim 2 Des 2026: exactly the 3 SN units the user picked got queued (not the
         // oldest ones), tagged to the destination warehouse but not yet 'ready' there.

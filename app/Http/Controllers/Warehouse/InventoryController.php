@@ -1708,7 +1708,7 @@ class InventoryController extends Controller
         ]);
 
         foreach ($serializedItems as $item) {
-            InventoryReceivingItem::create([
+            $receivingItem = InventoryReceivingItem::create([
                 'inventory_receiving_id' => $inventoryReceiving->id,
                 'master_product_id' => $item->master_product_id,
                 'quantity' => $item->quantity,
@@ -1748,6 +1748,14 @@ class InventoryController extends Controller
                     'updated_by' => Auth::id(),
                 ]);
             }
+
+            // Tim 2 Des 2026 (PSTEST-IRC/26-12/0002): SN sudah ikut terpasang ke receiving ini,
+            // jadi Qty Received = jumlah SN yang terpasang, sama seperti saat SN di-scan manual
+            // (syncReceivedQuantitiesForProduct). Sebelumnya 0 sampai Finalize sehingga layar
+            // menampilkan "SN 2/2, Qty Received 0".
+            $receivingItem->update([
+                'quantity_received' => min((float) $item->quantity, (float) $pickedSerialNumbers->count()),
+            ]);
         }
 
         return $inventoryReceiving;
