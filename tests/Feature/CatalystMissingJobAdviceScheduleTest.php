@@ -296,4 +296,70 @@ class CatalystMissingJobAdviceScheduleTest extends TestCase
 
         $this->assertSame(0, DB::table('job_advices')->where('contract_id', 100)->count());
     }
+
+    /** Jadwal backfill 25 Nov dengan anchor start_date (persis kondisi prod), lalu waktu maju ke 3 Des. */
+    private function backfillThenMockBap(array $bapDates): void
+    {
+        $this->artisan('catalyst:generate-service-schedules', ['--create-missing-job-advice' => true, '--apply' => true])->assertSuccessful();
+        Carbon::setTestNow('2026-12-03 09:00:00');
+
+        $this->partialMock(CatalystServiceScheduleBackfillService::class, function ($mock) use ($bapDates) {
+            $mock->shouldReceive('firstBapDatesFromCatalyst')->andReturn($bapDates);
+        });
+    }
+
+    private function jobs(): \Illuminate\Support\Collection
+    {
+        return DB::table('job_schedules')->orderBy('schedule_date')->get();
+    }
+
+    /**
+     * Pak Hengky 2 Des 2026: "Tgl kontrak dan tanggal BA bs berbeda" - jadwal dibangun ulang dari
+     * BAP service pertama Catalyst; batas selesai/outstanding tetap tanggal backfill awal.
+     */
+    public function test_reanchor_rebuilds_the_schedule_from_the_catalyst_bap_date(): void
+    {
+        $this->backfillThenMockBap(['ADS-AG/26-06/0005' => '2026-09-10']);
+
+        $this->artisan('catalyst:reanchor-service-schedules')->assertSuccessful();
+        $this->assertSame('2026-09-01', substr($this->jobs()->first()->schedule_date, 0, 10), 'dry-run tidak menulis');
+
+        $this->artisan('catalyst:reanchor-service-schedules', ['--apply' => true])->assertSuccessful();
+
+        $jobs = $this->jobs();
+        $this->assertSame(
+            ['2026-09-10', '2026-10-10', '2026-11-10', '2026-12-10', '2027-01-10', '2027-02-10'],
+            $jobs->map(fn ($job) => substr($job->schedule_date, 0, 10))->all()
+        );
+        // Batas 25 Nov (tanggal backfill), bukan 3 Des: 10 Nov selesai, 10 Des outstanding.
+        $this->assertSame(['done_job', 'done_job', 'done_job', 'scheduled', 'scheduled', 'scheduled'], $jobs->pluck('status')->all());
+        $this->assertSame('2026-09-10', substr($jobs->first()->ba_date, 0, 10));
+        $this->assertSame('service_first', $jobs->first()->type);
+        $this->assertStringContainsString('anchor 2026-09-10 dari bap_catalyst', $jobs->first()->internal_notes);
+        $this->assertSame(2, DB::table('job_schedule_rooms')->where('job_schedule_id', $jobs->first()->id)->count());
+        $this->assertSame(12, DB::table('job_schedule_rooms')->count(), 'ruangan job lama ikut terhapus');
+        $this->assertEquals($jobs[3]->id, DB::table('job_advice_rooms')->where('contract_rental_id', 300)->value('service_job_schedule_id'));
+
+        // Run kedua: anchor sudah sama, tidak ada yang berubah.
+        $ids = $jobs->pluck('id')->all();
+        $this->artisan('catalyst:reanchor-service-schedules', ['--apply' => true])->assertSuccessful();
+        $this->assertSame($ids, $this->jobs()->pluck('id')->all());
+    }
+
+    public function test_reanchor_leaves_schedules_alone_when_bap_precedes_the_contract_or_jobs_are_in_use(): void
+    {
+        $this->backfillThenMockBap(['ADS-AG/26-06/0005' => '2026-08-20']);
+        $this->artisan('catalyst:reanchor-service-schedules', ['--apply' => true])->assertSuccessful();
+        $this->assertSame('2026-09-01', substr($this->jobs()->first()->schedule_date, 0, 10), 'BAP sebelum mulai kontrak: tetap start_date');
+
+        $this->partialMock(CatalystServiceScheduleBackfillService::class, function ($mock) {
+            $mock->shouldReceive('firstBapDatesFromCatalyst')->andReturn(['ADS-AG/26-06/0005' => '2026-09-10']);
+        });
+        $used = $this->jobs()->firstWhere('status', 'scheduled');
+        DB::table('job_schedules')->where('id', $used->id)->update(['job_number' => 'ADS-CSR/26-12/0001', 'status' => 'assign_team']);
+
+        $this->artisan('catalyst:reanchor-service-schedules', ['--apply' => true])->assertSuccessful();
+        $this->assertSame('2026-09-01', substr($this->jobs()->first()->schedule_date, 0, 10), 'jadwal yang sudah dipakai tidak diubah');
+        $this->assertSame(6, DB::table('job_schedules')->count());
+    }
 }

@@ -41,6 +41,15 @@ class CatalystServiceScheduleBackfillService
 
     public const ANCHOR_START_DATE = 'start_date';
 
+    /** Tanggal BAP service pertama langsung dari Catalyst (OPRJobReportHd), lihat ReanchorCatalystServiceSchedules. */
+    public const ANCHOR_BAP = 'bap_catalyst';
+
+    /** Penanda di internal_notes setiap job hasil backfill ini. */
+    public const NOTES_PREFIX = 'Catalyst service schedule ';
+
+    /** @var array<string, array{0: string, 1: string}> nomor kontrak -> [Y-m-d, sumber] */
+    private array $anchorOverrides = [];
+
     /** @var array<string, string> nomor kontrak -> Y-m-d */
     private array $basDates = [];
 
@@ -291,10 +300,71 @@ class CatalystServiceScheduleBackfillService
         });
     }
 
+    /** Pakai tanggal ini sebagai anchor kontrak tsb, mengalahkan semua sumber lain. */
+    public function overrideAnchor(string $contractNumber, string $date, string $source = self::ANCHOR_BAP): void
+    {
+        $this->anchorOverrides[$contractNumber] = [substr($date, 0, 10), $source];
+    }
+
+    /**
+     * Tanggal BAP service pertama per kontrak dari Catalyst, rumus Pak Hengky 2 Des 2026:
+     * MIN(OPRJobReportHd.BAPDate) dari job service aktif yang sudah BAP, via OPRJobReportDt.ContractReff.
+     *
+     * @return array<string, string> nomor kontrak -> Y-m-d
+     */
+    public function firstBapDatesFromCatalyst(?string $contractNumber = null): array
+    {
+        $query = $this->catalystSource()->table('OPRJobReportDt as x')
+            ->join('OPRJobReportHd as y', 'y.JobNo', '=', 'x.JobNo')
+            ->where('y.FgActive', 'y')
+            ->where('y.Type', 'service')
+            ->where('y.DoneBAP', 'y')
+            ->whereNotNull('y.BAPDate')
+            ->groupBy('x.ContractReff')
+            ->selectRaw('x.ContractReff as contract_number, MIN(y.BAPDate) as bap_date');
+
+        if ($contractNumber) {
+            $query->where('x.ContractReff', $contractNumber);
+        }
+
+        return $query->get()
+            ->mapWithKeys(fn ($row) => [trim((string) $row->contract_number) => substr((string) $row->bap_date, 0, 10)])
+            ->all();
+    }
+
+    private function catalystSource()
+    {
+        $name = config('catalyst-import.connection_name', 'catalyst_import');
+
+        if (! config("database.connections.$name")) {
+            $source = config('catalyst-import.source');
+            $connection = array_filter([
+                'driver' => $source['driver'] ?? 'sqlsrv',
+                'host' => $source['host'] ?? null,
+                'port' => $source['port'] ?? null,
+                'database' => $source['database'] ?? null,
+                'username' => $source['username'] ?? null,
+                'password' => $source['password'] ?? null,
+                'charset' => $source['charset'] ?? 'utf8',
+                'prefix' => $source['prefix'] ?? '',
+                'encrypt' => $source['encrypt'] ?? false,
+                'trust_server_certificate' => $source['trust_server_certificate'] ?? true,
+                'trusted_connection' => $source['trusted_connection'] ?? false,
+            ], fn ($value) => $value !== null && $value !== '');
+            config(["database.connections.$name" => $connection]);
+        }
+
+        return DB::connection($name);
+    }
+
     /** @return array{0: ?string, 1: string} [Y-m-d, sumber] */
     public function anchorFor(object $candidate): array
     {
         $number = $candidate->contract_number;
+
+        if (isset($this->anchorOverrides[$number])) {
+            return $this->anchorOverrides[$number];
+        }
 
         foreach ([
             self::ANCHOR_BAS => $this->basDates[$number] ?? null,
