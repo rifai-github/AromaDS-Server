@@ -54,7 +54,28 @@ class WarehousePlacementService
             return null;
         }
 
+        // Tim 2 Des 2026: receiving otomatis dari Inventory Transfer. Unit yang dipindah
+        // bukan barang baru - retur "Rusak" dicatat damaged, selain itu kondisinya dibiarkan.
+        $transferReturnCategory = $this->transferReturnCategoryForReceiving($inventoryReceiving);
+        if ($transferReturnCategory !== false) {
+            return $transferReturnCategory === 'damaged' ? self::CONDITION_DAMAGED : null;
+        }
+
         return self::CONDITION_NEW;
+    }
+
+    /**
+     * @return string|null|false  return_reason_category of the source transfer, or false when not from a transfer
+     */
+    private function transferReturnCategoryForReceiving(InventoryReceiving $inventoryReceiving): string|null|false
+    {
+        if (! $inventoryReceiving->reference_no || ! Schema::hasTable('inventory_transfers')) {
+            return false;
+        }
+
+        $transfer = \App\Models\InventoryTransfer::where('transfer_number', $inventoryReceiving->reference_no)->first();
+
+        return $transfer ? $transfer->return_reason_category : false;
     }
 
     public function classifyMaterialReturn(MaterialReturn $materialReturn): string

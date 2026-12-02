@@ -675,12 +675,44 @@ class InventoryController extends Controller
                 ], 404);
             }
 
-            $products = WarehouseProduct::with(['masterProduct:id,name,sku'])
+            $products = WarehouseProduct::with(['masterProduct.productCategory', 'masterProduct.productType'])
                 ->where('warehouse_id', $warehouseId)
                 ->where('quantity', '>', 0) // Only products with stock
                 ->select('id', 'warehouse_id', 'master_product_id', 'quantity')
                 ->orderBy('quantity', 'desc')
                 ->get();
+
+            // Tim 2 Des 2026: produk ber-SN wajib pilih SN; kirim daftar SN di gudang ini
+            // (Ready, plus Broken untuk retur ke pusat - server yang memutuskan per tujuan).
+            $serialsByProduct = SerialNumber::where('warehouse_id', $warehouseId)
+                ->whereIn('master_product_id', $products->pluck('master_product_id'))
+                ->whereIn('status', ['ready', 'broken', 'damaged'])
+                ->orderBy('serial_number')
+                ->get(['master_product_id', 'serial_number', 'status'])
+                ->groupBy('master_product_id');
+
+            $products = $products->filter(fn ($row) => $row->masterProduct !== null)->map(function ($row) use ($serialsByProduct) {
+                $requiresSerial = $row->masterProduct->requiresSerialNumber();
+
+                return [
+                    'id' => $row->id,
+                    'warehouse_id' => $row->warehouse_id,
+                    'master_product_id' => $row->master_product_id,
+                    'quantity' => $row->quantity,
+                    'master_product' => [
+                        'id' => $row->masterProduct->id,
+                        'name' => $row->masterProduct->name,
+                        'sku' => $row->masterProduct->sku,
+                    ],
+                    'requires_serial_number' => $requiresSerial,
+                    'available_serial_numbers' => $requiresSerial
+                        ? ($serialsByProduct[$row->master_product_id] ?? collect())->map(fn ($sn) => [
+                            'serial_number' => $sn->serial_number,
+                            'status' => $sn->status,
+                        ])->values()
+                        : [],
+                ];
+            })->values();
 
             return response()->json([
                 'status' => 'success',
@@ -779,6 +811,8 @@ class InventoryController extends Controller
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:master_products,id',
             'items.*.quantity' => 'required|integer|min:1',
+            'items.*.serial_numbers' => 'nullable|array',
+            'items.*.serial_numbers.*' => 'nullable|string|max:191',
         ]);
 
         try {
@@ -833,22 +867,14 @@ class InventoryController extends Controller
                     ], 422);
                 }
 
-                $product = MasterProduct::with(['productCategory', 'productType'])->find($item['product_id']);
-                if ($product && $product->requiresSerialNumber()) {
-                    $availableSnCount = SerialNumber::where('warehouse_id', $request->from_warehouse_id)
-                        ->where('master_product_id', $item['product_id'])
-                        ->where('status', 'ready')
-                        ->count();
+            }
 
-                    if ($availableSnCount < $item['quantity']) {
-                        DB::rollBack();
+            // Tim 2 Des 2026: SN dipilih/scan user (bukan diambil acak saat Transferred).
+            $serialSelections = $this->resolveTransferSerialSelections($request->items, $fromWarehouse, $toWarehouse);
+            if (is_string($serialSelections)) {
+                DB::rollBack();
 
-                        return response()->json([
-                            'status' => 'error',
-                            'message' => "Serial Number tersedia untuk produk {$product->name} tidak mencukupi. Tersedia: {$availableSnCount}, dibutuhkan: {$item['quantity']}.",
-                        ], 422);
-                    }
-                }
+                return response()->json(['status' => 'error', 'message' => $serialSelections], 422);
             }
 
             $transfer = InventoryTransfer::create([
@@ -884,11 +910,12 @@ class InventoryController extends Controller
             ]);
 
             // Create transfer items
-            foreach ($request->items as $item) {
+            foreach ($request->items as $index => $item) {
                 InventoryTransferItem::create([
                     'inventory_transfer_id' => $transfer->id,
                     'master_product_id' => $item['product_id'],
                     'quantity' => $item['quantity'],
+                    'serial_numbers' => $serialSelections[$index] ?? null,
                     'notes' => $item['notes'] ?? null,
                     'created_by' => Auth::id(),
                     'updated_by' => Auth::id(),
@@ -946,6 +973,8 @@ class InventoryController extends Controller
             'items' => 'sometimes|array|min:1',
             'items.*.product_id' => 'required_with:items|exists:master_products,id',
             'items.*.quantity' => 'required_with:items|integer|min:1',
+            'items.*.serial_numbers' => 'nullable|array',
+            'items.*.serial_numbers.*' => 'nullable|string|max:191',
         ]);
 
         try {
@@ -1017,22 +1046,13 @@ class InventoryController extends Controller
                         ], 422);
                     }
 
-                    $product = MasterProduct::with(['productCategory', 'productType'])->find($item['product_id']);
-                    if ($product && $product->requiresSerialNumber()) {
-                        $availableSnCount = SerialNumber::where('warehouse_id', $request->from_warehouse_id)
-                            ->where('master_product_id', $item['product_id'])
-                            ->where('status', 'ready')
-                            ->count();
+                }
 
-                        if ($availableSnCount < $item['quantity']) {
-                            DB::rollBack();
+                $serialSelections = $this->resolveTransferSerialSelections($request->items, $fromWarehouse, $toWarehouse, (int) $transfer->id);
+                if (is_string($serialSelections)) {
+                    DB::rollBack();
 
-                            return response()->json([
-                                'status' => 'error',
-                                'message' => "Serial Number tersedia untuk produk {$product->name} tidak mencukupi. Tersedia: {$availableSnCount}, dibutuhkan: {$item['quantity']}.",
-                            ], 422);
-                        }
-                    }
+                    return response()->json(['status' => 'error', 'message' => $serialSelections], 422);
                 }
             }
 
@@ -1154,11 +1174,12 @@ class InventoryController extends Controller
 
             if ($request->has('items')) {
                 $transfer->transferItems()->delete();
-                foreach ($request->items as $item) {
+                foreach ($request->items as $index => $item) {
                     InventoryTransferItem::create([
                         'inventory_transfer_id' => $transfer->id,
                         'master_product_id' => $item['product_id'],
                         'quantity' => $item['quantity'],
+                        'serial_numbers' => $serialSelections[$index] ?? null,
                         'notes' => $item['notes'] ?? null,
                         'created_by' => Auth::id(),
                         'updated_by' => Auth::id(),
@@ -1432,6 +1453,90 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * SN status that may leave the source warehouse. A broken unit only goes to a center
+     * warehouse (retur barang rusak, tim 2 Des 2026), never to another branch.
+     */
+    private function transferableSerialStatuses(Warehouse $toWarehouse): array
+    {
+        return $toWarehouse->isCenter() ? ['ready', 'broken', 'damaged'] : ['ready'];
+    }
+
+    /**
+     * Tim 2 Des 2026: SN untuk produk ber-SN dipilih/scan user saat membuat transfer.
+     *
+     * @return array<int|string, array<int, string>|null>|string  SN per item index, or an error message
+     */
+    private function resolveTransferSerialSelections(array $items, Warehouse $fromWarehouse, Warehouse $toWarehouse, ?int $ignoreTransferId = null): array|string
+    {
+        $selections = [];
+
+        foreach ($items as $index => $item) {
+            $product = MasterProduct::with(['productCategory', 'productType'])->find($item['product_id'] ?? null);
+            if (! $product || ! $product->requiresSerialNumber()) {
+                $selections[$index] = null;
+
+                continue;
+            }
+
+            // SN case-sensitive: hanya di-trim.
+            $codes = collect($item['serial_numbers'] ?? [])
+                ->map(fn ($code) => trim((string) $code))
+                ->filter(fn ($code) => $code !== '')
+                ->values()
+                ->all();
+            $quantity = (int) ($item['quantity'] ?? 0);
+
+            if (count($codes) !== $quantity) {
+                return "Produk {$product->name} memakai Serial Number: scan/isi {$quantity} SN sesuai qty (baru ".count($codes).' SN).';
+            }
+
+            if ($error = $this->transferSerialAvailabilityError($product, $codes, $fromWarehouse, $toWarehouse, $ignoreTransferId)) {
+                return $error;
+            }
+
+            $selections[$index] = $codes;
+        }
+
+        return $selections;
+    }
+
+    private function transferSerialAvailabilityError(MasterProduct $product, array $codes, Warehouse $fromWarehouse, Warehouse $toWarehouse, ?int $ignoreTransferId = null): ?string
+    {
+        $needed = collect($codes)->map(fn ($code) => (string) $code)->countBy();
+
+        $available = SerialNumber::where('warehouse_id', $fromWarehouse->id)
+            ->where('master_product_id', $product->id)
+            ->whereIn('serial_number', $needed->keys()->map(fn ($code) => (string) $code)->all())
+            ->whereIn('status', $this->transferableSerialStatuses($toWarehouse))
+            ->pluck('serial_number')
+            ->countBy();
+
+        $reserved = InventoryTransferItem::where('master_product_id', $product->id)
+            ->whereNotNull('serial_numbers')
+            ->whereHas('inventoryTransfer', function ($query) use ($fromWarehouse, $ignoreTransferId) {
+                $query->where('status', 'draft')->where('from_warehouse_id', $fromWarehouse->id);
+                if ($ignoreTransferId) {
+                    $query->where('id', '!=', $ignoreTransferId);
+                }
+            })
+            ->get()
+            ->flatMap(fn ($item) => $item->serial_numbers ?? [])
+            ->countBy();
+
+        foreach ($needed as $code => $count) {
+            $inWarehouse = (int) ($available[$code] ?? 0);
+            if ($inWarehouse < $count) {
+                return "SN {$code} ({$product->name}) tidak ada di {$fromWarehouse->name} atau statusnya tidak bisa ditransfer.";
+            }
+            if ($inWarehouse - (int) ($reserved[$code] ?? 0) < $count) {
+                return "SN {$code} ({$product->name}) sudah dipakai di transfer lain yang masih Draft.";
+            }
+        }
+
+        return null;
+    }
+
     private function getTransferStockValidationError(InventoryTransfer $transfer): ?string
     {
         $transfer->loadMissing('transferItems.product.productCategory', 'transferItems.product.productType');
@@ -1445,6 +1550,19 @@ class InventoryController extends Controller
                 return "Stok {$item->product?->name} tidak mencukupi. Tersedia: {$stock}, dibutuhkan: {$item->quantity}.";
             }
 
+            if ($item->product?->requiresSerialNumber() && ! empty($item->serial_numbers)) {
+                $transfer->loadMissing(['fromWarehouse', 'toWarehouse']);
+                $error = $this->transferSerialAvailabilityError(
+                    $item->product, $item->serial_numbers, $transfer->fromWarehouse, $transfer->toWarehouse, (int) $transfer->id
+                );
+                if ($error) {
+                    return $error;
+                }
+
+                continue;
+            }
+
+            // Transfer lama/otomatis tanpa SN pilihan: cukup hitung SN ready.
             if ($item->product?->requiresSerialNumber()) {
                 $serialCount = SerialNumber::where('warehouse_id', $transfer->from_warehouse_id)
                     ->where('master_product_id', $item->master_product_id)
@@ -1598,12 +1716,29 @@ class InventoryController extends Controller
                 'notes' => "Transfer item #{$item->id} dari {$transfer->transfer_number}",
             ]);
 
-            $pickedSerialNumbers = SerialNumber::where('warehouse_id', $transfer->from_warehouse_id)
-                ->where('master_product_id', $item->master_product_id)
-                ->where('status', 'ready')
-                ->orderBy('created_at')
-                ->limit((int) $item->quantity)
-                ->get();
+            if (! empty($item->serial_numbers)) {
+                // Tim 2 Des 2026: kirim persis SN yang dipilih user. Kode batch bisa muncul
+                // lebih dari sekali (satu baris per unit fisik), jadi ambil sebanyak itu.
+                $pickedSerialNumbers = collect();
+                foreach (collect($item->serial_numbers)->countBy() as $code => $count) {
+                    $pickedSerialNumbers = $pickedSerialNumbers->concat(
+                        SerialNumber::where('warehouse_id', $transfer->from_warehouse_id)
+                            ->where('master_product_id', $item->master_product_id)
+                            ->where('serial_number', (string) $code)
+                            ->whereIn('status', $this->transferableSerialStatuses($toWarehouse))
+                            ->orderBy('created_at')
+                            ->limit((int) $count)
+                            ->get()
+                    );
+                }
+            } else {
+                $pickedSerialNumbers = SerialNumber::where('warehouse_id', $transfer->from_warehouse_id)
+                    ->where('master_product_id', $item->master_product_id)
+                    ->where('status', 'ready')
+                    ->orderBy('created_at')
+                    ->limit((int) $item->quantity)
+                    ->get();
+            }
 
             foreach ($pickedSerialNumbers as $serialNumber) {
                 $serialNumber->update([

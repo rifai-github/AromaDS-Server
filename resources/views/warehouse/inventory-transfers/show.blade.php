@@ -387,7 +387,12 @@
                                     $requiresSerialNumber = $item->product?->requiresSerialNumber() ?? false;
                                 @endphp
                                 <tr>
-                                    <td>{{ $item->product->name ?? '-' }}</td>
+                                    <td>
+                                        {{ $item->product->name ?? '-' }}
+                                        @if(! empty($item->serial_numbers))
+                                            <div style="font-size: 0.75rem; color: #4b5563; margin-top: 2px;">SN: {{ implode(', ', $item->serial_numbers) }}</div>
+                                        @endif
+                                    </td>
                                     <td>{{ $item->product->sku ?? '-' }}</td>
                                     <td>{{ number_format($item->quantity, 0) }}</td>
                                     <td>

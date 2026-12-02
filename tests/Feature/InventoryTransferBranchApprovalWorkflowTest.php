@@ -104,6 +104,7 @@ class InventoryTransferBranchApprovalWorkflowTest extends TestCase
             $table->foreignId('inventory_transfer_id');
             $table->foreignId('master_product_id');
             $table->integer('quantity');
+            $table->json('serial_numbers')->nullable();
             $table->text('notes')->nullable();
             $table->foreignId('created_by')->nullable();
             $table->foreignId('updated_by')->nullable();

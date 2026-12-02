@@ -162,6 +162,7 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
             $table->foreignId('inventory_transfer_id');
             $table->foreignId('master_product_id');
             $table->integer('quantity')->default(0);
+            $table->json('serial_numbers')->nullable();
             $table->text('notes')->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
@@ -293,7 +294,7 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
             'from_warehouse_id' => $branch->id,
             'to_warehouse_id' => $center->id,
             'status' => 'draft',
-            'items' => [['product_id' => $productId, 'quantity' => 3]],
+            'items' => [['product_id' => $productId, 'quantity' => 3, 'serial_numbers' => ['SN-0001', 'SN-0003', 'SN-0004']]],
         ]));
         $this->assertSame(200, $storeResponse->getStatusCode(), json_decode($storeResponse->getContent(), true)['message'] ?? '');
         $transfer = InventoryTransfer::first();
@@ -315,11 +316,11 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
         $this->assertSame(1, DB::table('inventory_receiving_items')->where('inventory_receiving_id', $receiving->id)->count());
         $this->assertSame(3.0, (float) DB::table('inventory_receiving_items')->where('inventory_receiving_id', $receiving->id)->value('quantity'));
 
-        // Exactly 3 of the 5 available SN units got queued into it, oldest first,
-        // tagged to the destination warehouse but not yet 'ready' there.
+        // Tim 2 Des 2026: exactly the 3 SN units the user picked got queued (not the
+        // oldest ones), tagged to the destination warehouse but not yet 'ready' there.
         $queued = SerialNumber::where('inventory_receiving_id', $receiving->id)->orderBy('serial_number')->get();
         $this->assertCount(3, $queued);
-        $this->assertSame(['SN-0000', 'SN-0001', 'SN-0002'], $queued->pluck('serial_number')->all());
+        $this->assertSame(['SN-0001', 'SN-0003', 'SN-0004'], $queued->pluck('serial_number')->all());
         $this->assertTrue($queued->every(fn ($sn) => $sn->status === 'pending' && (int) $sn->warehouse_id === $center->id));
 
         // The 2 untouched units are still 'ready' at the source.
@@ -343,7 +344,7 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
             'to_warehouse_id' => $center->id,
             'status' => 'draft',
             'items' => [
-                ['product_id' => $snProductId, 'quantity' => 2],
+                ['product_id' => $snProductId, 'quantity' => 2, 'serial_numbers' => ['SN-0000', 'SN-0001']],
                 ['product_id' => 2, 'quantity' => 4],
             ],
         ]));
@@ -372,18 +373,18 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
             'from_warehouse_id' => $branch->id,
             'to_warehouse_id' => $center->id,
             'status' => 'draft',
-            'items' => [['product_id' => $productId, 'quantity' => 2]],
+            'items' => [['product_id' => $productId, 'quantity' => 2, 'serial_numbers' => ['SN-0000', 'SN-0001']]],
         ]));
         $transfer = InventoryTransfer::first();
 
-        // Simulate 1 of the 2 units getting used elsewhere between drafting and transferring.
-        SerialNumber::where('warehouse_id', $branch->id)->first()->update(['status' => 'in_use']);
+        // Simulate 1 of the 2 picked units getting used elsewhere between drafting and transferring.
+        SerialNumber::where('serial_number', 'SN-0000')->first()->update(['status' => 'in_use']);
 
         $response = (new InventoryController)->markTransferAsTransferred($transfer);
         $payload = json_decode($response->getContent(), true);
 
         $this->assertSame(422, $response->getStatusCode());
-        $this->assertStringContainsString('Serial Number', $payload['message']);
+        $this->assertStringContainsString('SN-0000', $payload['message']);
 
         $transfer->refresh();
         $this->assertSame('draft', $transfer->status);
@@ -408,7 +409,7 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
             'from_warehouse_id' => $branch->id,
             'to_warehouse_id' => $center->id,
             'status' => 'draft',
-            'items' => [['product_id' => $productId, 'quantity' => 2]],
+            'items' => [['product_id' => $productId, 'quantity' => 2, 'serial_numbers' => ['SN-0000', 'SN-0001']]],
         ]));
         $transfer = InventoryTransfer::first();
 
@@ -427,5 +428,87 @@ class InventoryTransferSerialNumberGuardTest extends TestCase
         $this->assertSame('received', $receiving->status);
         $this->assertSame(2, $receiving->received_from);
         $this->assertSame(2, $receiving->received_by_old);
+    }
+
+    private function storeSnTransfer(Warehouse $from, Warehouse $to, array $item, array $extra = []): array
+    {
+        $response = (new InventoryController)->storeTransfer(Request::create('/warehouse/inventory-transfers/api/store', 'POST', array_merge([
+            'transfer_date' => now()->toDateString(),
+            'from_warehouse_id' => $from->id,
+            'to_warehouse_id' => $to->id,
+            'status' => 'draft',
+            'items' => [$item],
+        ], $extra)));
+
+        return [$response->getStatusCode(), json_decode($response->getContent(), true)['message'] ?? ''];
+    }
+
+    public function test_sn_product_requires_one_picked_sn_per_quantity(): void
+    {
+        // Tim 2 Des 2026: SN harus dipilih/scan saat membuat transfer, bukan diambil acak.
+        [$branch, $center] = $this->makeWarehouses();
+        $productId = $this->makeSerialNumberProduct($branch->id, 3);
+
+        [$status, $message] = $this->storeSnTransfer($branch, $center, ['product_id' => $productId, 'quantity' => 2]);
+        $this->assertSame(422, $status);
+        $this->assertStringContainsString('scan/isi 2 SN', $message);
+
+        [$status, $message] = $this->storeSnTransfer($branch, $center, ['product_id' => $productId, 'quantity' => 1, 'serial_numbers' => ['SN-9999']]);
+        $this->assertSame(422, $status);
+        $this->assertStringContainsString('SN-9999', $message);
+
+        // SN case-sensitive: 'sn-0000' is not 'SN-0000'.
+        [$status] = $this->storeSnTransfer($branch, $center, ['product_id' => $productId, 'quantity' => 1, 'serial_numbers' => ['sn-0000']]);
+        $this->assertSame(422, $status);
+
+        $this->assertSame(0, InventoryTransfer::count());
+
+        [$status, $message] = $this->storeSnTransfer($branch, $center, ['product_id' => $productId, 'quantity' => 1, 'serial_numbers' => ['SN-0002']]);
+        $this->assertSame(200, $status, $message);
+        $this->assertSame(['SN-0002'], InventoryTransfer::first()->transferItems()->first()->serial_numbers);
+
+        // The same SN cannot be reserved by a second draft from the same warehouse.
+        [$status, $message] = $this->storeSnTransfer($branch, $center, ['product_id' => $productId, 'quantity' => 1, 'serial_numbers' => ['SN-0002']]);
+        $this->assertSame(422, $status);
+        $this->assertStringContainsString('transfer lain', $message);
+    }
+
+    public function test_broken_unit_can_be_returned_to_center_and_arrives_as_damaged(): void
+    {
+        [$branch, $center] = $this->makeWarehouses();
+        $productId = $this->makeSerialNumberProduct($branch->id, 2);
+        SerialNumber::where('serial_number', 'SN-0001')->update(['status' => 'broken']);
+
+        [$status, $message] = $this->storeSnTransfer(
+            $branch,
+            $center,
+            ['product_id' => $productId, 'quantity' => 1, 'serial_numbers' => ['SN-0001']],
+            ['return_reason_category' => 'damaged', 'return_reason' => 'Unit rusak']
+        );
+        $this->assertSame(200, $status, $message);
+        $transfer = InventoryTransfer::first();
+
+        $this->assertSame(200, (new InventoryController)->markTransferAsTransferred($transfer)->getStatusCode());
+        $receiving = InventoryReceiving::where('reference_no', $transfer->transfer_number)->first();
+        $this->assertSame(['SN-0001'], SerialNumber::where('inventory_receiving_id', $receiving->id)->pluck('serial_number')->all());
+
+        app(\App\Http\Controllers\Warehouse\InventoryReceivingController::class)->finalize($receiving->fresh());
+
+        $unit = SerialNumber::where('serial_number', 'SN-0001')->first();
+        $this->assertSame($center->id, (int) $unit->warehouse_id);
+        $this->assertSame(SerialNumber::CONDITION_DAMAGED, $unit->condition_status, 'retur "Rusak" tidak boleh tercatat sebagai unit baru');
+        $this->assertSame('ready', SerialNumber::where('serial_number', 'SN-0000')->value('status'), 'SN yang tidak dipilih tetap di cabang');
+    }
+
+    public function test_broken_unit_cannot_go_to_a_non_center_warehouse(): void
+    {
+        [$branch] = $this->makeWarehouses();
+        $sibling = Warehouse::create(['name' => 'Gudang Cabang 2', 'is_center' => false, 'branch_id' => $branch->branch_id, 'manager' => 1]);
+        $productId = $this->makeSerialNumberProduct($branch->id, 1);
+        SerialNumber::where('serial_number', 'SN-0000')->update(['status' => 'broken']);
+
+        [$status, $message] = $this->storeSnTransfer($branch, $sibling, ['product_id' => $productId, 'quantity' => 1, 'serial_numbers' => ['SN-0000']]);
+        $this->assertSame(422, $status);
+        $this->assertStringContainsString('SN-0000', $message);
     }
 }

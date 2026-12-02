@@ -16,6 +16,7 @@ class InventoryTransferItem extends Model
         'inventory_transfer_id',
         'master_product_id',
         'quantity',
+        'serial_numbers',
         'unit_price',
         'total_price',
         'notes',
@@ -24,7 +25,8 @@ class InventoryTransferItem extends Model
     ];
 
     protected $casts = [
-        'quantity' => 'integer'
+        'quantity' => 'integer',
+        'serial_numbers' => 'array',
     ];
 
     // Relationships

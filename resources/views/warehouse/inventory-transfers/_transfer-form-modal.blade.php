@@ -418,6 +418,7 @@
     </div>
 </div>
 
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 // This app stores uploads on the 'public' disk, which is configured (see
 // config/filesystems.php) to live under public/uploads with no /storage
@@ -434,6 +435,7 @@ function openModal(title) {
 }
 
 function closeModal() {
+    stopTransferSnScanner();
     document.getElementById('modalOverlay').classList.remove('show');
     document.body.style.overflow = 'auto';
     document.getElementById('modalBody').innerHTML = '';
@@ -446,6 +448,7 @@ function openCreateModal() {
 
     // Reset addedItems
     addedItems = [];
+    newItemSerials = [];
 
     // Show loading state
     document.getElementById('modalBody').innerHTML = '<div style="text-align: center; padding: 40px;"><div style="display: inline-block; width: 40px; height: 40px; border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; animation: spin 1s linear infinite;"></div><p style="margin-top: 16px; color: #666;">Memuat...</p></div>';
@@ -523,6 +526,17 @@ function openCreateModal() {
                                 <i class="fas fa-plus"></i> Tambah
                             </button>
                         </div>
+                    </div>
+                    <div id="new-sn-section" style="display: none; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #bfdbfe;">
+                        <label class="form-label" style="margin-bottom: 4px;">Serial Number <span style="font-weight: 400; color: #6b7280;">(scan atau ketik, tekan Enter. Qty mengikuti jumlah SN)</span></label>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                            <input type="text" id="new-sn-input" class="form-input" placeholder="Scan / ketik Serial Number" autocomplete="off" style="margin: 0; flex: 1 1 220px;" onkeydown="if (event.key === 'Enter') { event.preventDefault(); addNewSerialFromInput(); }">
+                            <button type="button" class="btn btn-secondary" onclick="addNewSerialFromInput()" style="white-space: nowrap;"><i class="fas fa-plus"></i> Tambah SN</button>
+                            <button type="button" class="btn btn-secondary" id="transferSnScanBtn" onclick="toggleTransferSnScanner()" style="white-space: nowrap;"><i class="fas fa-camera"></i> Scan</button>
+                        </div>
+                        <div id="transferSnReaderContainer" style="display: none; margin-top: 8px;"><div id="transferSnReader" style="width: 100%; max-width: 360px;"></div></div>
+                        <div id="new-sn-feedback" style="display: none; font-size: 12px; margin-top: 6px;"></div>
+                        <div id="new-sn-chips" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;"></div>
                     </div>
                 </div>
 
@@ -824,7 +838,8 @@ function submitForm(event, id = null) {
         // Create modal - use addedItems
         items = addedItems.map(item => ({
             product_id: item.product_id,
-            quantity: item.quantity
+            quantity: item.quantity,
+            serial_numbers: item.serial_numbers || null
         }));
     } else {
         // Edit modal - collect from form
@@ -832,11 +847,13 @@ function submitForm(event, id = null) {
         itemRows.forEach((row, index) => {
             const productSelect = row.querySelector('.product-select');
             const quantityInput = row.querySelector('input[name*="[quantity]"]');
+            const serials = row.dataset.serials ? JSON.parse(row.dataset.serials) : null;
 
             if (productSelect.value && quantityInput.value) {
                 items.push({
                     product_id: productSelect.value,
-                    quantity: parseInt(quantityInput.value, 10)
+                    quantity: parseInt(quantityInput.value, 10),
+                    serial_numbers: serials
                 });
             }
         });
@@ -877,6 +894,7 @@ function submitForm(event, id = null) {
         items.forEach((item, index) => {
             formData.append(`items[${index}][product_id]`, item.product_id);
             formData.append(`items[${index}][quantity]`, item.quantity);
+            (item.serial_numbers || []).forEach(sn => formData.append(`items[${index}][serial_numbers][]`, sn));
         });
 
         fetchOptions = {
@@ -1076,12 +1094,16 @@ function loadProductsForWarehouse(warehouseId) {
     .then(result => {
         if (result.status === 'success') {
             const products = result.data || [];
+            transferProducts = {};
             let options = '<option value="">Pilih Produk</option>';
             products.forEach(product => {
-                options += `<option value="${product.master_product_id}" data-stock="${product.quantity}" data-name="${product.master_product.name}">${product.master_product.name} (${product.quantity})</option>`;
+                transferProducts[product.master_product_id] = product;
+                const snLabel = product.requires_serial_number ? ' - SN' : '';
+                options += `<option value="${product.master_product_id}" data-stock="${product.quantity}" data-name="${product.master_product.name}">${product.master_product.name} (${product.quantity})${snLabel}</option>`;
             });
 
             setManagedSelectOptions(productSelect, options, true);
+            updateNewItemStock(productSelect);
         }
     })
     .catch(error => {
@@ -1091,9 +1113,214 @@ function loadProductsForWarehouse(warehouseId) {
 
 function updateNewItemStock(selectElement) {
     const selectedOption = selectElement.options[selectElement.selectedIndex];
-    const stock = selectedOption.getAttribute('data-stock') || '0';
-    document.getElementById('new-available-stock').value = stock;
+    const stock = selectedOption ? (selectedOption.getAttribute('data-stock') || '0') : '0';
+    document.getElementById('new-available-stock').value = selectElement.value ? stock : '';
     document.getElementById('new-quantity').max = stock;
+    syncNewItemSerialMode();
+}
+
+// ==================== SERIAL NUMBER (tim 2 Des 2026) ====================
+// Produk ber-SN wajib pilih SN saat membuat transfer (scan atau ketik), supaya yang
+// dikirim ke Inventory Receiving tujuan persis unit yang dipilih, bukan acak.
+let transferProducts = {};
+let newItemSerials = [];
+
+const transferSnStatusLabels = { ready: 'Ready', broken: 'Broken', damaged: 'Broken' };
+
+function currentNewProduct() {
+    const select = document.getElementById('new-product-select');
+    return select && select.value ? transferProducts[select.value] : null;
+}
+
+function syncNewItemSerialMode() {
+    const section = document.getElementById('new-sn-section');
+    const qtyInput = document.getElementById('new-quantity');
+    if (!section || !qtyInput) return;
+
+    const product = currentNewProduct();
+    newItemSerials = [];
+    setNewSerialFeedback('');
+
+    if (product && product.requires_serial_number) {
+        section.style.display = '';
+        qtyInput.readOnly = true;
+        qtyInput.style.background = '#f3f4f6';
+        qtyInput.value = '';
+        qtyInput.placeholder = '0';
+    } else {
+        section.style.display = 'none';
+        qtyInput.readOnly = false;
+        qtyInput.style.background = '';
+        stopTransferSnScanner();
+    }
+
+    renderNewSerialChips();
+}
+
+function setNewSerialFeedback(message, type) {
+    const box = document.getElementById('new-sn-feedback');
+    if (!box) return;
+    if (!message) {
+        box.style.display = 'none';
+        box.textContent = '';
+        return;
+    }
+    box.textContent = message;
+    box.style.color = type === 'error' ? '#b91c1c' : '#047857';
+    box.style.display = '';
+}
+
+/** Kode SN yang ada di gudang asal untuk produk ini, dengan jumlah baris per kode (SN batch). */
+function availableTransferSerials(product) {
+    const map = new Map();
+    (product?.available_serial_numbers || []).forEach(sn => {
+        const code = String(sn.serial_number || '').trim();
+        if (!code) return;
+        const entry = map.get(code) || { count: 0, status: sn.status };
+        entry.count += 1;
+        map.set(code, entry);
+    });
+    return map;
+}
+
+function addNewSerialFromInput() {
+    const input = document.getElementById('new-sn-input');
+    if (!input) return;
+    if (addNewSerial(input.value)) {
+        input.value = '';
+    }
+    input.focus();
+}
+
+function addNewSerial(typed) {
+    const product = currentNewProduct();
+    if (!product || !product.requires_serial_number) return false;
+
+    const raw = String(typed || '').trim();
+    if (!raw) return false;
+
+    const available = availableTransferSerials(product);
+    // SN case-sensitive di database: pakai ejaan yang tersimpan kalau hanya beda huruf besar/kecil.
+    let code = available.has(raw) ? raw : null;
+    if (!code) {
+        for (const key of available.keys()) {
+            if (key.toLowerCase() === raw.toLowerCase()) { code = key; break; }
+        }
+    }
+
+    if (!code) {
+        setNewSerialFeedback(`SN ${raw} tidak ada di gudang asal untuk produk ini.`, 'error');
+        return false;
+    }
+
+    const alreadyPicked = newItemSerials.filter(sn => sn === code).length;
+    if (alreadyPicked >= available.get(code).count) {
+        setNewSerialFeedback(`SN ${code} sudah dipilih.`, 'error');
+        return false;
+    }
+
+    const stock = parseFloat(document.getElementById('new-available-stock').value) || 0;
+    if (stock > 0 && newItemSerials.length >= stock) {
+        setNewSerialFeedback(`Jumlah SN sudah sama dengan stok tersedia (${stock}).`, 'error');
+        return false;
+    }
+
+    newItemSerials.push(code);
+    const status = available.get(code).status;
+    setNewSerialFeedback(`SN ${code} ditambahkan${status !== 'ready' ? ' (status Broken - hanya bisa dikirim ke Gudang Pusat)' : ''}.`, 'success');
+    renderNewSerialChips();
+    return true;
+}
+
+function removeNewSerial(index) {
+    newItemSerials.splice(index, 1);
+    setNewSerialFeedback('');
+    renderNewSerialChips();
+}
+
+function renderNewSerialChips() {
+    const box = document.getElementById('new-sn-chips');
+    const qtyInput = document.getElementById('new-quantity');
+    const product = currentNewProduct();
+    if (!box) return;
+
+    const available = availableTransferSerials(product);
+    box.innerHTML = newItemSerials.map((code, index) => {
+        const broken = (available.get(code)?.status || 'ready') !== 'ready';
+        const style = broken
+            ? 'background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;'
+            : 'background: #e0e7ff; color: #1e3a8a; border: 1px solid #c7d2fe;';
+        return `<span style="${style} border-radius: 999px; padding: 2px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
+            ${escapeTransferHtml(code)}${broken ? ' (Broken)' : ''}
+            <button type="button" onclick="removeNewSerial(${index})" title="Hapus SN" style="background: none; border: none; cursor: pointer; color: inherit; padding: 0; line-height: 1;">&times;</button>
+        </span>`;
+    }).join('');
+
+    if (product && product.requires_serial_number && qtyInput) {
+        qtyInput.value = newItemSerials.length ? newItemSerials.length : '';
+    }
+}
+
+function escapeTransferHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+let transferSnScanner = null;
+let isTransferSnScanning = false;
+
+function toggleTransferSnScanner() {
+    if (isTransferSnScanning) {
+        stopTransferSnScanner();
+    } else {
+        startTransferSnScanner();
+    }
+}
+
+async function startTransferSnScanner() {
+    const container = document.getElementById('transferSnReaderContainer');
+    const scanBtn = document.getElementById('transferSnScanBtn');
+    if (!container || !scanBtn) return;
+
+    const isSecure = window.isSecureContext || window.location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (!isSecure || typeof Html5Qrcode === 'undefined') {
+        showErrorDialog('Kamera tidak dapat diakses. Akses kamera membutuhkan HTTPS atau localhost. Silakan scan dengan barcode scanner atau ketik Serial Number.', 'Kamera tidak tersedia');
+        return;
+    }
+
+    try {
+        container.style.display = 'block';
+        scanBtn.innerHTML = '<i class="fas fa-stop"></i> Stop';
+        isTransferSnScanning = true;
+        transferSnScanner = new Html5Qrcode('transferSnReader');
+        await transferSnScanner.start(
+            { facingMode: 'environment' },
+            { fps: 20, qrbox: (w, h) => { const edge = Math.floor(Math.min(w, h) * 0.7); return { width: edge, height: edge }; } },
+            decodedText => { addNewSerial(decodedText); },
+            () => {}
+        );
+    } catch (err) {
+        console.error('Error starting QR scanner:', err);
+        showErrorDialog((err && err.message) || 'Pastikan izin kamera sudah diberikan. Serial Number tetap bisa diketik.', 'Gagal membuka kamera');
+        stopTransferSnScanner();
+    }
+}
+
+async function stopTransferSnScanner() {
+    const container = document.getElementById('transferSnReaderContainer');
+    const scanBtn = document.getElementById('transferSnScanBtn');
+
+    if (transferSnScanner && isTransferSnScanning) {
+        try {
+            await transferSnScanner.stop();
+            await transferSnScanner.clear();
+        } catch (err) {
+            console.log('Error stopping scanner:', err);
+        }
+    }
+    transferSnScanner = null;
+    isTransferSnScanning = false;
+    if (container) container.style.display = 'none';
+    if (scanBtn) scanBtn.innerHTML = '<i class="fas fa-camera"></i> Scan';
 }
 
 // Global variable to store added items
@@ -1108,6 +1335,16 @@ function addItemToList() {
     if (!productSelect.value) {
         showWarningDialog('Pilih produk terlebih dahulu.');
         return;
+    }
+
+    const snProduct = currentNewProduct();
+    const requiresSerial = !!(snProduct && snProduct.requires_serial_number);
+    if (requiresSerial) {
+        if (newItemSerials.length === 0) {
+            showWarningDialog('Produk ini memakai Serial Number. Scan atau ketik SN unit yang dikirim terlebih dahulu.');
+            return;
+        }
+        quantityInput.value = newItemSerials.length;
     }
 
     if (!quantityInput.value || parseFloat(quantityInput.value) <= 0) {
@@ -1144,7 +1381,8 @@ function addItemToList() {
         product_id: productSelect.value,
         product_name: productName,
         quantity: quantity,
-        available_stock: stock
+        available_stock: stock,
+        serial_numbers: requiresSerial ? [...newItemSerials] : null
     };
 
     addedItems.push(newItem);
@@ -1160,6 +1398,7 @@ function addItemToList() {
     }
     document.getElementById('new-available-stock').value = '';
     document.getElementById('new-quantity').value = '';
+    syncNewItemSerialMode();
 }
 
 function updateItemsList() {
@@ -1181,7 +1420,7 @@ function updateItemsList() {
     addedItems.forEach((item, index) => {
         html += `
             <tr style="border-top: 1px solid #e5e7eb;">
-                <td style="padding: 10px 12px; font-weight: 500; color: #111827;">${item.product_name}</td>
+                <td style="padding: 10px 12px; font-weight: 500; color: #111827;">${item.product_name}${item.serial_numbers && item.serial_numbers.length ? `<div style="font-size: 11px; font-weight: 400; color: #4b5563; margin-top: 2px;">SN: ${item.serial_numbers.map(escapeTransferHtml).join(', ')}</div>` : ''}</td>
                 <td style="padding: 10px 12px; text-align: right; color: #6b7280;">${item.available_stock}</td>
                 <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #214589;">${item.quantity}</td>
                 <td style="padding: 10px 12px; text-align: center;">
@@ -1304,6 +1543,30 @@ function buildEditTransferItemsHtml(transferItems) {
     let html = '';
     transferItems.forEach((item, index) => {
         editTransferItemIndex = Math.max(editTransferItemIndex, index);
+        const serials = Array.isArray(item.serial_numbers) ? item.serial_numbers : [];
+        if (serials.length) {
+            // Item ber-SN: SN sudah dipilih saat transfer dibuat. Untuk mengganti SN, hapus
+            // baris ini lalu buat transfer baru (edit tidak memilih ulang SN).
+            html += `
+            <tr class="transfer-item-row" data-serials='${escapeTransferHtml(JSON.stringify(serials))}'>
+                <td style="padding: 8px 12px;">
+                    <input type="hidden" name="items[${index}][product_id]" class="product-select" value="${item.master_product_id}">
+                    <div style="font-weight: 500; color: #111827;">${escapeTransferHtml(item.product?.name || 'Unknown Product')}</div>
+                    <div style="font-size: 11px; color: #4b5563; margin-top: 2px;">SN: ${serials.map(escapeTransferHtml).join(', ')}</div>
+                </td>
+                <td style="padding: 8px 12px; text-align: right; color: #6b7280;">-</td>
+                <td style="padding: 8px 12px;">
+                    <input type="number" name="items[${index}][quantity]" class="form-input" value="${serials.length}" readonly style="margin: 0; text-align: right; background: #f3f4f6;">
+                </td>
+                <td style="padding: 8px 12px; text-align: center;">
+                    <button type="button" class="remove-item-btn" onclick="removeEditTransferItem(this)" style="${transferItems.length === 1 ? 'display: none; ' : ''}background: none; border: none; cursor: pointer; color: #dc2626; padding: 4px;">
+                        <i class="fas fa-trash text-sm"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+            return;
+        }
         html += `
             <tr class="transfer-item-row">
                 <td style="padding: 8px 12px;">
@@ -1370,7 +1633,7 @@ function loadEditTransferWarehouses() {
 }
 
 function loadEditProductsForWarehouse(warehouseId) {
-    const productSelects = document.querySelectorAll('#edit-transfer-items-container .product-select');
+    const productSelects = document.querySelectorAll('#edit-transfer-items-container select.product-select');
 
     fetch(`{{ url('warehouse/inventory-transfers/api/products') }}/${warehouseId}`, {
         headers: {

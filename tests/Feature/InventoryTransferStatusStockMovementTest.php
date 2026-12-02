@@ -110,6 +110,7 @@ class InventoryTransferStatusStockMovementTest extends TestCase
             $table->foreignId('inventory_transfer_id');
             $table->foreignId('master_product_id');
             $table->integer('quantity')->default(0);
+            $table->json('serial_numbers')->nullable();
             $table->text('notes')->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
