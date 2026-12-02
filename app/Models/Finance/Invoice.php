@@ -216,6 +216,12 @@ class Invoice extends Model
         return $this->hasMany(InvoiceFollowUp::class);
     }
 
+    /** Accurate Online push status (outbox row), if this invoice was queued. */
+    public function accurateSync()
+    {
+        return $this->hasOne(AccurateInvoiceSync::class);
+    }
+
     public function bankReceipts()
     {
         return $this->hasMany(BankReceipt::class, 'invoice_reference', 'invoice_number');

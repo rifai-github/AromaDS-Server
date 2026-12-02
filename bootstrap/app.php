@@ -89,5 +89,19 @@ return Application::configure(basePath: dirname(__DIR__))
             ->at('02:00')
             ->when(fn () => (bool) config('contract.grace_auto_suspend'))
             ->description('Suspend contract rooms with invoices past the customer grace period');
+
+        // Accurate Online: kirim invoice approved & tarik pelunasan. Nonaktif kecuali
+        // ACCURATE_ENABLED + ACCURATE_PUSH_ENABLED / ACCURATE_PULL_ENABLED = true.
+        $schedule->command('accurate:push-invoices')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(30)
+            ->when(fn () => (bool) config('accurate.enabled') && (bool) config('accurate.push_enabled'))
+            ->description('Push approved invoices to Accurate Online');
+
+        $schedule->command('accurate:pull-receipts')
+            ->everyFifteenMinutes()
+            ->withoutOverlapping(30)
+            ->when(fn () => (bool) config('accurate.enabled') && (bool) config('accurate.pull_enabled'))
+            ->description('Pull sales receipts from Accurate Online');
     })
     ->create();
