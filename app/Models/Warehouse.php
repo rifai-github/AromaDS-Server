@@ -170,12 +170,14 @@ class Warehouse extends Model
     public function canTransferTo($targetWarehouse)
     {
         // Center can transfer to any warehouse, including a center warehouse.
-        // A branch must always route its transfer through a center warehouse.
+        // Tim 2 Des 2026: a branch may only send to a center warehouse (returns),
+        // or move stock between its own warehouses - never to another branch.
         if ($this->isCenter()) {
             return true;
         }
 
-        return $targetWarehouse->isCenter();
+        return $targetWarehouse->isCenter()
+            || ($this->isSameBranchAs($targetWarehouse) && (int) $this->id !== (int) $targetWarehouse->id);
     }
 
     public function scopeByName($query, $name)

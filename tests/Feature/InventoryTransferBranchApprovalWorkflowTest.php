@@ -166,12 +166,22 @@ class InventoryTransferBranchApprovalWorkflowTest extends TestCase
             'items' => [['product_id' => 1, 'quantity' => 4]],
         ]));
 
-        $payload = json_decode($response->getContent(), true);
-        $this->assertSame(200, $response->getStatusCode(), $payload['message'] ?? 'no message');
-        $transfer = InventoryTransfer::firstOrFail();
+        // Tim 2 Des 2026: transfer baru antar cabang ditolak; cabang hanya boleh ke pusat.
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertSame(0, InventoryTransfer::count());
+
+        // Transfer antar cabang yang sudah terlanjur ada tetap mengikuti alur approval pusat.
+        $transfer = InventoryTransfer::create([
+            'transfer_date' => now()->toDateString(),
+            'from_warehouse_id' => $source->id,
+            'to_warehouse_id' => $destination->id,
+            'status' => 'draft',
+            'approval_status' => 'draft',
+            'is_direct_branch_transfer' => true,
+            'created_by' => 1,
+        ]);
+        $transfer->transferItems()->create(['master_product_id' => 1, 'quantity' => 4]);
         $this->assertTrue($transfer->is_direct_branch_transfer);
-        $this->assertSame('draft', $transfer->status);
-        $this->assertSame('draft', $transfer->approval_status);
         $this->assertSame(10.0, $this->stock($source->id));
 
         $withoutLetter = app(InventoryController::class)->submitTransferForApproval($transfer);
@@ -254,7 +264,7 @@ class InventoryTransferBranchApprovalWorkflowTest extends TestCase
         $this->assertSame(422, $notNeeded->getStatusCode());
     }
 
-    public function test_cross_branch_and_unknown_branch_transfers_still_need_central_approval(): void
+    public function test_cross_branch_destinations_are_not_offered_to_a_branch(): void
     {
         $jakarta = Warehouse::create(['name' => 'Gudang Jakarta', 'branch_id' => 10, 'is_center' => false]);
         $bsd = Warehouse::create(['name' => 'Gudang BSD', 'branch_id' => 10, 'is_center' => false]);
@@ -270,7 +280,8 @@ class InventoryTransferBranchApprovalWorkflowTest extends TestCase
         $listed = collect(app(InventoryController::class)->getTransferWarehouses($jakarta->id)->getData(true)['data'])->keyBy('id');
         $this->assertTrue($listed[$bsd->id]['same_branch']);
         $this->assertFalse($listed[$bsd->id]['needs_central_approval']);
-        $this->assertTrue($listed[$bandung->id]['needs_central_approval']);
+        $this->assertArrayNotHasKey($bandung->id, $listed->all(), 'Tim 2 Des 2026: cabang tidak boleh ke cabang lain');
+        $this->assertArrayHasKey($center->id, $listed->all());
         $this->assertArrayNotHasKey($jakarta->id, $listed->all());
     }
 

@@ -630,8 +630,7 @@ class InventoryController extends Controller
                         return false;
                     }
 
-                    return $fromWarehouse->canTransferTo($warehouse)
-                        || ($fromWarehouse->isBranch() && $warehouse->isBranch());
+                    return $fromWarehouse->canTransferTo($warehouse);
                 });
 
                 // Let the form tell the user up front which destinations skip
@@ -800,12 +799,14 @@ class InventoryController extends Controller
                 return response()->json(['status' => 'error', 'message' => 'Gudang cabang asal dan tujuan harus berbeda.'], 422);
             }
 
-            if (! $fromWarehouse->canTransferTo($toWarehouse) && ! $isBranchToBranch) {
+            // Tim 2 Des 2026: cabang tidak boleh transfer ke cabang lain; hanya ke Gudang Pusat
+            // (atau antar gudang dalam cabang yang sama).
+            if (! $fromWarehouse->canTransferTo($toWarehouse)) {
                 DB::rollBack();
 
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Transfer dari gudang cabang harus melalui Gudang PUSAT.',
+                    'message' => 'Transfer dari gudang cabang hanya boleh ke Gudang Pusat (atau gudang lain di cabang yang sama).',
                 ], 422);
             }
 
@@ -980,12 +981,14 @@ class InventoryController extends Controller
                 return response()->json(['status' => 'error', 'message' => 'Gudang cabang asal dan tujuan harus berbeda.'], 422);
             }
 
-            if (! $fromWarehouse->canTransferTo($toWarehouse) && ! $isBranchToBranch) {
+            // Tim 2 Des 2026: cabang tidak boleh transfer ke cabang lain; hanya ke Gudang Pusat
+            // (atau antar gudang dalam cabang yang sama).
+            if (! $fromWarehouse->canTransferTo($toWarehouse)) {
                 DB::rollBack();
 
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Transfer dari gudang cabang harus melalui Gudang PUSAT.',
+                    'message' => 'Transfer dari gudang cabang hanya boleh ke Gudang Pusat (atau gudang lain di cabang yang sama).',
                 ], 422);
             }
 

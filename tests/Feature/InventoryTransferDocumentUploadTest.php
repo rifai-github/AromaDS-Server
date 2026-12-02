@@ -408,11 +408,11 @@ class InventoryTransferDocumentUploadTest extends TestCase
         $branchDestinationIds = collect($branchPayload['data'])->pluck('id')->all();
 
         $this->assertContains($center->id, $branchDestinationIds);
-        $this->assertContains($branchB->id, $branchDestinationIds);
+        $this->assertNotContains($branchB->id, $branchDestinationIds, 'Tim 2 Des 2026: cabang hanya boleh ke pusat');
         $this->assertNotContains($branchA->id, $branchDestinationIds);
     }
 
-    public function test_branch_transfer_is_created_as_unapproved_draft_even_when_client_sends_approval_fields(): void
+    public function test_branch_to_branch_transfer_is_rejected_even_when_client_sends_approval_fields(): void
     {
         $fromBranch = Warehouse::create(['name' => 'Gudang Cabang A', 'is_center' => false]);
         $toBranch = Warehouse::create(['name' => 'Gudang Cabang B', 'is_center' => false]);
@@ -437,12 +437,9 @@ class InventoryTransferDocumentUploadTest extends TestCase
         $response = (new InventoryController)->storeTransfer($request);
         $payload = json_decode($response->getContent(), true);
 
-        $this->assertSame(200, $response->getStatusCode(), $payload['message'] ?? 'no message');
-        $transfer = InventoryTransfer::firstOrFail();
-        $this->assertTrue($transfer->is_direct_branch_transfer);
-        $this->assertSame('draft', $transfer->status);
-        $this->assertSame('draft', $transfer->approval_status);
-        $this->assertNull($transfer->central_approved_by);
-        $this->assertNull($transfer->central_approval_notes);
+        // Tim 2 Des 2026: cabang tidak boleh transfer ke cabang lain, hanya ke pusat.
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringContainsString('hanya boleh ke Gudang Pusat', $payload['message']);
+        $this->assertSame(0, InventoryTransfer::count());
     }
 }
