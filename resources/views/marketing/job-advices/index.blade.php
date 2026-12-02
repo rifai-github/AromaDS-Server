@@ -20,6 +20,10 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
 <style>
+    /* Job Advice Extra tanpa material: Rental Rooms tidak ditampilkan (lihat syncExtraRoomsVisibility). */
+    #roomsSection.ja-rooms-hidden { display: none !important; }
+    /* Complain tanpa material: ruangan tetap dipilih, isian rental disembunyikan. */
+    #roomsSection.ja-rental-hidden .ja-rental-field { display: none !important; }
     /* Custom Flatpickr Styling */
     .flatpickr-calendar {
         box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05) !important;
@@ -1334,6 +1338,16 @@
                                 <input type="date" class="form-input" id="expected_date" name="expected_date" required>
                             </div>
                         </div>
+                        <!-- Tim 2 Des 2026: Extra pilih Unit On Wall dulu (mengisi kontrak + PIC), baru PIC. -->
+                        <div class="form-row" id="extra_unit_on_wall_group" style="display: none;">
+                            <div class="form-group" style="flex: 1;">
+                                <label class="form-label" for="extra_unit_on_wall_id">Unit On Wall (Auto-detect Contract)</label>
+                                <select class="form-select" id="extra_unit_on_wall_id" name="extra_unit_on_wall_id" disabled onchange="applyExtraUnitOnWallSelection()">
+                                    <option value="">Select Marketing First</option>
+                                </select>
+                                <small class="form-text text-muted">Select an installed/on-wall unit to auto-fill the related contract reference and add its room below. This only adds <strong>one</strong> room — to include more rooms in the same building, use the <strong>"+ Add Room"</strong> button in the Rental Rooms section below.</small>
+                            </div>
+                        </div>
                         <div class="form-row">
                             <div class="form-group" style="flex: 1;">
                                 <label class="form-label" for="customer_contact_id">PIC (Person In Charge)</label>
@@ -1346,15 +1360,6 @@
                                     </button>
                                 </div>
                                 <small id="pic_details" class="form-text text-muted" style="display: none;"></small>
-                            </div>
-                        </div>
-                        <div class="form-row" id="extra_unit_on_wall_group" style="display: none;">
-                            <div class="form-group" style="flex: 1;">
-                                <label class="form-label" for="extra_unit_on_wall_id">Unit On Wall (Auto-detect Contract)</label>
-                                <select class="form-select" id="extra_unit_on_wall_id" name="extra_unit_on_wall_id" disabled onchange="applyExtraUnitOnWallSelection()">
-                                    <option value="">Select Marketing First</option>
-                                </select>
-                                <small class="form-text text-muted">Select an installed/on-wall unit to auto-fill the related contract reference and add its room below. This only adds <strong>one</strong> room — to include more rooms in the same building, use the <strong>"+ Add Room"</strong> button in the Rental Rooms section below.</small>
                             </div>
                         </div>
                         <div class="form-row">
@@ -1373,7 +1378,7 @@
                             </div>
                             <div class="form-group" id="with_materials_group">
                                 <label class="form-label" for="with_materials">With Materials</label>
-                                <select class="form-select" id="with_materials" name="with_materials">
+                                <select class="form-select" id="with_materials" name="with_materials" onchange="syncExtraRoomsVisibility()">
                                     <option value="0" selected>No</option>
                                     <option value="1">Yes</option>
                                 </select>
@@ -1493,6 +1498,53 @@ function getSelectedMarketingUserId() {
     }
 
     return document.getElementById('request_by')?.value || null;
+}
+
+// Tim 2 Des 2026: Job Advice Extra/Complain dengan "With Materials = No" tidak perlu memilih
+// rental. Disembunyikan lewat class (bukan style.display, yang di-set ulang di banyak tempat
+// saat rooms dimuat). Baris room tetap ada dan ikut terkirim, karena job schedule dibuat per room:
+// - Extra: seluruh Rental Rooms disembunyikan; room-nya sudah dari pilihan Unit On Wall.
+// - Complain: tidak punya pilihan Unit On Wall, jadi ruangan tetap dipilih; yang disembunyikan
+//   hanya Rental Product / Quantity / Is Trial, dan rental diisi otomatis saat submit.
+function isJobAdviceWithoutMaterials() {
+    return ['extra', 'complain'].includes(normalizeJobAdviceType(getCreateModalJobAdviceType()))
+        && String(document.getElementById('with_materials')?.value ?? '0') !== '1';
+}
+
+function isExtraWithoutMaterials() {
+    return isJobAdviceWithoutMaterials() && normalizeJobAdviceType(getCreateModalJobAdviceType()) === 'extra';
+}
+
+window.syncExtraRoomsVisibility = function() {
+    const roomsSection = document.getElementById('roomsSection');
+    if (!roomsSection) return;
+    const withoutMaterials = isJobAdviceWithoutMaterials();
+    const isExtra = isExtraWithoutMaterials();
+    roomsSection.classList.toggle('ja-rooms-hidden', withoutMaterials && isExtra);
+    roomsSection.classList.toggle('ja-rental-hidden', withoutMaterials && !isExtra);
+}
+
+// Rental wajib di server (rooms.*.rental_product_id). Kalau isiannya disembunyikan dan masih
+// kosong (room dengan >1 rental), pakai rental pertama room itu.
+function fillHiddenRoomRentals() {
+    if (!isJobAdviceWithoutMaterials()) return;
+
+    document.querySelectorAll('#roomsContainer .room-row').forEach(row => {
+        const roomSelect = row.querySelector('.room-select');
+        const rentalSelect = row.querySelector('.rental-product-select');
+        if (!roomSelect?.value || !rentalSelect || rentalSelect.value) return;
+
+        const room = contractRooms.find(r => String(r.id) === String(roomSelect.value));
+        const candidates = [
+            ...(room?.rentals || []).map(r => r.master_rental_id),
+            roomSelect.options[roomSelect.selectedIndex]?.getAttribute('data-rental-id'),
+        ].filter(Boolean).map(String);
+        const match = candidates.find(id => Array.from(rentalSelect.options).some(o => String(o.value) === id));
+        if (match) {
+            rentalSelect.value = match;
+            refreshSelect2Display(rentalSelect);
+        }
+    });
 }
 
 function resetCreateRoomSelection() {
@@ -1993,6 +2045,8 @@ window.toggleRemoveDate = function() {
             }
         }
 
+        syncExtraRoomsVisibility();
+
         if (shouldSelectRoomsAfterCreate(type)) {
             resetCreateRoomSelection();
             return;
@@ -2201,6 +2255,7 @@ function loadExtraOnWallUnits(marketingId = null) {
             option.dataset.contractId = unit.contract_id || '';
             option.dataset.contractNumber = unit.contract_number || '';
             option.dataset.contractRoomId = unit.contract_room_id || '';
+            option.dataset.rentalId = unit.rental_id || '';
             option.dataset.marketingId = unit.marketing_id || '';
             option.dataset.customerId = unit.customer_id || '';
 
@@ -2272,6 +2327,7 @@ window.applyExtraUnitOnWallSelection = function() {
     }
 
     pendingExtraContractRoomId = contractRoomId || null;
+    pendingExtraRentalId = selectedOption?.dataset?.rentalId || null;
     if (customerId) {
         loadCustomerContacts(customerId);
     }
@@ -2508,6 +2564,7 @@ let contractRooms = [];
 let rentalProducts = [];
 let roomRowCounter = 0;
 let pendingExtraContractRoomId = null;
+let pendingExtraRentalId = null;
 let contractJobAdviceJqueryBound = false;
 let extraOnWallRequestToken = 0;
 let extraUnitApplying = false;
@@ -2962,7 +3019,7 @@ function addRoomRow() {
                         ${roomOptions}
                     </select>
                 </div>
-                <div class="form-group">
+                <div class="form-group ja-rental-field">
                     <label class="form-label">Rental Product *</label>
                     <select class="form-select rental-product-select" name="rooms[${roomRowCounter}][rental_product_id]" required onchange="syncRoomRentalSource(this, ${roomRowCounter})">
                         ${rentalOptions}
@@ -2971,7 +3028,7 @@ function addRoomRow() {
                     <input type="hidden" name="rooms[${roomRowCounter}][quotation_detail_id]" value="">
                 </div>
             </div>
-            <div class="form-row">
+            <div class="form-row ja-rental-field">
                 <div class="form-group">
                     <label class="form-label">Quantity *</label>
                     <input type="number" class="form-input" name="rooms[${roomRowCounter}][quantity]" value="1" min="1" required>
@@ -3006,6 +3063,16 @@ function addRoomRow() {
                 roomSelect.value = pendingExtraContractRoomId;
                 loadRoomDetails(roomSelect, roomRowCounter);
                 pendingExtraContractRoomId = null;
+
+                // Room dengan >1 rental dibiarkan kosong oleh loadRoomDetails(); untuk
+                // Extra dari Unit On Wall rental-nya sudah pasti, yaitu rental unit itu.
+                const rentalSelect = document.querySelector(`#${rowId} .rental-product-select`);
+                if (rentalSelect && !rentalSelect.value && pendingExtraRentalId
+                    && Array.from(rentalSelect.options).some(o => String(o.value) === String(pendingExtraRentalId))) {
+                    rentalSelect.value = String(pendingExtraRentalId);
+                    refreshSelect2Display(rentalSelect);
+                }
+                pendingExtraRentalId = null;
             }
         } else if (firstAvailableRoom) {
             // The "selected" attribute above doesn't fire onchange, so call
@@ -3652,8 +3719,17 @@ window.submitForm = function(event, id = null) {
         return;
     }
     
+    if (!id) {
+        fillHiddenRoomRentals();
+    }
+
     // Check form validity (since we removed onsubmit default validation)
     if (!form.checkValidity()) {
+        const hiddenRoomsSection = document.getElementById('roomsSection');
+        if (hiddenRoomsSection && hiddenRoomsSection.querySelector(':invalid')) {
+            // Field yang disembunyikan tidak bisa ditunjukkan browser; tampilkan dulu.
+            hiddenRoomsSection.classList.remove('ja-rooms-hidden', 'ja-rental-hidden');
+        }
         form.reportValidity();
         return;
     }

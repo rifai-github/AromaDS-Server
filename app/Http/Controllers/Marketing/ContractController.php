@@ -1369,6 +1369,8 @@ class ContractController extends Controller
                         'room_id' => $unit->room_id,
                         'room_name' => $roomName,
                         'rental_name' => $unit->rental?->rental_name ?: $unit->rental_name,
+                        // Dipakai form JA Extra untuk memilih rental unit ini di room yang punya >1 rental.
+                        'rental_id' => $unit->rental_id,
                         'contract_id' => $contract->id,
                         'contract_number' => $contract->contract_number,
                         'contract_room_id' => $contractRoom?->id,
@@ -1463,9 +1465,12 @@ class ContractController extends Controller
             // Tim 30 Nov 2026: Change Rental hanya untuk room yang unitnya sudah terpasang (on wall /
             // install selesai), sama seperti syarat Service. Room yang belum terpasang disembunyikan.
             $isChangeRentalJobAdvice = in_array($typeLower, ['change_rental', 'change rental'], true);
+            // Tim 2 Des 2026: Remove juga hanya untuk room yang unitnya masih terpasang (on wall),
+            // bukan semua room kontrak - sama seperti Change Rental.
+            $isRemoveJobAdvice = in_array($typeLower, ['remove', 'removal'], true);
 
             $contractRooms = $contract->contractRooms
-                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $isChangeRentalJobAdvice, $id) {
+                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $isChangeRentalJobAdvice, $isRemoveJobAdvice, $id) {
                     // Only include rooms that exist
                     // If shouldIncludeUsedRooms is true, we ignore the used filtering
                     if ($contractRoom->room === null) {
@@ -1476,7 +1481,7 @@ class ContractController extends Controller
                         return false;
                     }
 
-                    if ($isServiceJobAdvice || $isChangeRentalJobAdvice) {
+                    if ($isServiceJobAdvice || $isChangeRentalJobAdvice || $isRemoveJobAdvice) {
                         // JA migrasi = bukti install lama dari Catalyst. Migrasi tidak
                         // membawa job schedule maupun unit-on-wall, jadi tanpa ini tidak
                         // ada satu pun room kontrak lama yang lolos syarat Service.
@@ -1501,6 +1506,14 @@ class ContractController extends Controller
                             ->exists();
 
                         if (! $hasActiveUnit && ! $hasCompletedInstall) {
+                            return false;
+                        }
+
+                        // Install selesai tapi unitnya sudah tidak on wall lagi (sudah di-remove):
+                        // tidak ada yang bisa di-remove dari room ini. Room tanpa catatan Unit On
+                        // Wall sama sekali (data lama) tetap lolos lewat install yang selesai.
+                        if ($isRemoveJobAdvice && ! $hasActiveUnit
+                            && $this->contractRoomUnitOnWallQuery($contract, $contractRoom)->exists()) {
                             return false;
                         }
                     }
@@ -1646,13 +1659,19 @@ class ContractController extends Controller
 
     private function getContractRoomActiveUnitOnWallQuery(Contract $contract, $contractRoom)
     {
+        return $this->contractRoomUnitOnWallQuery($contract, $contractRoom)
+            ->whereIn('status', $this->activeUnitOnWallStatusesForJobAdvice());
+    }
+
+    /** Unit On Wall room kontrak ini dengan status apa pun (aktif maupun sudah di-remove). */
+    private function contractRoomUnitOnWallQuery(Contract $contract, $contractRoom)
+    {
         $room = $contractRoom->room;
         $roomName = trim((string) ($room->room_name ?? ''));
         $normalizedRoomName = mb_strtolower(preg_replace('/\s+/', ' ', $roomName));
         $buildingId = $room->building_id ?? null;
 
         return \App\Models\UnitOnWall::query()
-            ->whereIn('status', $this->activeUnitOnWallStatusesForJobAdvice())
             ->where('customer_id', $contract->customer_id)
             ->where(function ($query) use ($contractRoom, $buildingId, $normalizedRoomName) {
                 if ($contractRoom->room_id) {

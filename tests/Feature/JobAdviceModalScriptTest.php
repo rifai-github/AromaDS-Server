@@ -152,4 +152,30 @@ class JobAdviceModalScriptTest extends TestCase
         $this->assertStringContainsString('const isUsedInOtherJa = contractRoom.is_used_in_other_ja || false;', $view);
         $this->assertStringContainsString("Dipakai di \${usedByJa", $view);
     }
+
+    /**
+     * Tim 2 Des 2026: JA Extra - Unit On Wall dipilih dulu (mengisi kontrak + PIC), baru PIC; dan
+     * Extra/Complain tanpa material tidak menampilkan isian rental.
+     */
+    public function test_extra_unit_on_wall_comes_before_pic_and_no_material_hides_rental_inputs(): void
+    {
+        $view = file_get_contents(resource_path('views/marketing/job-advices/index.blade.php'));
+
+        $this->assertLessThan(
+            strpos($view, 'for="customer_contact_id"'),
+            strpos($view, 'for="extra_unit_on_wall_id"'),
+            'Unit On Wall harus di atas PIC'
+        );
+        $this->assertStringContainsString('id="with_materials" name="with_materials" onchange="syncExtraRoomsVisibility()"', $view);
+        $this->assertStringContainsString("#roomsSection.ja-rooms-hidden { display: none !important; }", $view);
+        $this->assertStringContainsString("#roomsSection.ja-rental-hidden .ja-rental-field { display: none !important; }", $view);
+        $this->assertStringContainsString("return ['extra', 'complain'].includes(normalizeJobAdviceType(getCreateModalJobAdviceType()))", $view);
+        // Baris room tetap terkirim: rental yang disembunyikan diisi sebelum validasi form.
+        $this->assertLessThan(
+            strpos($view, '// Check form validity (since we removed onsubmit default validation)'),
+            strpos($view, "        fillHiddenRoomRentals();
+"),
+        );
+        $this->assertStringContainsString('option.dataset.rentalId = unit.rental_id', $view);
+    }
 }

@@ -319,6 +319,79 @@ class JobAdviceChangeRentalRoomAvailabilityTest extends TestCase
         }
     }
 
+    /**
+     * Tim 2 Des 2026: JA Remove hanya menawarkan room yang unitnya masih on wall, bukan
+     * semua room kontrak (sama seperti Change Rental).
+     */
+    public function test_remove_only_offers_rooms_whose_unit_is_still_on_wall(): void
+    {
+        DB::table('master_rooms')->insert(['id' => 41, 'building_id' => 30, 'room_name' => 'Pantry', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('contract_rooms')->insert(['id' => 51, 'contract_id' => 20, 'room_id' => 41, 'created_at' => now(), 'updated_at' => now()]);
+        $this->installUnitOnWall();
+        Schema::create('job_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->string('type')->nullable();
+            $table->string('status')->nullable();
+            $table->foreignId('job_advice_id')->nullable();
+            $table->foreignId('room_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        try {
+            foreach (['Remove', 'remove'] as $type) {
+                $this->getJson("/api/contracts/20/for-job-advice?type={$type}")
+                    ->assertOk()
+                    ->assertJsonCount(1, 'contract_rooms')
+                    ->assertJsonPath('contract_rooms.0.id', 50);
+            }
+        } finally {
+            Schema::dropIfExists('job_schedules');
+        }
+    }
+
+    public function test_remove_hides_a_room_whose_unit_was_already_removed(): void
+    {
+        Schema::create('job_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_number')->nullable();
+            $table->string('type')->nullable();
+            $table->string('status')->nullable();
+            $table->foreignId('job_advice_id')->nullable();
+            $table->foreignId('room_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        try {
+            DB::table('job_schedules')->insert([
+                'job_number' => 'JKT-IR/26-05/0001', 'type' => 'install', 'status' => 'done_job',
+                'job_advice_id' => 80, 'room_id' => 40, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+
+            // Install selesai tanpa catatan unit on wall (data lama): tetap bisa di-remove.
+            $this->getJson('/api/contracts/20/for-job-advice?type=Remove')
+                ->assertOk()
+                ->assertJsonCount(1, 'contract_rooms');
+
+            // Unitnya sudah di-remove: tak ada lagi yang bisa di-remove.
+            DB::table('unit_on_walls')->insert([
+                'customer_id' => 10, 'contract_id' => 20, 'contract_room_id' => 50, 'room_id' => 40,
+                'serial_number' => 'DIFF-OLD-01', 'status' => 'removed', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->getJson('/api/contracts/20/for-job-advice?type=Remove')
+                ->assertOk()
+                ->assertJsonCount(0, 'contract_rooms');
+
+            // Change Rental tidak berubah perilakunya.
+            $this->getJson('/api/contracts/20/for-job-advice?type=change_rental')
+                ->assertOk()
+                ->assertJsonCount(1, 'contract_rooms');
+        } finally {
+            Schema::dropIfExists('job_schedules');
+        }
+    }
+
     public function test_install_still_hides_a_room_already_used_by_another_job_advice(): void
     {
         $response = $this->getJson('/api/contracts/20/for-job-advice?type=install');
