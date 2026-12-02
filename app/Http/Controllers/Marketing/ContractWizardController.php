@@ -734,6 +734,9 @@ class ContractWizardController extends Controller
                 }
             }
 
+            // Tim 2 Des 2026: VA kontrak = VA customer di bank Billing Group, bukan VA terbaru.
+            $contract->syncVirtualAccountToBillingBank();
+
             // Create contract buildings (only for new billing groups, not reused ones)
             foreach ($request->billing_addresses as $index => $billingAddress) {
                 $billingGroup = $billingGroups[$index];

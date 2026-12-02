@@ -409,6 +409,11 @@ class BillingGroupController extends Controller
             $attributes['updated_by'] = auth()->id();
             $billingGroup->update($attributes);
 
+            // Tim 2 Des 2026 (MARS-CA/26-12/0001): ganti bank = VA kontrak ikut bank baru.
+            if (array_key_exists('bank_name', $attributes) && $billingGroup->contract) {
+                $billingGroup->contract->syncVirtualAccountToBillingBank();
+            }
+
             // Sync building assignments if provided
             if ($request->has('building_ids')) {
                 $this->syncBuildingAssignments($billingGroup, $request->building_ids);

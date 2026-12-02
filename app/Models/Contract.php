@@ -471,9 +471,20 @@ class Contract extends Model
      */
     public function getVirtualAccountEntriesAttribute()
     {
+        // Tim 2 Des 2026 (MARS-CA/26-12/0001): customer bisa punya VA di beberapa bank (BII untuk
+        // kontrak lain, BCA untuk kontrak ini). Basic Info kontrak hanya menampilkan VA customer di
+        // bank yang dipakai Billing Group kontrak ini; tanpa bank di Billing Group, semua seperti dulu.
+        $billingBanks = $this->billingGroupBankKeys();
+        $customerAccounts = $this->collectCustomerVirtualAccounts();
+        if ($billingBanks->isNotEmpty()) {
+            $customerAccounts = $customerAccounts->filter(
+                fn ($entry) => $billingBanks->contains(self::bankKey($entry['bank'] ?? null))
+            );
+        }
+
         $entries = collect([['number' => $this->virtual_account, 'bank' => null, 'source' => 'Kontrak']])
             ->merge($this->collectBillingGroupVirtualAccounts($this))
-            ->merge($this->collectCustomerVirtualAccounts());
+            ->merge($customerAccounts);
 
         if ($this->is_merged_contract) {
             $entries = $entries->merge(
@@ -729,6 +740,69 @@ class Contract extends Model
         ]);
 
         return $this->mergedSources;
+    }
+
+    /**
+     * VA customer (company_virtual_accounts aktif) di bank Billing Group pertama kontrak ini.
+     */
+    public function virtualAccountForBillingBank(): ?string
+    {
+        $bank = $this->billingGroupBankKeys()->first();
+        if (! $bank || ! $this->customer_id || ! \Illuminate\Support\Facades\Schema::hasTable('company_virtual_accounts')) {
+            return null;
+        }
+
+        $accounts = \App\Models\CompanyVirtualAccount::query()
+            ->where('customer_id', $this->customer_id)
+            ->where('is_active', true)
+            ->with('bankPayment.bank')
+            ->orderByDesc('id')
+            ->get()
+            ->filter(fn ($account) => self::bankKey($account->bankPayment?->bank?->bank_name) === $bank);
+
+        if ($accounts->contains('account_number', $this->virtual_account)) {
+            return $this->virtual_account;
+        }
+
+        return $accounts->first()?->account_number;
+    }
+
+    /**
+     * Tim 2 Des 2026: contracts.virtual_account (dipakai cetak invoice & PDF kontrak) harus VA di
+     * bank Billing Group. Dulu diisi VA customer terbaru di bank mana pun saat kontrak dibuat dan
+     * tidak ikut berubah saat bank Billing Group diganti. Tanpa VA di bank itu, nilai lama dibiarkan.
+     */
+    public function syncVirtualAccountToBillingBank(): bool
+    {
+        $this->unsetRelation('billingGroups');
+        $number = $this->virtualAccountForBillingBank();
+
+        if (! $number || $number === $this->virtual_account) {
+            return false;
+        }
+
+        $this->forceFill(['virtual_account' => $number])->save();
+
+        return true;
+    }
+
+    private function billingGroupBankKeys()
+    {
+        $this->loadMissing('billingGroups');
+
+        return $this->billingGroups
+            ->sortBy('id')
+            ->map(fn ($group) => self::bankKey($group->bank_name))
+            ->filter()
+            ->unique()
+            ->values();
+    }
+
+    private static function bankKey($name): ?string
+    {
+        $key = strtolower(trim((string) $name));
+
+        return $key === '' ? null : $key;
     }
 
     private function collectBillingGroupVirtualAccounts(self $contract)
