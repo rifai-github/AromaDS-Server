@@ -931,7 +931,7 @@ class InvoiceGenerationService
      *
      * @return array<int, array{job: JobSchedule, rental: array}>
      */
-    private function computeBillableRentalPairs(Contract $contract, Carbon $periodStart, Carbon $periodEnd, array $billedRentals = [], ?array $allowedContractRoomIds = null, ?int $periodNumber = null): array
+    private function computeBillableRentalPairs(Contract $contract, Carbon $periodStart, Carbon $periodEnd, array $billedRentals = [], ?array $allowedContractRoomIds = null, ?int $periodNumber = null, array $billedJobRooms = []): array
     {
         $completedJobs = $this->getReadyInvoiceTriggerJobsInPeriod($contract, $periodStart, $periodEnd, $periodNumber);
         $pairs = [];
@@ -941,6 +941,13 @@ class InvoiceGenerationService
 
             foreach ($rentalDetails as $rental) {
                 if ($allowedContractRoomIds !== null && ! in_array($rental['contract_room_id'] ?? null, $allowedContractRoomIds, true)) {
+                    continue;
+                }
+
+                // Ruangan job ini sudah ditagih di invoice periode ini: jangan tambah baris lagi
+                // walau rental/gedungnya kini terbaca lain (Ganti Rental, gedung di-rename).
+                $jobRoomKey = $this->invoiceJobRoomKey($jobSchedule->job_number, $this->invoiceRoomNameForPair($jobSchedule, $rental));
+                if ($jobRoomKey !== null && in_array($jobRoomKey, $billedJobRooms, true)) {
                     continue;
                 }
 
@@ -1552,6 +1559,40 @@ class InvoiceGenerationService
         return 'building:'.strtolower(trim((string) $buildingName))
             .'|room-name:'.strtolower(trim((string) ($rental['room_name'] ?? '')))
             .'|rental:'.($rental['master_rental_id'] ?? '');
+    }
+
+    /**
+     * Kunci "ruangan X dari job Y sudah ada barisnya" untuk menambah baris susulan ke invoice
+     * periode yang sudah ada. Kunci rental (invoiceRentalBillingKey) saja tidak cukup karena
+     * dibaca ulang dari data hidup: QA 2 Des 2026 MARS-INV/26-11/0001 - setelah gedung
+     * di-rename semua baris periode 1 ditambah lagi (tagihan dobel), dan Ganti Rental membuat
+     * job periode 1 terbaca dengan rental baru sehingga rental baru ikut ditagih di periode 1.
+     * Rental-rental satu ruangan selalu ditagih bersama dari job yang sama, jadi ruangan yang
+     * sudah punya baris dari job itu tidak perlu ditambah lagi. Ruangan lain yang selesai
+     * belakangan (nomor job sama, ruangan beda) tetap ditambahkan.
+     */
+    private function invoiceJobRoomKey(?string $jobNumber, ?string $roomName): ?string
+    {
+        $jobNumber = strtolower(trim((string) $jobNumber));
+        $roomName = strtolower(trim((string) $roomName));
+
+        return $jobNumber === '' || $roomName === '' ? null : 'job:'.$jobNumber.'|room-name:'.$roomName;
+    }
+
+    /** Nama ruangan yang akan tersimpan di invoice_rental_details (sama dengan createInvoiceDetail). */
+    private function invoiceRoomNameForPair(JobSchedule $jobSchedule, array $rental): string
+    {
+        return (string) (($rental['room_name'] ?? '') ?: ($jobSchedule->room->room_name ?? $jobSchedule->room_name ?? ''));
+    }
+
+    /** @return array<int, string> */
+    private function billedJobRoomKeys(\Illuminate\Support\Collection $details): array
+    {
+        return $details
+            ->map(fn ($detail) => $this->invoiceJobRoomKey($detail->job_no, $detail->room_name))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     private function invoiceBuildingNameForJob(JobSchedule $jobSchedule): string
@@ -2372,7 +2413,9 @@ class InvoiceGenerationService
             ], $detail->building_name))
             ->all();
 
-        $pairs = $this->computeBillableRentalPairs($contract, $periodStart, $periodEnd, $billedRentals, $allowedContractRoomIds, $periodNumber);
+        $billedJobRooms = $this->billedJobRoomKeys($invoices->flatMap(fn (Invoice $invoice) => $invoice->invoiceRentalDetails));
+
+        $pairs = $this->computeBillableRentalPairs($contract, $periodStart, $periodEnd, $billedRentals, $allowedContractRoomIds, $periodNumber, $billedJobRooms);
         if (empty($pairs)) {
             return null;
         }
@@ -2433,10 +2476,12 @@ class InvoiceGenerationService
             ], $detail->building_name))
             ->all();
 
-        DB::transaction(function () use ($invoice, $contract, $periodStart, $periodEnd, $billedRentals, $allowedContractRoomIds, $periodNumber) {
+        $billedJobRooms = $this->billedJobRoomKeys($invoice->invoiceRentalDetails);
+
+        DB::transaction(function () use ($invoice, $contract, $periodStart, $periodEnd, $billedRentals, $allowedContractRoomIds, $periodNumber, $billedJobRooms) {
             $existingCount = $invoice->invoiceRentalDetails()->count();
 
-            $pairs = $this->computeBillableRentalPairs($contract, $periodStart, $periodEnd, $billedRentals, $allowedContractRoomIds, $periodNumber);
+            $pairs = $this->computeBillableRentalPairs($contract, $periodStart, $periodEnd, $billedRentals, $allowedContractRoomIds, $periodNumber, $billedJobRooms);
             foreach ($pairs as $pair) {
                 $this->createInvoiceDetail($invoice, $pair['job'], $pair['rental']);
             }

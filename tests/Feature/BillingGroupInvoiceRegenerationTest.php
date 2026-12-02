@@ -2949,6 +2949,59 @@ class BillingGroupInvoiceRegenerationTest extends TestCase
         Carbon::setTestNow();
     }
 
+    /**
+     * QA 2 Des 2026 MARS-INV/26-11/0001: setelah gedung di-rename dan Ganti Rental, job lain
+     * yang selesai memicu "baris susulan" yang menagih ulang semua ruangan periode 1 dan
+     * rental baru hasil Ganti Rental ikut masuk periode 1.
+     */
+    public function test_draft_period_invoice_is_not_rebilled_after_building_rename_or_change_rental(): void
+    {
+        Carbon::setTestNow('2026-06-22');
+        [$contract, $jobs] = $this->makeClientRuleContract('After Service', [
+            'A' => ['building' => 1, 'status' => 'done_job', 'ba' => '2026-06-21'],
+            'B' => ['building' => 1, 'status' => 'done_job', 'ba' => '2026-06-21'],
+        ]);
+        $jobs['B']->update(['job_number' => 'JKT-JOB/A']); // multi-ruangan: nomor job sama
+        $service = $this->makeCountingInvoiceService();
+        $service->attemptAutoInvoiceForContract($contract->id);
+
+        $invoice = LegacyInvoice::where('contract_id', $contract->id)->firstOrFail();
+        $this->assertSame(['Ruang-A', 'Ruang-B'], $this->invoiceLineRooms($invoice->id));
+
+        // Gedung di-rename.
+        DB::table('buildings')->where('id', 9501)->update(['building_name' => 'TEST Gedung 1', 'name' => 'TEST Gedung 1']);
+        // Ganti Rental di Ruang-A: kontrak & JA room kini menunjuk rental baru.
+        DB::table('master_rentals')->insert(['id' => 9599, 'rental_name' => 'Rental Baru', 'rental_type' => 'unit_refill', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('contract_rentals')->where('id', 9541)->update(['master_rental_id' => 9599]);
+        DB::table('job_advice_rooms')->where('id', 9551)->update(['rental_product_id' => 9599, 'rental_name' => 'Rental Baru']);
+
+        $service->attemptAutoInvoiceForContract($contract->id);
+
+        $this->assertSame(['Ruang-A', 'Ruang-B'], $this->invoiceLineRooms($invoice->id));
+        $this->assertSame(1, LegacyInvoice::where('contract_id', $contract->id)->count());
+        Carbon::setTestNow();
+    }
+
+    public function test_late_room_sharing_the_job_number_is_still_added_to_the_draft_invoice(): void
+    {
+        Carbon::setTestNow('2026-06-22');
+        [$contract, $jobs] = $this->makeClientRuleContract('Before Service', [
+            'A' => ['building' => 1, 'status' => 'done_job', 'ba' => '2026-06-21'],
+            'B' => ['building' => 1, 'status' => 'new_job', 'ba' => null],
+        ]);
+        $service = $this->makeCountingInvoiceService();
+        $service->attemptAutoInvoiceForContract($contract->id);
+        $invoice = LegacyInvoice::where('contract_id', $contract->id)->firstOrFail();
+        $this->assertSame(['Ruang-A'], $this->invoiceLineRooms($invoice->id));
+
+        $jobs['B']->update(['status' => 'done_job', 'ba_date' => '2026-06-23', 'job_number' => 'JKT-JOB/A']);
+        $service->attemptAutoInvoiceForContract($contract->id);
+
+        $this->assertSame(['Ruang-A', 'Ruang-B'], $this->invoiceLineRooms($invoice->id));
+        $this->assertSame(1, LegacyInvoice::where('contract_id', $contract->id)->count());
+        Carbon::setTestNow();
+    }
+
     public function test_rule_27_nov_each_billing_group_is_ready_on_its_own(): void
     {
         Carbon::setTestNow('2026-06-22');
