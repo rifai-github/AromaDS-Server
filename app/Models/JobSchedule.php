@@ -1044,37 +1044,7 @@ class JobSchedule extends Model
 
     private function rentalDetailIsUnit($detail): ?bool
     {
-        if ($detail->productCategory && $detail->productCategory->is_unit !== null) {
-            return (bool) $detail->productCategory->is_unit;
-        }
-
-        if ($detail->productType && $detail->productType->is_unit !== null) {
-            return (bool) $detail->productType->is_unit;
-        }
-
-        $product = $detail->masterProduct;
-        if ($product) {
-            if ($product->productCategory && $product->productCategory->is_unit !== null) {
-                return (bool) $product->productCategory->is_unit;
-            }
-
-            if ($product->productType && $product->productType->is_unit !== null) {
-                return (bool) $product->productType->is_unit;
-            }
-        }
-
-        $allowedProduct = $detail->allowedProducts->first();
-        if ($allowedProduct) {
-            if ($allowedProduct->productCategory && $allowedProduct->productCategory->is_unit !== null) {
-                return (bool) $allowedProduct->productCategory->is_unit;
-            }
-
-            if ($allowedProduct->productType && $allowedProduct->productType->is_unit !== null) {
-                return (bool) $allowedProduct->productType->is_unit;
-            }
-        }
-
-        return null;
+        return MasterRental::detailIsUnit($detail);
     }
 
     // Methods

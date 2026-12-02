@@ -205,6 +205,84 @@ class MasterRental extends Model
         };
     }
 
+    /**
+     * Tim 2 Des 2026: Rental Type mengikuti komponennya (is_unit di Product Structure).
+     * Semua komponen unit -> unit_only, semua bukan unit -> refill_only, campuran ->
+     * unit_refill. Null bila belum ada komponen yang bisa dikenali.
+     * Urutan pengecekan is_unit sama dengan JobSchedule (label job sudah memakai ini).
+     */
+    public function componentRentalType(): ?string
+    {
+        $this->loadMissing([
+            'rentalDetails.productCategory',
+            'rentalDetails.productType',
+            'rentalDetails.masterProduct.productCategory',
+            'rentalDetails.masterProduct.productType',
+            'rentalDetails.allowedProducts.productCategory',
+            'rentalDetails.allowedProducts.productType',
+        ]);
+
+        $hasUnit = false;
+        $hasNonUnit = false;
+
+        foreach ($this->rentalDetails as $detail) {
+            $isUnit = self::detailIsUnit($detail);
+
+            if ($isUnit === true) {
+                $hasUnit = true;
+            } elseif ($isUnit === false) {
+                $hasNonUnit = true;
+            }
+        }
+
+        if ($hasUnit && $hasNonUnit) {
+            return 'unit_refill';
+        }
+
+        if ($hasUnit) {
+            return 'unit_only';
+        }
+
+        return $hasNonUnit ? 'refill_only' : null;
+    }
+
+    /**
+     * Simpan rental_type hasil componentRentalType() bila berbeda. Return true bila berubah.
+     */
+    public function syncRentalTypeFromComponents(): bool
+    {
+        $this->unsetRelation('rentalDetails');
+        $derived = $this->componentRentalType();
+
+        if ($derived === null || $derived === $this->rental_type) {
+            return false;
+        }
+
+        $this->rental_type = $derived;
+        $this->save();
+
+        return true;
+    }
+
+    public static function detailIsUnit($detail): ?bool
+    {
+        foreach ([$detail->productCategory, $detail->productType] as $source) {
+            if ($source && $source->is_unit !== null) {
+                return (bool) $source->is_unit;
+            }
+        }
+
+        foreach (array_filter([$detail->masterProduct, $detail->allowedProducts->first()]) as $product) {
+            foreach ([$product->productCategory, $product->productType] as $source) {
+                if ($source && $source->is_unit !== null) {
+                    return (bool) $source->is_unit;
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function getHasActivationComponentTextAttribute()
     {
         return $this->has_activation_component ? 'Yes' : 'No';

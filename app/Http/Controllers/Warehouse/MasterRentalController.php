@@ -796,6 +796,9 @@ class MasterRentalController extends Controller
                 ]]);
             }
 
+            // Tim 2 Des 2026: Rental Type ikut komposisi komponen (unit / bukan unit).
+            $masterRental->syncRentalTypeFromComponents();
+
             DB::commit();
 
             // Return JSON for AJAX requests
@@ -924,6 +927,9 @@ class MasterRentalController extends Controller
                 $detail->allowedProducts()->sync([]);
             }
 
+            // Tim 2 Des 2026: Rental Type ikut komposisi komponen (unit / bukan unit).
+            $masterRental->syncRentalTypeFromComponents();
+
             DB::commit();
 
             // Return JSON for AJAX requests
@@ -956,6 +962,7 @@ class MasterRentalController extends Controller
     {
         try {
             $detail->delete();
+            $masterRental->syncRentalTypeFromComponents();
 
             // Return JSON for AJAX requests
             if ($request->ajax() || $request->expectsJson()) {
