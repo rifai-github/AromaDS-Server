@@ -3799,18 +3799,26 @@ class ContractController extends Controller
         $validated = $request->validate([
             'contract_room_ids' => 'required|array|min:1',
             'contract_room_ids.*' => 'integer',
+            // 3 Des 2026: job room mulai tanggal ini jalan lagi; job di periode suspend tetap terkunci.
+            'unsuspend_date' => 'nullable|date',
         ]);
+
+        $unsuspendDate = \Illuminate\Support\Carbon::parse($validated['unsuspend_date'] ?? now())->toDateString();
 
         try {
             $count = app(\App\Services\Operational\ContractRoomSuspensionService::class)
-                ->unsuspend($contract, $validated['contract_room_ids'], Auth::id());
+                ->unsuspend($contract, $validated['contract_room_ids'], Auth::id(), $unsuspendDate);
         } catch (\InvalidArgumentException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
+        $label = \Illuminate\Support\Carbon::parse($unsuspendDate)->format('d/m/Y');
+
         return response()->json([
             'success' => true,
-            'message' => $count ? "{$count} room di-unsuspend; job-nya bisa dikerjakan lagi." : 'Room yang dipilih tidak sedang di-suspend.',
+            'message' => $count
+                ? "{$count} room di-unsuspend mulai {$label}; job mulai tanggal itu bisa dikerjakan lagi, job di periode suspend tetap suspend."
+                : 'Room yang dipilih tidak sedang di-suspend.',
             'count' => $count,
         ]);
     }

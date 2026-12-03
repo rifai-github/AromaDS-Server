@@ -1306,7 +1306,15 @@
                                         ->orderByDesc('id')
                                         ->get()
                                     : collect();
-                                $openRoomSuspensions = $roomSuspensionLogs->whereNull('unsuspended_at')->keyBy('contract_room_id');
+                                // 3 Des 2026: suspend = periode. Room masih "suspend" selama belum di-unsuspend
+                                // atau tanggal unsuspend-nya masih di depan; yang tanpa tanggal akhir diutamakan.
+                                $todayDate = now()->toDateString();
+                                $openRoomSuspensions = $roomSuspensionLogs
+                                    ->filter(fn ($log) => (! $log->unsuspended_at && ! $log->unsuspend_date)
+                                        || ($log->unsuspend_date && $log->unsuspend_date->toDateString() > $todayDate))
+                                    ->sortBy(fn ($log) => $log->unsuspend_date ? 1 : 0)
+                                    ->groupBy('contract_room_id')
+                                    ->map(fn ($logs) => $logs->first());
                             @endphp
                             <div class="table-responsive" style="overflow-x: auto; max-width: 100%;">
                                 <table class="table table-bordered table-striped" id="roomRentalTable" data-client-table style="min-width: 1200px; white-space: nowrap;">
@@ -1382,6 +1390,9 @@
                                                     @else
                                                         <span class="badge bg-danger" title="Job room ini tidak bisa dikerjakan">SUSPEND sejak {{ $rowSuspension->suspend_date?->format('d/m/Y') }}</span>
                                                     @endif
+                                                    @if($rowSuspension->unsuspend_date)
+                                                        <span class="badge bg-success" title="Job mulai tanggal ini jalan lagi; job sebelumnya di periode suspend tetap suspend">Unsuspend {{ $rowSuspension->unsuspend_date->format('d/m/Y') }}</span>
+                                                    @endif
                                                 @endif
                                             </td>
                                             <td>{{ $rowRoom?->room?->room_type ?? '-' }}</td>
@@ -1429,6 +1440,8 @@
                                                 <tr>
                                                     <th data-no-filter>Room</th>
                                                     <th data-no-filter>Tanggal Suspend</th>
+                                                    <th data-no-filter>Tanggal Unsuspend</th>
+                                                    <th data-no-filter>Periode Suspend</th>
                                                     <th data-no-filter>Di-suspend oleh</th>
                                                     <th data-no-filter>Waktu Suspend</th>
                                                     <th data-no-filter>Di-unsuspend oleh</th>
@@ -1441,6 +1454,8 @@
                                                     <tr>
                                                         <td>{{ $suspensionLog->contractRoom?->room?->room_name ?? 'Room #'.$suspensionLog->contract_room_id }}</td>
                                                         <td>{{ $suspensionLog->suspend_date?->format('d/m/Y') ?? '-' }}</td>
+                                                        <td>{{ $suspensionLog->unsuspend_date?->format('d/m/Y') ?? '-' }}</td>
+                                                        <td>{{ $suspensionLog->periodLabel() }}</td>
                                                         <td>{{ $suspensionLog->suspendedBy->name ?? '-' }}</td>
                                                         <td>{{ $suspensionLog->suspended_at?->format('d/m/Y H:i') ?? '-' }}</td>
                                                         <td>{{ $suspensionLog->unsuspendedBy->name ?? '-' }}</td>
@@ -5366,25 +5381,50 @@ function openSuspendRoomsDialog(contractId) {
     });
 }
 
+// 3 Des 2026 (Pak Hengky & Pak Roy): unsuspend pakai tanggal. Job room mulai tanggal itu jalan
+// lagi; job di periode suspend (tanggal suspend s.d. sehari sebelumnya) tetap suspend.
 function unsuspendSelectedRooms(contractId) {
     const boxes = selectedSuspendRooms().filter(box => box.dataset.suspended === '1');
     if (!boxes.length) return;
     const names = boxes.map(box => box.dataset.roomName).join(', ');
+    const today = new Date().toISOString().slice(0, 10);
 
     Swal.fire({
-        icon: 'question',
-        title: 'Unsuspend room?',
-        text: `Cabut suspend untuk: ${names}. Job room ini bisa dikerjakan lagi.`,
+        title: 'Kapan job room ini jalan lagi?',
+        html: `<div style="text-align:left; font-size:14px; margin-bottom:8px;">Room: <strong>${names.replace(/</g, '&lt;')}</strong></div>
+               <input type="date" id="unsuspendRoomDate" class="swal2-input" value="${today}" style="width:auto;">
+               <div style="text-align:left; font-size:12px; color:#6b7280; margin-top:8px;">Job mulai tanggal ini kembali jalan. Job di periode suspend (sebelum tanggal ini) tetap suspend.</div>`,
         showCancelButton: true,
-        confirmButtonText: 'Ya, Unsuspend',
-        cancelButtonText: 'Batal'
-    }).then(result => {
-        if (!result.isConfirmed) return;
-        postRoomSuspension(`/marketing/contracts/${contractId}/rooms/unsuspend`, {
-            contract_room_ids: boxes.map(box => box.value)
-        })
-        .then(data => Swal.fire({ icon: 'success', title: 'Berhasil', text: data.message }).then(() => location.reload()))
-        .catch(error => Swal.fire({ icon: 'error', title: 'Error', text: error.message }));
+        confirmButtonText: 'Proses',
+        cancelButtonText: 'Batal',
+        preConfirm: () => {
+            const date = document.getElementById('unsuspendRoomDate').value;
+            if (!date) {
+                Swal.showValidationMessage('Pilih tanggal unsuspend');
+                return false;
+            }
+            return { date };
+        }
+    }).then(first => {
+        if (!first.isConfirmed) return;
+        const label = first.value.date.split('-').reverse().join('/');
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Konfirmasi',
+            text: `Anda yakin mau unsuspend room ini mulai tanggal ${label}?`,
+            showCancelButton: true,
+            confirmButtonText: 'Ya',
+            cancelButtonText: 'Batal'
+        }).then(second => {
+            if (!second.isConfirmed) return;
+            postRoomSuspension(`/marketing/contracts/${contractId}/rooms/unsuspend`, {
+                contract_room_ids: boxes.map(box => box.value),
+                unsuspend_date: first.value.date
+            })
+            .then(data => Swal.fire({ icon: 'success', title: 'Berhasil', text: data.message }).then(() => location.reload()))
+            .catch(error => Swal.fire({ icon: 'error', title: 'Error', text: error.message }));
+        });
     });
 }
 

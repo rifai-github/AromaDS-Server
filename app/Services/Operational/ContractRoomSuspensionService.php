@@ -40,9 +40,11 @@ class ContractRoomSuspensionService
 
         DB::transaction(function () use ($rooms, $contract, $date, $userId, $notes, &$created) {
             foreach ($rooms as $room) {
+                // Hanya suspensi tanpa tanggal unsuspend yang diperbarui; periode yang sudah
+                // ditutup (punya unsuspend_date) tetap, suspend baru = periode baru.
                 $open = ContractRoomSuspension::query()
                     ->where('contract_room_id', $room->id)
-                    ->open()
+                    ->openEnded()
                     ->first();
 
                 if ($open) {
@@ -90,31 +92,45 @@ class ContractRoomSuspensionService
     }
 
     /**
+     * 3 Des 2026: unsuspend MULAI TANGGAL tertentu (default hari ini). Job room mulai tanggal itu
+     * jalan lagi; job di periode suspend (suspend_date s.d. sehari sebelum unsuspend) tetap
+     * terkunci. Tanggal sebelum tanggal suspend = suspend dibatalkan seluruhnya. Unsuspend ulang
+     * pada room yang unsuspend-nya masih terjadwal = ganti tanggalnya.
+     *
      * @param  array<int>  $contractRoomIds
      * @return int jumlah room yang di-unsuspend
      */
-    public function unsuspend(Contract $contract, array $contractRoomIds, ?int $userId = null): int
+    public function unsuspend(Contract $contract, array $contractRoomIds, ?int $userId = null, ?string $unsuspendDate = null): int
     {
         $rooms = $this->contractRooms($contract, $contractRoomIds);
+        $date = Carbon::parse($unsuspendDate ?: now())->toDateString();
         $released = 0;
 
-        DB::transaction(function () use ($rooms, $contract, $userId, &$released) {
+        DB::transaction(function () use ($rooms, $contract, $userId, $date, &$released) {
             $suspensions = ContractRoomSuspension::query()
                 ->whereIn('contract_room_id', $rooms->pluck('id'))
                 ->open()
                 ->get();
 
             foreach ($suspensions as $suspension) {
+                $suspendDate = $suspension->suspend_date?->toDateString();
+                // Unsuspend sebelum suspend mulai = periode kosong (suspend batal).
+                $effectiveDate = ($suspendDate && $date < $suspendDate) ? $suspendDate : $date;
+                $oldUnsuspendDate = $suspension->unsuspend_date?->toDateString();
+
                 $suspension->update([
+                    'unsuspend_date' => $effectiveDate,
                     'unsuspended_by' => $userId,
                     'unsuspended_at' => now(),
                 ]);
 
                 AuditLog::log('contract_room_unsuspended', $suspension, [
-                    'suspend_date' => $suspension->suspend_date?->toDateString(),
+                    'suspend_date' => $suspendDate,
+                    'unsuspend_date' => $oldUnsuspendDate,
                 ], [
                     'contract_number' => $contract->contract_number,
                     'contract_room_id' => $suspension->contract_room_id,
+                    'unsuspend_date' => $effectiveDate,
                 ], $userId);
 
                 $released++;
@@ -252,9 +268,9 @@ class ContractRoomSuspensionService
         return ($date ? Carbon::parse($date) : now())->toDateString();
     }
 
-    private function suspendSince(?int $contractId, $contractRoomId, $masterRoomId): ?string
+    private function suspendSince(?int $contractId, $contractRoomId, $masterRoomId, $date = null): ?string
     {
-        $query = ContractRoomSuspension::query()->open();
+        $query = ContractRoomSuspension::query()->inEffect($date);
         if ($contractRoomId) {
             $query->where('contract_room_id', $contractRoomId);
         } elseif ($contractId && $masterRoomId) {
@@ -323,7 +339,7 @@ class ContractRoomSuspensionService
                         'name' => $room->jobAdviceRoom?->contractRoom?->room?->room_name ?? $room->room?->room_name ?? null,
                         'suspended' => $suspended,
                         'since' => $suspended
-                            ? $this->suspendSince($contractId, $room->jobAdviceRoom?->contract_room_id, $room->jobAdviceRoom?->contractRoom?->room_id ?? $room->room_id)
+                            ? $this->suspendSince($contractId, $room->jobAdviceRoom?->contract_room_id, $room->jobAdviceRoom?->contractRoom?->room_id ?? $room->room_id, $this->jobEffectiveDate($job))
                             : null,
                     ];
                 })
@@ -336,7 +352,7 @@ class ContractRoomSuspensionService
             return collect([[
                 'name' => $job->room?->room_name,
                 'suspended' => $suspended,
-                'since' => $suspended ? $this->suspendSince($contractId, null, (int) $job->room_id) : null,
+                'since' => $suspended ? $this->suspendSince($contractId, null, (int) $job->room_id, $this->jobEffectiveDate($job)) : null,
             ]]);
         }
 

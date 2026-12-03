@@ -102,8 +102,13 @@ class LockServicePotentialReport extends BusinessReport
         // Kontrak yang ruangannya sudah di-suspend (berlaku hari ini) bukan lagi "potensi".
         $suspended = DB::table('contract_room_suspensions')
             ->whereIn('contract_id', $invoices->pluck('contract_id')->unique()->all())
-            ->whereNull('unsuspended_at')
             ->where('suspend_date', '<=', $today->toDateString())
+            // 3 Des 2026: suspend = periode; berlaku hari ini bila belum di-unsuspend atau
+            // tanggal unsuspend-nya masih di depan.
+            ->where(function ($q) use ($today) {
+                $q->where(fn ($q) => $q->whereNull('unsuspended_at')->whereNull('unsuspend_date'))
+                    ->orWhere('unsuspend_date', '>', $today->toDateString());
+            })
             ->pluck('contract_id')
             ->map(fn ($id) => (int) $id)
             ->flip();

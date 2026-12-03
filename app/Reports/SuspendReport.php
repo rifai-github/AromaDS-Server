@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\DB;
  * Jawaban klien: dua-duanya ditampilkan:
  *  - job berstatus `suspend` (kode SUS; nomor job tetap nomor CSR aslinya),
  *  - ruangan kontrak yang sedang di-suspend (contract_room_suspensions yang belum di-unsuspend,
- *    termasuk hasil suspend otomatis grace period).
+ *    termasuk hasil suspend otomatis grace period). Sejak 3 Des 2026 suspend berupa periode
+ *    (suspend_date s.d. sebelum unsuspend_date), jadi periode yang sudah ditutup tetap tampil
+ *    beserta tanggal unsuspend-nya.
  */
 class SuspendReport extends BusinessReport
 {
@@ -47,6 +49,7 @@ class SuspendReport extends BusinessReport
             'kind' => 'Jenis',
             'suspend' => 'Suspend',
             'suspend_date' => 'Tanggal Suspend',
+            'unsuspend_date' => 'Tanggal Unsuspend',
             'notes' => 'Keterangan',
         ];
     }
@@ -94,6 +97,7 @@ class SuspendReport extends BusinessReport
                     'kind' => 'Job SUS',
                     'suspend' => $job->job_number ?: '-',
                     'suspend_date' => $this->date($job->ba_date ?: $job->updated_at),
+                    'unsuspend_date' => '-',
                     'notes' => $this->data->limit($job->building_name, 60),
                 ]);
             }
@@ -107,10 +111,14 @@ class SuspendReport extends BusinessReport
                 ->leftJoin('contract_rooms as cr', 'cr.id', '=', 's.contract_room_id')
                 ->leftJoin('master_rooms as mr', 'mr.id', '=', DB::raw('COALESCE(s.room_id, cr.room_id)'))
                 ->whereIn('c.id', $contractIds)
-                ->whereNull('s.unsuspended_at')
+                ->where(function ($q) {
+                    // Belum di-unsuspend, atau periode suspend-nya tidak kosong.
+                    $q->where(fn ($q) => $q->whereNull('s.unsuspended_at')->whereNull('s.unsuspend_date'))
+                        ->orWhereColumn('s.unsuspend_date', '>', 's.suspend_date');
+                })
                 ->whereBetween('s.suspend_date', [$from, $to])
                 ->get([
-                    's.suspend_date', 's.notes',
+                    's.suspend_date', 's.unsuspend_date', 's.notes',
                     'mr.room_name',
                     'c.contract_number', 'q.branch_id as quotation_branch_id',
                     'cu.name as customer_name', 'cu.customer_code',
@@ -128,6 +136,7 @@ class SuspendReport extends BusinessReport
                     'kind' => 'Ruangan kontrak',
                     'suspend' => $room->room_name ?: '-',
                     'suspend_date' => $this->date($room->suspend_date),
+                    'unsuspend_date' => $room->unsuspend_date ? $this->date($room->unsuspend_date) : '-',
                     'notes' => $this->data->limit($room->notes, 80),
                 ]);
             }

@@ -688,8 +688,9 @@ class JobScheduleController extends Controller
 
         $contractIds = \App\Models\JobAdvice::whereIn('id', $jobs->pluck('job_advice_id')->filter()->unique())
             ->pluck('contract_id', 'id');
+        // 3 Des 2026: job di periode suspend tetap terkunci walau room sudah di-unsuspend.
         $suspendedContracts = \App\Models\ContractRoomSuspension::query()
-            ->open()
+            ->locksAnyJob()
             ->whereIn('contract_id', $contractIds->filter()->unique())
             ->pluck('contract_id')
             ->unique()

@@ -82,6 +82,7 @@ class ContractGracePeriodSuspendTest extends TestCase
             $t->timestamps();
         });
         (require database_path('migrations/2026_11_22_000004_create_contract_room_suspensions_table.php'))->up();
+        (require database_path('migrations/2026_12_03_000001_add_unsuspend_date_to_contract_room_suspensions_table.php'))->up();
 
         DB::table('customers')->insert([
             ['id' => 1, 'name' => 'PT Tenggang 7', 'grace_period_days' => 7],

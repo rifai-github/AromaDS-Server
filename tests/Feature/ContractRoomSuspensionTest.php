@@ -97,6 +97,7 @@ class ContractRoomSuspensionTest extends TestCase
             $t->timestamps();
         });
         (require database_path('migrations/2026_11_22_000004_create_contract_room_suspensions_table.php'))->up();
+        (require database_path('migrations/2026_12_03_000001_add_unsuspend_date_to_contract_room_suspensions_table.php'))->up();
 
         DB::table('contracts')->insert(['id' => 1, 'contract_number' => 'JKT-CA/26-11/0001']);
         DB::table('master_rooms')->insert([['id' => 101, 'room_name' => 'Lobby'], ['id' => 102, 'room_name' => 'Meeting']]);
@@ -243,5 +244,92 @@ class ContractRoomSuspensionTest extends TestCase
         $this->service()->suspend(Contract::findOrFail(1), [12], '2026-11-22', 7);
 
         $this->assertNotNull($this->service()->jobBlockReason(JobSchedule::findOrFail(3), true));
+    }
+
+    /** Job service bulanan room Lobby (contract_room 11). @return array<string, int> tanggal => job id */
+    private function monthlyLobbyJobs(array $dates): array
+    {
+        $ids = [];
+        foreach ($dates as $i => $date) {
+            $id = 100 + $i;
+            DB::table('job_schedules')->insert(['id' => $id, 'type' => 'service_routine', 'status' => 'new_job', 'job_advice_id' => 1, 'schedule_date' => $date]);
+            DB::table('job_schedule_rooms')->insert(['job_schedule_id' => $id, 'job_advice_room_id' => 21, 'room_id' => 101]);
+            $ids[$date] = $id;
+        }
+
+        return $ids;
+    }
+
+    private function lockedDates(array $jobs): array
+    {
+        return array_keys(array_filter($jobs, fn ($id) => $this->service()->jobBlockReason(JobSchedule::findOrFail($id), true) !== null));
+    }
+
+    /**
+     * Pak Hengky & Pak Roy 3 Des 2026: suspend 15 Des 2026 -> job >= 15 Des suspend; unsuspend
+     * 25 Mar 2027 -> job >= 25 Mar jalan lagi, job 15 Des s.d. 24 Mar tetap suspend.
+     */
+    public function test_unsuspend_date_reopens_only_jobs_from_that_date(): void
+    {
+        $jobs = $this->monthlyLobbyJobs(['2026-11-15', '2026-12-15', '2027-01-15', '2027-02-15', '2027-03-15', '2027-03-25', '2027-04-15']);
+        $contract = Contract::findOrFail(1);
+
+        $this->service()->suspend($contract, [11], '2026-12-15', 7);
+        $this->assertSame(['2026-12-15', '2027-01-15', '2027-02-15', '2027-03-15', '2027-03-25', '2027-04-15'], $this->lockedDates($jobs));
+
+        // Unsuspend dijadwalkan dari sekarang (Nov 2026) untuk 25 Mar 2027.
+        $this->assertSame(1, $this->service()->unsuspend($contract, [11], 8, '2027-03-25'));
+        $this->assertSame(['2026-12-15', '2027-01-15', '2027-02-15', '2027-03-15'], $this->lockedDates($jobs));
+
+        $row = DB::table('contract_room_suspensions')->sole();
+        $this->assertSame('2027-03-25', substr((string) $row->unsuspend_date, 0, 10));
+        $this->assertSame(8, (int) $row->unsuspended_by);
+        $this->assertSame('15/12/2026 - 24/03/2027', \App\Models\ContractRoomSuspension::findOrFail($row->id)->periodLabel());
+
+        // Setelah 25 Mar lewat, job di periode suspend tetap terkunci (tidak ikut terbuka).
+        Carbon::setTestNow('2027-04-01 09:00:00');
+        $this->assertSame(['2026-12-15', '2027-01-15', '2027-02-15', '2027-03-15'], $this->lockedDates($jobs));
+        $this->assertSame('2026-12-15', $this->service()->jobSuspensionBadge(JobSchedule::findOrFail($jobs['2027-02-15']))['since']);
+        $this->assertNull($this->service()->jobSuspensionBadge(JobSchedule::findOrFail($jobs['2027-04-15'])));
+
+        // Hari ini (1 Apr) room sudah tidak suspend: tagihan/rental jalan lagi.
+        $this->assertFalse($this->service()->isContractRoomSuspended(11));
+        $this->assertTrue($this->service()->isContractRoomSuspended(11, '2027-02-01'));
+        $this->assertSame(0, \App\Models\ContractRoomSuspension::query()->open()->count());
+        $this->assertSame(1, \App\Models\ContractRoomSuspension::query()->locksAnyJob()->count());
+    }
+
+    public function test_scheduled_unsuspend_can_be_moved_and_early_unsuspend_cancels(): void
+    {
+        $jobs = $this->monthlyLobbyJobs(['2026-12-15', '2027-01-15', '2027-02-15']);
+        $contract = Contract::findOrFail(1);
+
+        $this->service()->suspend($contract, [11], '2026-12-15', 7);
+        $this->service()->unsuspend($contract, [11], 8, '2027-02-15');
+        // Unsuspend terjadwal masih di depan: room tetap "open", tanggalnya bisa diganti.
+        $this->assertSame(1, \App\Models\ContractRoomSuspension::query()->open()->count());
+        $this->assertSame(1, $this->service()->unsuspend($contract, [11], 8, '2027-01-15'));
+        $this->assertSame(['2026-12-15'], $this->lockedDates($jobs));
+
+        // Unsuspend sebelum tanggal suspend = suspend batal seluruhnya.
+        $this->service()->suspend($contract, [12], '2027-01-01', 7);
+        $this->service()->unsuspend($contract, [12], 8, '2026-11-22');
+        $row = DB::table('contract_room_suspensions')->where('contract_room_id', 12)->sole();
+        $this->assertSame('2027-01-01', substr((string) $row->unsuspend_date, 0, 10));
+        $this->assertSame('dibatalkan', \App\Models\ContractRoomSuspension::findOrFail($row->id)->periodLabel());
+        $this->assertSame(0, \App\Models\ContractRoomSuspension::query()->where('contract_room_id', 12)->locksAnyJob()->count());
+    }
+
+    public function test_suspending_again_after_a_closed_period_starts_a_new_period(): void
+    {
+        $jobs = $this->monthlyLobbyJobs(['2026-12-15', '2027-01-15', '2027-02-15', '2027-03-15']);
+        $contract = Contract::findOrFail(1);
+
+        $this->service()->suspend($contract, [11], '2026-12-15', 7);
+        $this->service()->unsuspend($contract, [11], 8, '2027-01-15');
+        $this->assertSame(1, $this->service()->suspend($contract, [11], '2027-03-01', 7));
+
+        $this->assertSame(2, DB::table('contract_room_suspensions')->count(), 'Periode lama tidak ditimpa');
+        $this->assertSame(['2026-12-15', '2027-03-15'], $this->lockedDates($jobs));
     }
 }
