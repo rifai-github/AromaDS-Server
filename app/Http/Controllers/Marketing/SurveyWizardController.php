@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Marketing;
 
 use App\Http\Controllers\Controller;
+use App\Http\Traits\AccessControlFilterTrait;
 use App\Models\Survey;
 use App\Models\SurveyDetail;
 use App\Models\Customer;
@@ -27,6 +28,8 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 
 class SurveyWizardController extends Controller
 {
+    use AccessControlFilterTrait;
+
     private function forgetSurveyWizardCustomerCaches(): void
     {
         Cache::forget('survey-wizard:customers');
@@ -821,6 +824,8 @@ class SurveyWizardController extends Controller
         
         $customers = Customer::with('customerTaxSettings')
             ->where('name', 'like', '%' . $query . '%')
+            // Sama dengan Master Customer: hanya customer milik user/bawahannya (hirarki data).
+            ->where(fn ($q) => $this->applyCustomerAccessFilter($q, Auth::user()))
             ->orderBy('name')
             ->limit(10)
             ->get(['id', 'name', 'customer_type', 'company_type'])

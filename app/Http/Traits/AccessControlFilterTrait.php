@@ -395,6 +395,23 @@ trait AccessControlFilterTrait
     }
     
     /**
+     * Customer yang boleh dilihat user: dibuat/diubah user itu atau bawahannya, ATAU punya
+     * SQ/kontrak dengan marketing user itu atau bawahannya. Admin/Management/Hirarki
+     * Perusahaan tetap tanpa batas (applyAccessControlFilter). Dipakai Master Customer dan
+     * pilihan customer di Survey Wizard step 2 (QA 3 Des 2026: akun marketing baru melihat
+     * semua customer di survey).
+     */
+    protected function applyCustomerAccessFilter($query, $user)
+    {
+        $accessibleMarketingIds = $this->getAccessibleUserIds($user);
+
+        return $this->applyAccessControlFilter($query, $user, 'created_by', 'updated_by', null, function ($q) use ($accessibleMarketingIds) {
+            $q->orWhereHas('quotations', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds))
+                ->orWhereHas('contracts', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds));
+        }, null);
+    }
+
+    /**
      * Get all user IDs that the current user can access
      * Default: Hanya user sendiri jika tidak set hirarki
      */

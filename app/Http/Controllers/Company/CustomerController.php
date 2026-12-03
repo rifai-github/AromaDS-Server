@@ -37,21 +37,6 @@ class CustomerController extends Controller
         Cache::forget('survey-wizard:customers');
     }
 
-    /**
-     * Customer yang boleh dilihat user di Master Customer: dibuat/diubah user itu atau
-     * bawahannya, ATAU punya SQ/kontrak dengan marketing user itu atau bawahannya.
-     * Admin/Management/Hirarki Perusahaan tetap tanpa batas (applyAccessControlFilter).
-     */
-    protected function applyCustomerAccessFilter($query, $user)
-    {
-        $accessibleMarketingIds = $this->getAccessibleUserIds($user);
-
-        return $this->applyAccessControlFilter($query, $user, 'created_by', 'updated_by', null, function ($q) use ($accessibleMarketingIds) {
-            $q->orWhereHas('quotations', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds))
-                ->orWhereHas('contracts', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds));
-        }, null);
-    }
-
     public function index(Request $request)
     {
         // IMPORTANT: Remove manually handled filters from request BEFORE creating query

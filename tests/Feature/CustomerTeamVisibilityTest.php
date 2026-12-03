@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Company\CustomerController;
+use App\Http\Controllers\Marketing\SurveyWizardController;
 use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
@@ -21,7 +22,7 @@ class CustomerTeamVisibilityTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['users', 'user_access_levels', 'warehouses', 'warehouse_admins', 'branch_user', 'customers', 'quotations', 'contracts'] as $table) {
+        foreach (['users', 'user_access_levels', 'warehouses', 'warehouse_admins', 'branch_user', 'customers', 'customer_tax_settings', 'quotations', 'contracts'] as $table) {
             Schema::dropIfExists($table);
         }
         Schema::create('users', function (Blueprint $t) {
@@ -62,8 +63,18 @@ class CustomerTeamVisibilityTest extends TestCase
         Schema::create('customers', function (Blueprint $t) {
             $t->id();
             $t->string('name')->nullable();
+            $t->string('customer_type')->nullable();
+            $t->string('company_type')->nullable();
             $t->unsignedBigInteger('created_by')->nullable();
             $t->unsignedBigInteger('updated_by')->nullable();
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        Schema::create('customer_tax_settings', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('customer_id');
+            $t->string('tax_number')->nullable();
+            $t->string('tax_address')->nullable();
             $t->timestamps();
             $t->softDeletes();
         });
@@ -82,6 +93,7 @@ class CustomerTeamVisibilityTest extends TestCase
             ['id' => 855, 'name' => 'maria1'],
             ['id' => 641, 'name' => 'bawahan'],
             ['id' => 900, 'name' => 'marketing lain'],
+            ['id' => 950, 'name' => 'marketing baru'],
         ]);
         DB::table('user_access_levels')->insert([
             'user_id' => 855, 'access_type' => 'hierarchical', 'access_config' => json_encode(['subordinates' => [641]]), 'is_active' => true,
@@ -120,5 +132,22 @@ class CustomerTeamVisibilityTest extends TestCase
     public function test_subordinate_only_sees_own_quotation_customer(): void
     {
         $this->assertSame([1], $this->visibleFor(641));
+    }
+
+    /** QA 3 Des 2026: Survey Wizard step 2 dulu menampilkan semua customer untuk akun marketing baru. */
+    public function test_survey_wizard_customer_picker_follows_the_same_hierarchy(): void
+    {
+        $this->assertSame([], $this->surveyWizardCustomersFor(950), 'Marketing baru belum punya customer');
+        $this->assertSame([1], $this->surveyWizardCustomersFor(641));
+        $this->assertSame([1, 2, 4], $this->surveyWizardCustomersFor(855));
+    }
+
+    private function surveyWizardCustomersFor(int $userId): array
+    {
+        $this->actingAs(User::findOrFail($userId));
+
+        $response = app(SurveyWizardController::class)->getCustomers(\Illuminate\Http\Request::create('/', 'GET', ['q' => '']));
+
+        return collect($response->getData(true))->pluck('id')->sort()->values()->all();
     }
 }
