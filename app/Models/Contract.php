@@ -783,6 +783,55 @@ class Contract extends Model
     }
 
     /**
+     * Tim 3 Des 2026 (MARS-CA/26-12/0003): NPWP di cetakan kontrak dulu hanya contracts.npwp_number
+     * atau customers.npwp, padahal NPWP dari wizard tersimpan di Billing Group dan Customer Tax.
+     * Urutan: kontrak -> Billing Group pertama -> customer -> Customer Tax aktif.
+     */
+    public function getPrintNpwpAttribute(): ?string
+    {
+        if (filled($this->npwp_number)) {
+            return trim((string) $this->npwp_number);
+        }
+
+        $groups = $this->relationLoaded('billingGroups')
+            ? $this->billingGroups
+            : (($this->exists && \Illuminate\Support\Facades\Schema::hasTable('billing_groups')) ? $this->billingGroups()->get() : collect());
+        foreach ($groups->sortBy('id') as $group) {
+            if (filled($group->npwp)) {
+                return trim((string) $group->npwp);
+            }
+
+            $types = array_map('trim', explode(',', (string) $group->tax_type));
+            $numbers = array_map('trim', explode(',', (string) $group->tax_number));
+            $index = array_search('NPWP', array_map('strtoupper', $types), true);
+            if ($index !== false && filled($numbers[$index] ?? null)) {
+                return $numbers[$index];
+            }
+        }
+
+        if (filled($this->customer?->npwp)) {
+            return trim((string) $this->customer->npwp);
+        }
+
+        if ($this->customer_id && \Illuminate\Support\Facades\Schema::hasTable('customer_tax_settings')) {
+            $tax = \App\Models\CustomerTax::query()
+                ->where('customer_id', $this->customer_id)
+                ->where('is_active', true)
+                ->where(fn ($q) => $q->whereNull('tax_name')->orWhere('tax_name', 'like', '%NPWP%'))
+                ->whereNotNull('tax_number')
+                ->where('tax_number', '!=', '')
+                ->orderByDesc('effective_date')
+                ->orderByDesc('id')
+                ->first();
+            if ($tax) {
+                return trim((string) $tax->tax_number);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * VA customer (company_virtual_accounts aktif) di bank Billing Group pertama kontrak ini.
      */
     public function virtualAccountForBillingBank(): ?string

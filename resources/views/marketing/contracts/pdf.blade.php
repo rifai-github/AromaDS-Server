@@ -798,7 +798,7 @@
     <div class="billing-block">
         <div><span class="billing-label">Billing To</span> :</div>
         <div>&nbsp;</div>
-        <div>NPWP : {{ $contract->npwp_number ?: ($contract->customer->npwp ?? '-') }}</div>
+        <div>NPWP : {{ $contract->print_npwp ?: '-' }}</div>
         <div>{{ $billToAddress }}</div>
     </div>
 

@@ -35,6 +35,36 @@ class CompanyVirtualAccount extends Model
         'monthly_limit' => 'decimal:2'
     ];
 
+    /**
+     * Tim 3 Des 2026 (MARS-CA/26-12/0003): VA customer di bank Billing Group bisa dibuat SETELAH
+     * kontrak (menu VA, aktivasi kontrak). Dulu contracts.virtual_account tetap VA bank lain, jadi
+     * Basic Info menampilkan 2 VA dan cetakan kontrak memakai VA BCA. Kontrak customer ini yang
+     * sudah punya VA disamakan ke VA di bank Billing Group-nya (kontrak tanpa VA tidak disentuh).
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (self $account) {
+            if (! $account->customer_id || ! $account->is_active) {
+                return;
+            }
+            if (! $account->wasRecentlyCreated && ! $account->wasChanged(['is_active', 'bank_payment_id', 'account_number', 'customer_id'])) {
+                return;
+            }
+
+            try {
+                Contract::query()
+                    ->where('customer_id', $account->customer_id)
+                    ->whereNotNull('virtual_account')
+                    ->where('virtual_account', '!=', '')
+                    ->whereHas('billingGroups', fn ($q) => $q->whereNotNull('bank_name')->where('bank_name', '!=', ''))
+                    ->get()
+                    ->each(fn (Contract $contract) => $contract->syncVirtualAccountToBillingBank());
+            } catch (\Throwable $e) {
+                Log::warning('Sinkron VA kontrak gagal untuk customer '.$account->customer_id.': '.$e->getMessage());
+            }
+        });
+    }
+
     // Relationships
     public function company()
     {

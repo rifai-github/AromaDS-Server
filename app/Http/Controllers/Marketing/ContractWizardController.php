@@ -482,7 +482,12 @@ class ContractWizardController extends Controller
             $customerId = $customer->id;
 
             // Generate or Retrieve Virtual Account
-            $virtualAccountNumber = $this->getOrCreateVirtualAccount($customerId);
+            // Tim 3 Des 2026: VA awal di bank Billing Group pertama, bukan selalu bank default.
+            $billingBankPaymentId = collect($request->billing_addresses ?? [])
+                ->pluck('bank_payment')
+                ->filter()
+                ->first();
+            $virtualAccountNumber = $this->getOrCreateVirtualAccount($customerId, $billingBankPaymentId ? (int) $billingBankPaymentId : null);
             
             // Auto-detect is_contract (Target Marketing)
             $isContractTarget = false;
@@ -1308,23 +1313,47 @@ class ContractWizardController extends Controller
      * @param int $customerId
      * @return string|null
      */
-    private function getOrCreateVirtualAccount($customerId)
+    private function getOrCreateVirtualAccount($customerId, ?int $billingBankPaymentId = null)
     {
+        // Tim 3 Des 2026 (MARS-CA/26-12/0003): customer tanpa VA di bank Billing Group dulu
+        // dibuatkan VA di bank default (BCA) walau Billing Group memakai BII; saat kontrak aktif
+        // VA BII dibuat lagi, jadi customer punya 2 VA dan kontrak memakai yang salah. Kini VA
+        // dicari / dibuat di Bank Payment Billing Group bila bank itu punya nomor VA (prefix).
+        $billingBank = $billingBankPaymentId
+            ? \App\Models\BankPayment::with('bank')->where('is_active', true)->find($billingBankPaymentId)
+            : null;
+        if ($billingBank) {
+            $billingBankKey = strtolower(trim((string) ($billingBank->bank?->bank_name ?? '')));
+            $existingAtBank = \App\Models\CompanyVirtualAccount::where('customer_id', $customerId)
+                ->where('is_active', true)
+                ->with('bankPayment.bank')
+                ->orderByDesc('id')
+                ->get()
+                ->first(fn ($va) => (int) $va->bank_payment_id === (int) $billingBank->id
+                    || ($billingBankKey !== '' && strtolower(trim((string) ($va->bankPayment?->bank?->bank_name ?? ''))) === $billingBankKey));
+            if ($existingAtBank) {
+                return $existingAtBank->account_number;
+            }
+        }
+
         // 1. Check if customer already has a Virtual Account
         $existingVA = \App\Models\CompanyVirtualAccount::where('customer_id', $customerId)
             ->where('is_active', true)
             ->orderBy('created_at', 'desc')
             ->first();
 
-        if ($existingVA) {
+        if ($existingVA && ! ($billingBank && filled($billingBank->bank_va_number))) {
             \Log::info("Using existing Virtual Account for customer {$customerId}: {$existingVA->account_number}");
             return $existingVA->account_number;
         }
 
-        // 2. If not found, generate new one from Default Bank Payment
-        $defaultBank = \App\Models\BankPayment::where('is_default_va', true)
-            ->where('is_active', true)
-            ->first();
+        // 2. If not found, generate new one from the Billing Group bank (when it issues VAs),
+        //    else the Default Bank Payment
+        $defaultBank = ($billingBank && filled($billingBank->bank_va_number))
+            ? $billingBank
+            : \App\Models\BankPayment::where('is_default_va', true)
+                ->where('is_active', true)
+                ->first();
 
         if (!$defaultBank) {
             \Log::warning("No default Bank Payment found for VA generation. Customer {$customerId} will have null VA.");

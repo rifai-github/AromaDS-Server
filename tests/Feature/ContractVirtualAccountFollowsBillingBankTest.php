@@ -187,4 +187,87 @@ class ContractVirtualAccountFollowsBillingBankTest extends TestCase
         Artisan::call('contracts:sync-virtual-account-bank', ['--apply' => true]);
         $this->assertSame('00007300000', DB::table('contracts')->where('id', 13445)->value('virtual_account'));
     }
+
+    /**
+     * Tim 3 Des 2026 (MARS-CA/26-12/0003): kontrak dibuat saat customer baru punya VA BCA
+     * (bank default); VA BII dibuat sesudahnya (aktivasi kontrak / menu VA). VA kontrak harus
+     * ikut pindah ke BII, Basic Info cukup satu VA.
+     */
+    public function test_va_created_later_at_the_billing_bank_moves_the_contract_va(): void
+    {
+        DB::table('company_virtual_accounts')->where('id', 8333)->delete();
+        DB::table('contracts')->where('id', 13445)->update(['virtual_account' => '00007300000']);
+        DB::table('contracts')->insert(['id' => 13446, 'contract_number' => 'TANPA-VA', 'customer_id' => 15554, 'virtual_account' => null]);
+        DB::table('billing_groups')->insert(['id' => 13720, 'customer_id' => 15554, 'contract_id' => 13446, 'bank_name' => 'Bank BII']);
+        $this->assertSame(['00007300000'], $this->vaNumbers());
+
+        \App\Models\CompanyVirtualAccount::create([
+            'customer_id' => 15554, 'bank_payment_id' => 5, 'account_number' => '123456712', 'is_active' => true,
+        ]);
+
+        $this->assertSame('123456712', DB::table('contracts')->where('id', 13445)->value('virtual_account'));
+        $this->assertSame(['123456712'], $this->vaNumbers());
+        $this->assertNull(DB::table('contracts')->where('id', 13446)->value('virtual_account'), 'Kontrak tanpa VA tidak disentuh');
+    }
+
+    public function test_print_npwp_falls_back_to_billing_group_then_customer_tax(): void
+    {
+        $this->assertNull(Contract::find(13445)->print_npwp);
+
+        Schema::create('customer_tax_settings', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('customer_id');
+            $t->string('tax_number')->nullable();
+            $t->string('tax_name')->nullable();
+            $t->date('effective_date')->nullable();
+            $t->boolean('is_active')->default(true);
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        DB::table('customer_tax_settings')->insert(['customer_id' => 15554, 'tax_number' => '0000555777008888', 'tax_name' => 'NPWP', 'is_active' => 1]);
+        $this->assertSame('0000555777008888', Contract::find(13445)->print_npwp);
+
+        DB::table('billing_groups')->where('id', 13719)->update(['npwp' => '0011223344556677']);
+        $this->assertSame('0011223344556677', Contract::find(13445)->print_npwp);
+
+        Schema::dropIfExists('customer_tax_settings');
+    }
+
+    /** Tim 3 Des 2026: wizard dulu membuat VA BCA (default) walau Billing Group memilih BII. */
+    public function test_wizard_creates_the_first_va_at_the_billing_group_bank(): void
+    {
+        Schema::table('bank_payments', function (Blueprint $t) {
+            $t->boolean('is_active')->default(true);
+            $t->boolean('is_default_va')->default(false);
+            $t->string('bank_va_number')->nullable();
+            $t->string('start_number')->nullable();
+            $t->string('end_number')->nullable();
+            $t->integer('length')->nullable();
+        });
+        Schema::table('company_virtual_accounts', function (Blueprint $t) {
+            $t->unsignedBigInteger('company_id')->nullable();
+            $t->string('description')->nullable();
+            $t->string('notes')->nullable();
+        });
+        Schema::table('customers', function (Blueprint $t) {
+            $t->unsignedBigInteger('company_id')->nullable();
+        });
+        DB::table('bank_payments')->where('id', 47)->update(['is_default_va' => 1, 'bank_va_number' => '00007', 'start_number' => '300000', 'end_number' => '399999', 'length' => 11]);
+        DB::table('bank_payments')->where('id', 5)->update(['bank_va_number' => '1234567', 'start_number' => '11', 'length' => 9]);
+        DB::table('customers')->insert(['id' => 15563, 'name' => 'TEST Adi Vesta Indo']);
+
+        $wizard = app(\App\Http\Controllers\Marketing\ContractWizardController::class);
+        $method = new \ReflectionMethod($wizard, 'getOrCreateVirtualAccount');
+
+        $number = $method->invoke($wizard, 15563, 5);
+        $this->assertSame(5, (int) DB::table('company_virtual_accounts')->where('account_number', $number)->value('bank_payment_id'), 'VA pertama di bank BII');
+        $this->assertSame(1, DB::table('company_virtual_accounts')->where('customer_id', 15563)->count());
+
+        // Dipanggil lagi: pakai VA BII yang sudah ada, tidak membuat baru.
+        $this->assertSame($number, $method->invoke($wizard, 15563, 5));
+        $this->assertSame(1, DB::table('company_virtual_accounts')->where('customer_id', 15563)->count());
+
+        // Tanpa bank Billing Group: perilaku lama (VA yang ada).
+        $this->assertSame($number, $method->invoke($wizard, 15563, null));
+    }
 }

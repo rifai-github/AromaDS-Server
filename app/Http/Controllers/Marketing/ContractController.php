@@ -3252,6 +3252,9 @@ class ContractController extends Controller
 
                 Log::info("Virtual Account already exists for customer {$customer->name} (ID: {$customer->id}, VA ID: {$existingVA->id})");
 
+                // Tim 3 Des 2026 (MARS-CA/26-12/0003): VA kontrak dulu tetap VA bank lain.
+                $contract->syncVirtualAccountToBillingBank();
+
                 return;
             }
 
@@ -3280,6 +3283,10 @@ class ContractController extends Controller
             ]);
 
             Log::info("Virtual Account created automatically for customer {$customer->name} (VA ID: {$virtualAccount->id}, Account Number: {$accountNumber})");
+
+            // Tim 3 Des 2026 (MARS-CA/26-12/0003): VA baru di bank Billing Group dulu dibuat tapi
+            // contracts.virtual_account (dipakai cetak kontrak & invoice) tetap VA bank default.
+            $contract->syncVirtualAccountToBillingBank();
 
             return $virtualAccount;
         } catch (\Exception $e) {
