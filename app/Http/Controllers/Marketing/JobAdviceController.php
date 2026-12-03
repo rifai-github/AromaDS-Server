@@ -583,7 +583,11 @@ class JobAdviceController extends Controller
 
             // MOM14: Validation for unfinished jobs before creating JA type Change Rental or Remove
             if ($contractId && (str_contains($jaType, 'remove') || str_contains($jaType, 'change'))) {
-                $unfinishedJob = JobSchedule::findBlockingUnfinishedJob($contract->contract_number);
+                // Hanya job di ruangan yang dipilih yang menghalangi (QA 3 Des 2026).
+                $unfinishedJob = JobSchedule::findBlockingUnfinishedJob(
+                    $contract->contract_number,
+                    $this->masterRoomIdsForUnfinishedJobGuard($request->input('rooms', []), (int) $contract->id)
+                );
 
                 if ($unfinishedJob) {
                     $errorMsg = "maaf job advice untuk referensi no {$contract->contract_number} tidak dapat di buat karena masih ada pekerjaan bernomor {$unfinishedJob->job_number} yang belum selesai";
@@ -857,6 +861,33 @@ class JobAdviceController extends Controller
     private function normalizedJobAdviceType($type): string
     {
         return str_replace(' ', '_', strtolower(trim((string) $type)));
+    }
+
+    /**
+     * master_rooms.id dari ruangan kontrak yang dipilih di form, untuk guard job belum selesai.
+     * Null (cek seluruh kontrak) bila tak ada ruangan atau ada yang tak bisa dipetakan.
+     *
+     * @return array<int, int>|null
+     */
+    private function masterRoomIdsForUnfinishedJobGuard($rooms, int $contractId): ?array
+    {
+        $contractRoomIds = collect(is_array($rooms) ? $rooms : [])
+            ->map(fn ($room) => is_array($room) ? ($room['contract_room_id'] ?? null) : null);
+
+        if ($contractRoomIds->isEmpty() || $contractRoomIds->contains(fn ($id) => empty($id))) {
+            return null;
+        }
+
+        $contractRoomIds = $contractRoomIds->map(fn ($id) => (int) $id)->unique()->values();
+        $roomIds = \App\Models\ContractRoom::where('contract_id', $contractId)
+            ->whereIn('id', $contractRoomIds->all())
+            ->pluck('room_id', 'id');
+
+        if ($roomIds->count() !== $contractRoomIds->count() || $roomIds->contains(fn ($id) => empty($id))) {
+            return null;
+        }
+
+        return $roomIds->map(fn ($id) => (int) $id)->unique()->values()->all();
     }
 
     private function shouldSelectRoomsAfterJobAdviceCreate($type): bool
@@ -3674,6 +3705,25 @@ class JobAdviceController extends Controller
             ], 422);
         }
         
+        // Ruangan yang ditambahkan ke JA Remove/Ganti Rental belakangan tetap kena guard
+        // job belum selesai per ruangan, sama seperti saat JA dibuat.
+        $guardType = strtolower(str_replace(' ', '_', (string) $jobAdvice->type));
+        if ($jobAdvice->contract_id && (str_contains($guardType, 'remove') || str_contains($guardType, 'change'))) {
+            $contract = Contract::find($jobAdvice->contract_id);
+            $unfinishedJob = $contract ? JobSchedule::findBlockingUnfinishedJob(
+                $contract->contract_number,
+                $this->masterRoomIdsForUnfinishedJobGuard($request->rooms, (int) $contract->id),
+                (int) $jobAdvice->id
+            ) : null;
+
+            if ($unfinishedJob) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "Ruangan tidak dapat ditambahkan karena masih ada pekerjaan bernomor {$unfinishedJob->job_number} yang belum selesai",
+                ], 422);
+            }
+        }
+
         try {
             DB::beginTransaction();
             

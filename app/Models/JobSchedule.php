@@ -405,17 +405,47 @@ class JobSchedule extends Model
      * (status still 'scheduled'/'assign_team'/etc., never actually started) must NOT
      * count as blocking — every active contract has these queued up for months ahead,
      * so treating them as "unfinished" would block the action on virtually any contract.
+     *
+     * $roomIds (master_rooms.id) membatasi pengecekan ke ruangan yang dipilih: QA 3 Des 2026
+     * MARS-CA/26-11/0001 - Remove manual Ruang Toilet ditolak karena Remove hasil Ganti Rental
+     * di Ruang Receptionis belum selesai. Job di ruangan lain tidak menghalangi; job yang
+     * ruangannya tidak bisa diketahui tetap menghalangi. Null = seluruh kontrak (terminasi).
+     * $ignoreJobAdviceId: job milik JA itu sendiri tidak dihitung (tambah ruangan ke JA).
+     *
+     * @param  array<int, int>|null  $roomIds
      */
-    public static function findBlockingUnfinishedJob(string $contractNumber): ?self
+    public static function findBlockingUnfinishedJob(string $contractNumber, ?array $roomIds = null, ?int $ignoreJobAdviceId = null): ?self
     {
         self::reconcilePartialCompletionSourceJobs($contractNumber);
 
         $terminalStatuses = ['completed', 'done_job', 'cancelled', 'terminated', 'suspend', 'dpf'];
+        $roomIds = $roomIds === null ? null : array_values(array_unique(array_map('intval', $roomIds)));
 
         return self::where('contract_number', $contractNumber)
             ->whereNotIn('status', $terminalStatuses)
+            ->when($ignoreJobAdviceId, fn ($query) => $query->where(fn ($q) => $q->whereNull('job_advice_id')
+                ->orWhere('job_advice_id', '!=', $ignoreJobAdviceId)))
+            ->with('jobScheduleRooms:id,job_schedule_id,room_id')
             ->get()
-            ->first(fn (self $job) => self::blocksUnfinishedJobCheck($job));
+            ->first(fn (self $job) => self::blocksUnfinishedJobCheck($job)
+                && ($roomIds === null || self::unfinishedJobTouchesRooms($job, $roomIds)));
+    }
+
+    /** @param  array<int, int>  $roomIds */
+    private static function unfinishedJobTouchesRooms(self $job, array $roomIds): bool
+    {
+        $jobRoomIds = $job->jobScheduleRooms->pluck('room_id')
+            ->push($job->room_id)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique();
+
+        // Ruangan job tidak diketahui: anggap menghalangi seperti sebelumnya.
+        if ($jobRoomIds->isEmpty()) {
+            return true;
+        }
+
+        return $jobRoomIds->intersect($roomIds)->isNotEmpty();
     }
 
     private static function blocksUnfinishedJobCheck(self $job): bool
