@@ -403,7 +403,10 @@ class JobAdviceController extends Controller
     {
         \Log::info('Job Advice Store Payload:', $request->all());
 
-        if ($this->shouldSelectRoomsAfterJobAdviceCreate($request->type)) {
+        // Tim 4 Des 2026 (PDF): JA Change Rental juga dibuat header saja; ruangan dipilih di
+        // detail JA lewat Add/Choose Rooms (rental lama ikut dari kontrak).
+        if ($this->shouldSelectRoomsAfterJobAdviceCreate($request->type)
+            || $this->normalizedJobAdviceType($request->type) === 'change_rental') {
             $request->merge(['rooms' => []]);
         }
 
@@ -1275,7 +1278,7 @@ class JobAdviceController extends Controller
             }
 
             // Check approval permission
-            if (!Auth::user()->canApprove('job_advices')) {
+            if (!Auth::user()->canApproveJobAdvice($jobAdvice)) {
                 if ($request->expectsJson() || $request->ajax()) {
                     return response()->json([
                         'status' => 'error',
@@ -1438,7 +1441,7 @@ class JobAdviceController extends Controller
      */
     public function unpost(Request $request, JobAdvice $jobAdvice)
     {
-        if (!Auth::user()->canApprove('job_advices')) {
+        if (!Auth::user()->canApproveJobAdvice($jobAdvice)) {
             $message = 'Anda tidak memiliki akses untuk unpost Job Advice. Pastikan role Anda memiliki permission "Approve" untuk Job Advices.';
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json(['status' => 'error', 'message' => $message], 403);
@@ -1530,7 +1533,7 @@ class JobAdviceController extends Controller
             }
 
             // Check if user has permission to cancel (using same permission as approve)
-            if (!Auth::user()->canApprove('job_advices')) {
+            if (!Auth::user()->canApproveJobAdvice($jobAdvice)) {
                 if ($request->expectsJson() || $request->ajax()) {
                     return response()->json([
                         'status' => 'error',
@@ -1572,7 +1575,7 @@ class JobAdviceController extends Controller
 
     public function reject(Request $request, JobAdvice $jobAdvice)
     {
-        if (!Auth::user()->canApprove('job_advices')) {
+        if (!Auth::user()->canApproveJobAdvice($jobAdvice)) {
             $message = 'Anda tidak memiliki akses untuk reject Job Advice. Pastikan role Anda memiliki permission "Approve" untuk Job Advices.';
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json(['status' => 'error', 'message' => $message], 403);
@@ -4027,58 +4030,218 @@ class JobAdviceController extends Controller
 
     /**
      * Update room rental product (Change Rental Workflow)
+     *
+     * Tim 4 Des 2026 (PDF "Penyesuaian JA Change Rental"): satu rental lama (baris kontrak) bisa
+     * diganti satu atau lebih rental baru, masing-masing dengan qty, qty free dan harga yang
+     * diketik manual. Jumlah total (harga x qty) semua rental baru wajib sama persis dengan harga
+     * rental lama di kontrak. Rental baru pertama disimpan di baris JA ini, sisanya sebagai baris
+     * JA tambahan (change_parent_id). Payload lama (rental_product_id tunggal) tetap diterima.
      */
     public function updateRoomRental(Request $request, \App\Models\JobAdviceRoom $jobAdviceRoom)
     {
         $jobAdviceRoom->loadMissing('jobAdvice');
-        if ($this->normalizedJobAdviceType($jobAdviceRoom->jobAdvice?->type) !== 'change_rental') {
+        $jobAdvice = $jobAdviceRoom->jobAdvice;
+        if ($this->normalizedJobAdviceType($jobAdvice?->type) !== 'change_rental') {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Perubahan rental harus melalui JA Change Rental.',
             ], 422);
         }
 
-         $request->validate([
-            'rental_product_id' => 'required|exists:master_rentals,id',
-            'quantity' => 'nullable|integer|min:1',
-            'qty_free' => 'nullable|numeric|min:0',
+        if (strtolower((string) $jobAdvice->status) !== 'draft') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Rental hanya bisa diubah selama Job Advice masih Draft.',
+            ], 422);
+        }
+
+        if ($jobAdviceRoom->change_parent_id || $jobAdviceRoom->isChangeRentalRemovalRow()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Ubah rental lewat baris rental lama-nya.',
+            ], 422);
+        }
+
+        if (! $request->has('rentals')) {
+            // Payload lama: satu rental tanpa harga.
+            $request->merge(['rentals' => [[
+                'rental_product_id' => $request->input('rental_product_id'),
+                'quantity' => $request->input('quantity') ?: $jobAdviceRoom->quantity,
+                'qty_free' => $request->input('qty_free', $jobAdviceRoom->qty_free ?? 0),
+                'unit_price' => $request->input('unit_price'),
+            ]]]);
+        }
+
+        $request->validate([
+            'rentals' => 'required|array|min:1',
+            'rentals.*.rental_product_id' => 'required|exists:master_rentals,id',
+            'rentals.*.quantity' => 'required|integer|min:1',
+            'rentals.*.qty_free' => 'nullable|numeric|min:0',
+            'rentals.*.unit_price' => 'nullable|numeric|min:0',
+        ], [
+            'rentals.*.rental_product_id.required' => 'Rental baru wajib dipilih.',
+            'rentals.*.quantity.min' => 'Qty minimal 1.',
         ]);
 
+        $rentals = collect($request->input('rentals'))->values();
+        $priced = $rentals->contains(fn ($row) => isset($row['unit_price']) && $row['unit_price'] !== '' && $row['unit_price'] !== null);
+        $hasGroupColumns = \Illuminate\Support\Facades\Schema::hasColumn('job_advice_rooms', 'change_parent_id')
+            && \Illuminate\Support\Facades\Schema::hasColumn('job_advice_rooms', 'unit_price');
+
+        if (($priced || $rentals->count() > 1) && ! $hasGroupColumns) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Database belum di-migrate untuk harga Change Rental.',
+            ], 500);
+        }
+
+        $service = app(\App\Services\Operational\ChangeRentalCompletionService::class);
+        $oldLine = $service->oldContractLineFor($jobAdviceRoom);
+
+        if ($priced || $rentals->count() > 1) {
+            if (! $oldLine) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Rental lama di kontrak untuk baris ini tidak ditemukan.',
+                ], 422);
+            }
+
+            if ($rentals->contains(fn ($row) => ! isset($row['unit_price']) || $row['unit_price'] === '' || $row['unit_price'] === null)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Price setiap rental baru wajib diisi.',
+                ], 422);
+            }
+
+            $oldTotal = \App\Services\Operational\ChangeRentalCompletionService::contractLineTotal($oldLine);
+            $newTotal = round($rentals->sum(fn ($row) => round((float) $row['unit_price'] * (int) $row['quantity'], 2)), 2);
+            if (abs($newTotal - $oldTotal) >= 0.005) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Harga price tidak sesuai price rental lama ('.currency_symbol().' '.number_format($oldTotal, 0, ',', '.').', total baru '.currency_symbol().' '.number_format($newTotal, 0, ',', '.').').',
+                ], 422);
+            }
+        }
+
         try {
-            $oldRentalId = $jobAdviceRoom->rental_product_id;
-            $newRentalId = $request->rental_product_id;
-            $newQuantity = $request->quantity;
-            $newQtyFree = $request->qty_free;
+            DB::transaction(function () use ($jobAdviceRoom, $rentals, $priced, $hasGroupColumns, $oldLine) {
+                $masterRentals = \App\Models\MasterRental::whereIn('id', $rentals->pluck('rental_product_id'))->get()->keyBy('id');
+                $payloadFor = function (array $row) use ($masterRentals, $priced, $hasGroupColumns) {
+                    $payload = [
+                        'rental_product_id' => (int) $row['rental_product_id'],
+                        'rental_name' => $masterRentals[(int) $row['rental_product_id']]->rental_name ?? null,
+                        'quantity' => (int) $row['quantity'],
+                        'qty_free' => max(0, (float) ($row['qty_free'] ?? 0)),
+                        'updated_by' => Auth::id(),
+                    ];
+                    if ($hasGroupColumns) {
+                        $payload['unit_price'] = $priced ? round((float) $row['unit_price'], 2) : null;
+                    }
 
-            $updateData = [
-                'rental_product_id' => $newRentalId
-            ];
+                    return array_filter($payload, fn ($value, $key) => $key !== 'rental_name' || $value !== null, ARRAY_FILTER_USE_BOTH);
+                };
 
-            // Update quantity jika dikirim
-            if ($newQuantity) {
-                $updateData['quantity'] = $newQuantity;
-            }
-            if ($request->has('qty_free') && \Illuminate\Support\Facades\Schema::hasColumn('job_advice_rooms', 'qty_free')) {
-                $updateData['qty_free'] = max(0, (float) $newQtyFree);
-            }
+                $before = $hasGroupColumns
+                    ? \App\Models\JobAdviceRoom::where('change_parent_id', $jobAdviceRoom->id)->get()
+                    : collect();
 
-            $jobAdviceRoom->update($updateData);
-            
-            \Log::info("Job Advice Room {$jobAdviceRoom->id} updated. Rental: {$oldRentalId} -> {$newRentalId}, Qty: " . ($newQuantity ?? 'unchanged'));
-            
+                $primaryPayload = $payloadFor($rentals->first());
+                if ($oldLine && \Illuminate\Support\Facades\Schema::hasColumn('job_advice_rooms', 'change_snapshot')) {
+                    $oldLine->loadMissing('masterRental');
+                    $primaryPayload['change_snapshot'] = [
+                        'contract_rental_id' => $oldLine->id,
+                        'rental_product_id' => $oldLine->master_rental_id,
+                        'rental_name' => $oldLine->masterRental?->rental_name,
+                        'quantity' => (float) $oldLine->quantity,
+                        'qty_free' => (float) ($oldLine->qty_free ?? 0),
+                        'unit_price' => (float) ($oldLine->unit_price ?? 0),
+                        'total_price' => \App\Services\Operational\ChangeRentalCompletionService::contractLineTotal($oldLine),
+                    ];
+                }
+                $jobAdviceRoom->update($primaryPayload);
+
+                if (! $hasGroupColumns) {
+                    return;
+                }
+
+                // Rental baru tambahan disusun ulang dari isian modal.
+                foreach ($before as $child) {
+                    $child->forceDelete();
+                }
+
+                foreach ($rentals->slice(1) as $row) {
+                    $child = $jobAdviceRoom->replicate([
+                        'contract_rental_id',
+                        'change_snapshot',
+                        'install_job_schedule_id',
+                        'service_job_schedule_id',
+                        'remove_job_schedule_id',
+                        'existing_unit_on_wall_id',
+                        'notes',
+                    ]);
+                    $child->fill($payloadFor($row));
+                    $child->change_parent_id = $jobAdviceRoom->id;
+                    $child->created_by = Auth::id();
+                    $child->save();
+                }
+            });
+
+            \Log::info("Job Advice Room {$jobAdviceRoom->id} change rental saved", ['rentals' => $rentals->all()]);
+
             return response()->json([
                 'status' => 'success',
-                'message' => 'Rental dan Quantity berhasil diubah.'
+                'message' => 'Perubahan rental berhasil disimpan.',
             ]);
         } catch (\Exception $e) {
-             \Log::error("Failed to update room rental: " . $e->getMessage());
-             return response()->json([
+            \Log::error('Failed to update room rental: '.$e->getMessage());
+
+            return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal mengubah rental: ' . $e->getMessage()
+                'message' => 'Gagal mengubah rental: '.$e->getMessage(),
             ], 500);
         }
     }
-    
+
+    /**
+     * Data modal Change Rental: rental lama dari kontrak + rental baru yang sudah diisi.
+     */
+    public function roomRentalChangeData(\App\Models\JobAdviceRoom $jobAdviceRoom)
+    {
+        $jobAdviceRoom->loadMissing(['jobAdvice', 'rentalProduct']);
+        if ($this->normalizedJobAdviceType($jobAdviceRoom->jobAdvice?->type) !== 'change_rental') {
+            return response()->json(['status' => 'error', 'message' => 'Bukan JA Change Rental.'], 422);
+        }
+
+        $service = app(\App\Services\Operational\ChangeRentalCompletionService::class);
+        $oldLine = $service->oldContractLineFor($jobAdviceRoom);
+        $oldLine?->loadMissing('masterRental');
+
+        $newRows = $service->newRentalRows($jobAdviceRoom)->map(fn ($row) => [
+            'rental_product_id' => $row->rental_product_id,
+            'rental_name' => $row->rentalProduct?->rental_name ?? $row->rental_name,
+            'quantity' => (int) $row->quantity,
+            'qty_free' => (float) ($row->qty_free ?? 0),
+            'unit_price' => $row->unit_price !== null ? (float) $row->unit_price : null,
+        ])->values();
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'old' => $oldLine ? [
+                    'contract_rental_id' => $oldLine->id,
+                    'rental_product_id' => $oldLine->master_rental_id,
+                    'rental_name' => $oldLine->masterRental?->rental_name,
+                    'quantity' => (float) $oldLine->quantity,
+                    'qty_free' => (float) ($oldLine->qty_free ?? 0),
+                    'unit_price' => (float) ($oldLine->unit_price ?? 0),
+                    'total_price' => \App\Services\Operational\ChangeRentalCompletionService::contractLineTotal($oldLine),
+                ] : null,
+                'new' => $newRows,
+                'editable' => strtolower((string) $jobAdviceRoom->jobAdvice?->status) === 'draft',
+            ],
+        ]);
+    }
+
     /**
      * Get marketing users list for dropdown
      * MOM13: Load ALL marketing users, not just current user

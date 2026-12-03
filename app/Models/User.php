@@ -775,6 +775,41 @@ class User extends Authenticatable
      * @param  string  $module  Module name (surveys, quotations, contracts, job_advices, contract_files)
      * @return bool
      */
+    /**
+     * Tim 4 Des 2026: izin approve Job Advice per tipe. Izin lama "Approve" Job Advices tetap
+     * berarti semua tipe; role khusus cukup diberi izin tipe tertentu, mis.
+     * marketing.job-advice-type-change-rental.approve.
+     */
+    public const JOB_ADVICE_APPROVAL_TYPES = [
+        'install' => 'Install',
+        'install_free' => 'Install Free',
+        'remove' => 'Remove',
+        'extra' => 'Extra',
+        'change_rental' => 'Change Rental',
+        'complain' => 'Complain',
+    ];
+
+    public static function jobAdviceTypeApprovalPermission(?string $type): ?string
+    {
+        $type = str_replace([' ', '-'], '_', strtolower(trim((string) $type)));
+        if (! array_key_exists($type, self::JOB_ADVICE_APPROVAL_TYPES)) {
+            return null;
+        }
+
+        return 'marketing.job-advice-type-'.str_replace('_', '-', $type).'.approve';
+    }
+
+    public function canApproveJobAdvice($jobAdvice): bool
+    {
+        if ($this->canApprove('job_advices')) {
+            return true;
+        }
+
+        $permission = self::jobAdviceTypeApprovalPermission($jobAdvice?->type);
+
+        return $permission !== null && $this->hasPermission($permission);
+    }
+
     public function canApprove($module)
     {
         // Admin sistem & Management selalu boleh approve (sama seperti short-circuit CheckPermission).

@@ -64,7 +64,12 @@ class ChangeRentalCompletionService
 
     public const KIND_RENTAL = 'rental';
 
+    /** Tim 4 Des 2026 (PDF): rental lama diganti seluruhnya oleh satu/lebih rental baru berharga. */
+    public const KIND_REPLACE = 'replace';
+
     private ?bool $pivotAvailable = null;
+
+    private ?bool $groupColumnsAvailable = null;
 
     public function __construct(private DocumentNumberService $documentNumberService) {}
 
@@ -86,6 +91,60 @@ class ChangeRentalCompletionService
         $jaType = strtolower(trim(str_replace([' ', '-'], '_', (string) ($jobAdvice->type ?? ''))));
 
         return $jaType === 'change_rental';
+    }
+
+    /**
+     * Baris kontrak (rental lama) yang diganti oleh baris JA Change Rental ini.
+     */
+    public function oldContractLineFor(JobAdviceRoom $jaRoom): ?ContractRental
+    {
+        $jaRoom->loadMissing(['jobAdvice', 'contractRoom']);
+        $roomId = $jaRoom->contractRoom?->room_id;
+        if (! $jaRoom->jobAdvice?->contract_id || ! $roomId) {
+            return null;
+        }
+
+        return $this->sourceContractRental($jaRoom->jobAdvice, $jaRoom, (int) $roomId);
+    }
+
+    /** Harga rental lama = total baris kontrak (fallback harga satuan x qty). */
+    public static function contractLineTotal(?ContractRental $line): float
+    {
+        if (! $line) {
+            return 0.0;
+        }
+
+        $total = (float) ($line->total_price ?? 0);
+
+        return round($total > 0 ? $total : (float) ($line->unit_price ?? 0) * (float) ($line->quantity ?? 0), 2);
+    }
+
+    /**
+     * Rental baru dari satu baris JA Change Rental: baris utama + baris tambahan.
+     *
+     * @return Collection<int, JobAdviceRoom>
+     */
+    public function newRentalRows(JobAdviceRoom $jaRoom): Collection
+    {
+        $rows = collect([$jaRoom]);
+        if ($this->groupColumnsAvailable()) {
+            $rows = $rows->merge(JobAdviceRoom::with('rentalProduct')->where('change_parent_id', $jaRoom->id)->orderBy('id')->get());
+        }
+
+        return $rows->values();
+    }
+
+    /** Baris JA ini diisi lewat modal Change Rental baru (berharga / punya rental tambahan). */
+    private function isPricedChange(JobAdviceRoom $jaRoom): bool
+    {
+        return $this->groupColumnsAvailable()
+            && ($jaRoom->unit_price !== null || JobAdviceRoom::where('change_parent_id', $jaRoom->id)->exists());
+    }
+
+    private function groupColumnsAvailable(): bool
+    {
+        return $this->groupColumnsAvailable ??= Schema::hasColumn('job_advice_rooms', 'change_parent_id')
+            && Schema::hasColumn('job_advice_rooms', 'unit_price');
     }
 
     /**
@@ -133,7 +192,7 @@ class ChangeRentalCompletionService
                         $roomId,
                         max(1, (int) ($newJaRoom->quantity ?: 1)),
                         true,
-                        $kind === self::KIND_QUANTITY ? $contractRental : null
+                        in_array($kind, [self::KIND_QUANTITY, self::KIND_REPLACE], true) ? $contractRental : null
                     );
                 });
             } catch (\Throwable $e) {
@@ -270,6 +329,11 @@ class ChangeRentalCompletionService
                     continue;
                 }
 
+                // Rental baru tambahan ikut diproses lewat baris JA utamanya.
+                if ($jaRoom->change_parent_id) {
+                    continue;
+                }
+
                 $roomId = $jaRoom->contractRoom?->room_id ?? $jaRoom->room_id ?? $scheduleRoom->room_id;
                 if ($roomId) {
                     $result[] = [$jaRoom, (int) $roomId];
@@ -333,7 +397,12 @@ class ChangeRentalCompletionService
 
         $oldRentalId = $oldRental?->id;
 
-        if ($kind === self::KIND_QUANTITY) {
+        if ($kind === self::KIND_REPLACE) {
+            // Tim 4 Des 2026 (PDF): baris kontrak lama diganti seluruhnya oleh rental baru
+            // berharga. Baris kontraknya dipakai untuk rental baru pertama, rental tambahan
+            // mendapat baris kontrak sendiri.
+            $lines = $this->replaceContractLine($jobAdvice, $roomId, $contractRental, $newJaRoom);
+        } elseif ($kind === self::KIND_QUANTITY) {
             // Rental sama, hanya qty yang berubah (contoh 2 → 1): semua unit lama ditarik RV,
             // CU memasang qty baru; baris kontraknya cukup ganti qty.
             $quantity = max(0, (float) ($newJaRoom->quantity ?? 0));
@@ -381,7 +450,7 @@ class ChangeRentalCompletionService
                 $roomId,
                 max(1, (int) ($newJaRoom->quantity ?: 1)),
                 false,
-                $kind === self::KIND_QUANTITY ? $contractRental : null
+                in_array($kind, [self::KIND_QUANTITY, self::KIND_REPLACE], true) ? $contractRental : null
             );
         } else {
             Log::warning("Change Rental job {$job->job_number}: could not identify the replaced rental for room {$roomId}. No Remove job created.");
@@ -401,7 +470,7 @@ class ChangeRentalCompletionService
             'Change Rental job %s: room %d %s rental %s to %s%s.',
             $job->job_number,
             $roomId,
-            $kind === self::KIND_QUANTITY ? 'changed the quantity of' : 'moved from',
+            $kind === self::KIND_QUANTITY ? 'changed the quantity of' : ($kind === self::KIND_REPLACE ? 'replaced' : 'moved from'),
             $oldRental?->rental_name ?? '(unknown)',
             $kind === self::KIND_QUANTITY ? (float) $newJaRoom->quantity.' unit(s)' : $newRental->rental_name,
             $removeJob ? ", Remove job {$removeJob->job_number}" : ''
@@ -414,6 +483,17 @@ class ChangeRentalCompletionService
      */
     private function changeKind(JobAdviceRoom $newJaRoom, MasterRental $newRental, ?ContractRental $contractRental, ?MasterRental $oldRental): string
     {
+        if ($contractRental && $this->isPricedChange($newJaRoom)) {
+            $rows = $this->newRentalRows($newJaRoom);
+            $unchanged = $rows->count() === 1
+                && (int) $contractRental->master_rental_id === (int) $newRental->id
+                && abs((float) $contractRental->quantity - (float) $newJaRoom->quantity) < 0.0001
+                && abs((float) ($contractRental->qty_free ?? 0) - (float) ($newJaRoom->qty_free ?? 0)) < 0.0001
+                && ($newJaRoom->unit_price === null || abs((float) $contractRental->unit_price - (float) $newJaRoom->unit_price) < 0.005);
+
+            return $unchanged ? self::KIND_NONE : self::KIND_REPLACE;
+        }
+
         if (! $oldRental || (int) $oldRental->id !== (int) $newRental->id) {
             return self::KIND_RENTAL;
         }
@@ -754,6 +834,51 @@ class ChangeRentalCompletionService
     }
 
     /**
+     * Tim 4 Des 2026 (PDF): rental lama diganti rental baru (1 atau lebih) dengan harga yang
+     * diketik di JA. Baris kontrak lama dipakai untuk rental baru pertama; rental tambahan
+     * mendapat baris kontrak baru, yang id-nya disimpan ke baris JA-nya.
+     *
+     * @return list<ContractRental>
+     */
+    private function replaceContractLine(JobAdvice $jobAdvice, int $roomId, ?ContractRental $contractRental, JobAdviceRoom $newJaRoom): array
+    {
+        $lines = [];
+        foreach ($this->newRentalRows($newJaRoom) as $index => $row) {
+            $quantity = max(0, (float) ($row->quantity ?? 0));
+            $unitPrice = (float) ($row->unit_price ?? $contractRental?->unit_price ?? 0);
+            $payload = [
+                'master_rental_id' => $row->rental_product_id,
+                'quantity' => $quantity,
+                'qty_free' => max(0, (float) ($row->qty_free ?? 0)),
+                'unit_price' => $unitPrice,
+                'total_price' => round($unitPrice * $quantity, 2),
+                'updated_by' => $this->actorId(),
+            ];
+
+            if ($index === 0 && $contractRental) {
+                if ((int) $contractRental->master_rental_id !== (int) $row->rental_product_id) {
+                    // Alias lama menamai rental lama.
+                    $payload['rental_alias'] = null;
+                }
+                $contractRental->update($payload);
+                $lines[] = $contractRental->fresh();
+
+                continue;
+            }
+
+            $line = ContractRental::create(array_merge($payload, [
+                'contract_id' => $jobAdvice->contract_id,
+                'room_id' => $roomId,
+                'created_by' => $this->actorId(),
+            ]));
+            $row->forceFill(['contract_rental_id' => $line->id])->save();
+            $lines[] = $line;
+        }
+
+        return $lines;
+    }
+
+    /**
      * Point the contract at the new rental. The contract row is updated in place: it is
      * what invoicing reads for the NEXT period, and already-issued invoices keep their own
      * snapshot in invoice_rental_details.
@@ -1067,7 +1192,7 @@ class ChangeRentalCompletionService
             'internal_notes' => sprintf(
                 'Auto-created Remove job for rental "%s" %s by Change Rental %s (JA %s). %s%s',
                 $oldRental->rental_name,
-                $wholeLine ? 'quantity change' : 'replaced',
+                $wholeLine ? 'replaced (all units)' : 'replaced',
                 $changeJob->job_number,
                 $jobAdvice->job_advice_number,
                 $this->changeMarker($newJaRoom),

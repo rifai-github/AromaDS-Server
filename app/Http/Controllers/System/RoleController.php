@@ -468,6 +468,9 @@ class RoleController extends Controller
                          $resourceLabel = 'Contracts';
                     } elseif ($cleanResource === 'pipeline') {
                          $resourceLabel = 'Pipeline';
+                    } elseif (str_starts_with($cleanResource, 'job-advice-type-')) {
+                         // Tim 4 Des 2026: approve Job Advice per tipe.
+                         $resourceLabel = 'Job Advice Approval - '.ucwords(str_replace('-', ' ', substr($cleanResource, strlen('job-advice-type-'))));
                     } elseif ($fullResourceName === 'system.dashboard') {
                          // Audit Master Role 27 Nov 2026: izin Dashboard utama (/dashboard).
                          $resourceLabel = 'Dashboard Utama (Main Dashboard)';

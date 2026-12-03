@@ -145,7 +145,7 @@
                                 </button>
                             @elseif($jobAdvice->status === 'waiting_for_approval')
                                 @php
-                                    $canApproveJobAdvice = auth()->user()->canApprove('job_advices');
+                                    $canApproveJobAdvice = auth()->user()->canApproveJobAdvice($jobAdvice);
                                 @endphp
                                 @if($canApproveJobAdvice)
                                     {{-- UAT 18 Nov: kembalikan ke Draft agar bisa diedit sebelum approve/cancel. --}}
@@ -537,7 +537,30 @@
                         <div class="card-header" style="background-color: #f8f9fa; border-bottom: 2px solid #1e3a8a;">
                             <h5 class="card-title mb-0" style="color: #1e3a8a;">
                                 <i class="fas fa-boxes me-2"></i>
-                                Job Advice Rentals ({{ $jobAdvice->rooms->count() }})
+                                @php
+                                    // Tim 4 Des 2026: di JA Change Rental, rental baru tambahan dan baris
+                                    // "Rental lama" untuk job Remove ditampilkan di dalam baris rental lamanya
+                                    // (dulu tampil sebagai baris sendiri sehingga daftarnya terlihat dobel).
+                                    $isChangeRentalJa = strtolower(str_replace(' ', '_', (string) $jobAdvice->type)) === 'change_rental';
+                                    $crService = $isChangeRentalJa ? app(\App\Services\Operational\ChangeRentalCompletionService::class) : null;
+                                    $crHiddenRowIds = [];
+                                    $crRemovalsByParent = [];
+                                    if ($isChangeRentalJa) {
+                                        foreach ($jobAdvice->rooms ?? [] as $crRow) {
+                                            if ($crRow->change_parent_id) {
+                                                $crHiddenRowIds[$crRow->id] = true;
+                                            } elseif ($crRow->isChangeRentalRemovalRow()) {
+                                                $crHiddenRowIds[$crRow->id] = true;
+                                                $crRemoveJob = $crRow->remove_job_schedule_id ? \App\Models\JobSchedule::find($crRow->remove_job_schedule_id) : null;
+                                                if ($crRemoveJob && preg_match('/\[change-rental-room:(\d+)\]/', (string) $crRemoveJob->internal_notes, $crMatch)) {
+                                                    $crRemovalsByParent[(int) $crMatch[1]][] = ['row' => $crRow, 'job' => $crRemoveJob];
+                                                }
+                                            }
+                                        }
+                                    }
+                                    $crRowNo = 0;
+                                @endphp
+                                Job Advice Rentals ({{ ($jobAdvice->rooms ?? collect())->count() - count($crHiddenRowIds) }})
                             </h5>
                         </div>
                         <div class="card-body p-0">
@@ -569,7 +592,11 @@
                                     </thead>
                                     <tbody>
                                         @forelse($jobAdvice->rooms ?? [] as $index => $jaRoom)
+                                        @if(isset($crHiddenRowIds[$jaRoom->id]))
+                                            @continue
+                                        @endif
                                         @php
+                                            $crRowNo++;
                                             // MOM9: Handle both contract room and quotation room
                                             $contractRoom = $jaRoom->contractRoom ?? null;
                                             $quotationRoom = $jaRoom->quotationRoom ?? null;
@@ -715,29 +742,72 @@
                                             }
                                         @endphp
                                         <tr>
-                                            <td class="text-center">{{ $index + 1 }}</td>
+                                            <td class="text-center">{{ $crRowNo }}</td>
                                             <td>{{ $jobAdvice->job_advice_number ?? 'N/A' }}</td>
                                             <td>{{ $roomName }}</td>
                                             <td>{{ ucfirst($jobAdvice->type) }}</td>
                                             <td>
-                                                @if(strtolower($jobAdvice->type) === 'change_rental')
-                                                    <div>
-                                                        <div class="mb-1">
-                                                            <small class="text-muted">Current:</small><br>
-                                                            <span class="badge bg-secondary text-wrap text-start" style="width: 100%;">
-                                                                {{ optional($contractRoom->rentalProduct)->rental_name ?? 'N/A' }}
-                                                            </span>
+                                                @if($isChangeRentalJa)
+                                                    @php
+                                                        $crNewRows = $crService->newRentalRows($jaRoom);
+                                                        $crSnapshot = $jaRoom->change_snapshot;
+                                                        $crRemovals = $crRemovalsByParent[$jaRoom->id] ?? [];
+                                                        $crOld = null;
+                                                        if (is_array($crSnapshot) && $crSnapshot) {
+                                                            $crOld = $crSnapshot;
+                                                        } elseif ($jobAdvice->status === 'draft' && ($crLine = $crService->oldContractLineFor($jaRoom))) {
+                                                            $crOld = [
+                                                                'rental_name' => $crLine->masterRental?->rental_name,
+                                                                'quantity' => (float) $crLine->quantity,
+                                                                'qty_free' => (float) ($crLine->qty_free ?? 0),
+                                                                'unit_price' => (float) ($crLine->unit_price ?? 0),
+                                                                'total_price' => \App\Services\Operational\ChangeRentalCompletionService::contractLineTotal($crLine),
+                                                            ];
+                                                        } elseif ($crRemovals) {
+                                                            $crRemovalRow = $crRemovals[0]['row'];
+                                                            $crOld = [
+                                                                'rental_name' => $crRemovalRow->rentalProduct?->rental_name ?? $crRemovalRow->rental_name,
+                                                                'quantity' => (float) $crRemovalRow->quantity,
+                                                                'qty_free' => (float) ($crRemovalRow->qty_free ?? 0),
+                                                            ];
+                                                        } else {
+                                                            $crOld = ['rental_name' => optional($contractRoom?->rentalProduct)->rental_name];
+                                                        }
+                                                        $crNewTotal = $crNewRows->sum(fn ($r) => $r->unit_price !== null ? round((float) $r->unit_price * (int) $r->quantity, 2) : 0);
+                                                        $crHasPrice = $crNewRows->contains(fn ($r) => $r->unit_price !== null);
+                                                        $crFmt = fn ($v) => currency_symbol().' '.number_format((float) $v, 0, ',', '.');
+                                                    @endphp
+                                                    <div style="min-width: 260px;">
+                                                        <div class="mb-2 p-2 rounded" style="background:#f1f3f5;">
+                                                            <small class="text-muted fw-bold">Rental Lama:</small><br>
+                                                            <span>{{ $crOld['rental_name'] ?? 'N/A' }}</span><br>
+                                                            <small class="text-muted">
+                                                                Qty {{ isset($crOld['quantity']) ? (float) $crOld['quantity'] : '-' }} · Free {{ isset($crOld['qty_free']) ? (float) $crOld['qty_free'] : '-' }}
+                                                                @isset($crOld['total_price']) · Price {{ $crFmt($crOld['total_price']) }} @endisset
+                                                            </small>
+                                                            @foreach($crRemovals as $crRemoval)
+                                                                <br><small class="text-danger"><i class="fas fa-minus-circle me-1"></i>Dicabut: {{ $crRemoval['job']->job_number }} ({{ $crRemoval['job']->status }})</small>
+                                                            @endforeach
                                                         </div>
-                                                        <div class="mb-1">
-                                                            <small class="text-muted">New:</small><br>
-                                                            <span class="badge bg-success text-wrap text-start" style="width: 100%;">
-                                                                {{ optional($jaRoom->rentalProduct)->rental_name ?? 'Not Selected' }}
-                                                            </span>
+                                                        <div class="mb-1 p-2 rounded" style="background:#e8f5e9;">
+                                                            <small class="text-muted fw-bold">Rental Baru:</small>
+                                                            @foreach($crNewRows as $crNew)
+                                                                <div class="{{ $loop->first ? '' : 'border-top mt-1 pt-1' }}">
+                                                                    <span>{{ $crNew->rentalProduct?->rental_name ?? $crNew->rental_name ?? 'Not Selected' }}</span><br>
+                                                                    <small class="text-muted">
+                                                                        Qty {{ (int) $crNew->quantity }} · Free {{ (float) ($crNew->qty_free ?? 0) }}
+                                                                        @if($crNew->unit_price !== null) · Price {{ $crFmt($crNew->unit_price) }} · Total {{ $crFmt((float) $crNew->unit_price * (int) $crNew->quantity) }} @endif
+                                                                    </small>
+                                                                </div>
+                                                            @endforeach
+                                                            @if($crHasPrice)
+                                                                <div class="border-top mt-1 pt-1"><small class="fw-bold">Total Price Baru: {{ $crFmt($crNewTotal) }}</small></div>
+                                                            @endif
                                                         </div>
                                                         @if($jobAdvice->status === 'draft')
-                                                            <span class="badge bg-primary mt-1 w-100 p-2 rounded-pill text-uppercase" 
+                                                            <span class="badge bg-primary mt-1 w-100 p-2 rounded-pill text-uppercase"
                                                                   style="cursor: pointer; display: inline-block; box-shadow: 0 2px 4px rgba(0,0,0,0.1); background-color: #0d6efd !important; color: white !important;"
-                                                                  onclick="openChangeRentalModal({{ $jaRoom->id }}, {{ $jaRoom->rental_product_id ?? 'null' }}, {{ $displayQty }}, {{ $displayQtyFree }})"
+                                                                  onclick="openChangeRentalModal({{ $jaRoom->id }})"
                                                                   title="Change Rental">
                                                                 <i class="fas fa-exchange-alt me-1"></i> Change Rental
                                                             </span>
@@ -747,8 +817,8 @@
                                                     {{ $rentalName }}
                                                 @endif
                                             </td>
-                                            <td class="text-center">{{ $displayQty }}</td>
-                                            <td class="text-center">{{ $displayQtyFree }}</td>
+                                            <td class="text-center">{{ $isChangeRentalJa ? $crNewRows->sum(fn ($r) => (int) $r->quantity) : $displayQty }}</td>
+                                            <td class="text-center">{{ $isChangeRentalJa ? $crNewRows->sum(fn ($r) => (float) ($r->qty_free ?? 0)) : $displayQtyFree }}</td>
                                             <td>{{ $customer?->name ?? 'N/A' }}</td>
                                             <td>{{ $building?->building_name ?? 'N/A' }}</td>
                                             <td>{{ $room?->room_type ?? $roomSpecs['room_type'] ?? 'N/A' }}</td>
@@ -1799,106 +1869,240 @@ function openEditModal() {
 </script>
 <script>
 // Change Rental (Old vs New)
-function openChangeRentalModal(roomId, currentRentalId, currentQty = 1, currentQtyFree = 0) { // Default qty 1
-    // 1. Fetch rental products for dropdown
+// Tim 4 Des 2026 (PDF "Penyesuaian JA Change Rental"): rental lama (read-only, dari kontrak) +
+// satu atau lebih rental baru dengan harga manual. Simpan hanya bila total semua rental baru
+// sama persis dengan price rental lama.
+function crEscape(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
+function crRupiah(value) {
+    return @json(currency_symbol()) + ' ' + Math.round(Number(value) || 0).toLocaleString('id-ID');
+}
+
+function openChangeRentalModal(roomId) {
     Swal.fire({
-        title: 'Loading Rentals...',
-        html: 'Mengambil daftar rental...',
+        title: 'Loading...',
+        html: 'Mengambil data rental...',
         allowOutsideClick: false,
-        didOpen: () => {
-            Swal.showLoading();
-        }
+        didOpen: () => Swal.showLoading()
     });
 
-    fetch('/warehouse/rental-products/dropdown', {
-        headers: {
-            'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
+    const headers = {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+    };
+
+    Promise.all([
+        fetch('/warehouse/rental-products/dropdown', { headers }).then(r => r.json()),
+        fetch(`/marketing/job-advices/rooms/${roomId}/change-rental-data`, { headers }).then(r => r.json())
+    ])
+    .then(([rentalData, changeData]) => {
         let rentals = [];
-        // Data format check: usually {status: 'success', data: [...]}
-        if (data.status === 'success' && Array.isArray(data.data)) {
-            rentals = data.data;
-        } else if (Array.isArray(data)) {
-            rentals = data; 
-        } else if (data.data && Array.isArray(data.data)) {
-            rentals = data.data; // Handle potential paginated response structure
+        if (Array.isArray(rentalData)) {
+            rentals = rentalData;
+        } else if (rentalData && Array.isArray(rentalData.data)) {
+            rentals = rentalData.data;
         } else {
             throw new Error('Format data rental tidak valid');
         }
+        if (!changeData || changeData.status !== 'success') {
+            throw new Error(changeData?.message || 'Data rental lama tidak bisa dimuat');
+        }
 
-        // Build options
-        let optionsHtml = '<option value="">-- Pilih Rental Baru --</option>';
-        rentals.forEach(r => {
-            const selected = (r.id == currentRentalId) ? 'selected' : '';
-            optionsHtml += `<option value="${r.id}" ${selected}>${r.rental_name}</option>`;
-        });
+        const old = changeData.data.old;
+        if (!old) {
+            throw new Error('Rental lama di kontrak untuk baris ini tidak ditemukan.');
+        }
+        const oldTotal = Number(old.total_price) || 0;
+        const rentalOptions = rentals.map(r => `<option value="${r.id}">${crEscape(r.rental_name)}</option>`).join('');
+
+        let initialRows = (changeData.data.new || []).map(row => ({
+            rental_product_id: row.rental_product_id,
+            quantity: row.quantity || 1,
+            qty_free: row.qty_free || 0,
+            unit_price: row.unit_price
+        }));
+        if (!initialRows.length) {
+            initialRows = [{ rental_product_id: old.rental_product_id, quantity: old.quantity || 1, qty_free: old.qty_free || 0, unit_price: null }];
+        }
 
         const contentHtml = `
-            <div class="mb-3 text-start">
-                <label class="form-label fw-bold">Pilih Rental Baru</label>
-                <select id="new_rental_select" class="form-select swal2-select" style="width: 100%;">
-                    ${optionsHtml}
-                </select>
-                <small class="text-muted">Pilih rental pengganti untuk ruangan ini.</small>
-            </div>
-            <div class="mb-3 text-start">
-                <label class="form-label fw-bold">Quantity (Qty)</label>
-                <input type="number" id="new_rental_qty" class="form-control" value="${currentQty}" min="1">
-                <small class="text-muted text-danger">Perubahan Qty akan mempengaruhi Invoice bulan berikutnya.</small>
-            </div>
-            <div class="mb-3 text-start">
-                <label class="form-label fw-bold">Qty Free</label>
-                <input type="number" id="new_rental_qty_free" class="form-control" value="${currentQtyFree}" min="0">
+            <div class="text-start cr-modal" style="max-width: 100%; overflow-x: hidden;">
+                <div class="fw-bold mb-2">Data Rental Lama</div>
+                <div class="row g-2 mb-2">
+                    <div class="col-12">
+                        <label class="form-label small mb-1">Rental</label>
+                        <input type="text" class="form-control form-control-sm" value="${crEscape(old.rental_name)}" readonly style="background:#e9ecef;">
+                    </div>
+                    <div class="col-6 col-sm-4">
+                        <label class="form-label small mb-1">Qty</label>
+                        <input type="text" class="form-control form-control-sm" value="${old.quantity}" readonly style="background:#e9ecef;">
+                    </div>
+                    <div class="col-6 col-sm-4">
+                        <label class="form-label small mb-1">Qty Free</label>
+                        <input type="text" class="form-control form-control-sm" value="${old.qty_free}" readonly style="background:#e9ecef;">
+                    </div>
+                    <div class="col-12 col-sm-4">
+                        <label class="form-label small mb-1">Price</label>
+                        <input type="text" class="form-control form-control-sm" value="${crRupiah(oldTotal)}" readonly style="background:#e9ecef;">
+                    </div>
+                </div>
+                <hr>
+                <div class="fw-bold mb-2">Data Rental Baru</div>
+                <div id="cr_new_rows"></div>
+                <button type="button" class="btn btn-outline-primary btn-sm mt-1" id="cr_add_row">
+                    <i class="fas fa-plus me-1"></i> Add New Rental
+                </button>
+                <div class="mt-3 p-2 rounded" style="background:#f8f9fa;">
+                    <div class="d-flex justify-content-between"><span>Price Rental Lama</span><strong>${crRupiah(oldTotal)}</strong></div>
+                    <div class="d-flex justify-content-between"><span>Total Price Rental Baru</span><strong id="cr_new_total">${crRupiah(0)}</strong></div>
+                    <div id="cr_total_error" class="text-danger small mt-1" style="display:none;">harga price tidak sesuai price rental lama</div>
+                </div>
             </div>
         `;
+
+        const rowHtml = (index) => `
+            <div class="cr-row border rounded p-2 mb-2" data-index="${index}">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <small class="fw-bold cr-row-title">Rental Baru</small>
+                    <button type="button" class="btn btn-link btn-sm text-danger p-0 cr-remove-row" title="Hapus rental ini"><i class="fas fa-trash"></i></button>
+                </div>
+                <div class="mb-2">
+                    <select class="form-select form-select-sm cr-rental" style="width: 100%;">
+                        <option value="">-- Pilih Rental --</option>${rentalOptions}
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 col-sm-3">
+                        <label class="form-label small mb-1">Qty</label>
+                        <input type="number" class="form-control form-control-sm cr-qty" min="1" step="1">
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <label class="form-label small mb-1">Qty Free</label>
+                        <input type="number" class="form-control form-control-sm cr-qty-free" min="0" step="1">
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <label class="form-label small mb-1">Price</label>
+                        <input type="number" class="form-control form-control-sm cr-price" min="0" step="any" placeholder="0">
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <label class="form-label small mb-1">Total Price</label>
+                        <input type="text" class="form-control form-control-sm cr-total" readonly style="background:#e9ecef;">
+                    </div>
+                </div>
+            </div>
+        `;
+
+        let rowCounter = 0;
+
+        const recalc = () => {
+            const popup = Swal.getPopup();
+            let total = 0;
+            let complete = true;
+            const rows = popup.querySelectorAll('.cr-row');
+            rows.forEach((row, i) => {
+                const qty = parseInt(row.querySelector('.cr-qty').value, 10) || 0;
+                const priceValue = row.querySelector('.cr-price').value;
+                const price = parseFloat(priceValue) || 0;
+                const lineTotal = Math.round(qty * price * 100) / 100;
+                row.querySelector('.cr-total').value = crRupiah(lineTotal);
+                row.querySelector('.cr-row-title').textContent = 'Rental Baru ' + (i + 1);
+                row.querySelector('.cr-remove-row').style.display = rows.length > 1 ? '' : 'none';
+                total += lineTotal;
+                if (!$(row).find('.cr-rental').val() || qty < 1 || priceValue === '') {
+                    complete = false;
+                }
+            });
+            total = Math.round(total * 100) / 100;
+            popup.querySelector('#cr_new_total').textContent = crRupiah(total);
+            const matches = Math.abs(total - oldTotal) < 0.005;
+            popup.querySelector('#cr_total_error').style.display = matches ? 'none' : 'block';
+            popup.querySelector('#cr_new_total').classList.toggle('text-danger', !matches);
+            const confirmButton = Swal.getConfirmButton();
+            const enabled = matches && complete;
+            confirmButton.disabled = !enabled;
+            confirmButton.style.backgroundColor = enabled ? '#0d6efd' : '#adb5bd';
+            confirmButton.style.cursor = enabled ? 'pointer' : 'not-allowed';
+        };
+
+        const addRow = (data) => {
+            const popup = Swal.getPopup();
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = rowHtml(rowCounter++).trim();
+            const row = wrapper.firstElementChild;
+            popup.querySelector('#cr_new_rows').appendChild(row);
+            const $select = $(row).find('.cr-rental');
+            if (data?.rental_product_id) {
+                $select.val(String(data.rental_product_id));
+            }
+            row.querySelector('.cr-qty').value = data?.quantity ?? 1;
+            row.querySelector('.cr-qty-free').value = data?.qty_free ?? 0;
+            row.querySelector('.cr-price').value = (data && data.unit_price !== null && data.unit_price !== undefined) ? data.unit_price : '';
+            if (typeof $.fn.select2 !== 'undefined') {
+                // dropdownParent = baris di dalam modal supaya pilihan tidak keluar dari popup.
+                $select.select2({ dropdownParent: $(row), width: '100%', placeholder: 'Cari Rental...' });
+            }
+            $select.on('change', recalc);
+            row.querySelectorAll('input').forEach(input => input.addEventListener('input', recalc));
+            // Scroll mouse di kolom angka yang sedang fokus jangan mengubah harga/qty diam-diam.
+            row.querySelectorAll('input[type=number]').forEach(input => input.addEventListener('wheel', () => input.blur(), { passive: true }));
+            row.querySelector('.cr-remove-row').addEventListener('click', () => {
+                if (Swal.getPopup().querySelectorAll('.cr-row').length <= 1) return;
+                if (typeof $.fn.select2 !== 'undefined') $select.select2('destroy');
+                row.remove();
+                recalc();
+            });
+        };
 
         Swal.fire({
             title: 'Change Rental',
             html: contentHtml,
-            width: '500px',
+            width: 'min(720px, 96vw)',
             showCancelButton: true,
-            confirmButtonColor: '#3085d6',
+            confirmButtonColor: '#0d6efd',
             cancelButtonColor: '#6b7280',
             confirmButtonText: '<i class="fas fa-save"></i> Simpan Perubahan',
             cancelButtonText: 'Batal',
             didOpen: () => {
-                 if (typeof $.fn.select2 !== 'undefined') {
-                    $('#new_rental_select').select2({
-                        dropdownParent: Swal.getPopup(),
-                         width: '100%',
-                         placeholder: 'Cari Rental...'
-                    });
-                }
+                initialRows.forEach(row => addRow(row));
+                Swal.getPopup().querySelector('#cr_add_row').addEventListener('click', () => {
+                    addRow({ quantity: 1, qty_free: 0, unit_price: null });
+                    recalc();
+                });
+                recalc();
             },
             preConfirm: () => {
-                let selectedId = document.getElementById('new_rental_select').value;
-                let newQty = document.getElementById('new_rental_qty').value;
-                let newQtyFree = document.getElementById('new_rental_qty_free').value || 0;
-
-                 // If Select2 is used, value might need to be retrieved from jQuery
-                if (typeof $.fn.select2 !== 'undefined') {
-                    selectedId = $('#new_rental_select').val();
-                }
-                
-                if (!selectedId) {
-                    Swal.showValidationMessage('Silakan pilih rental baru');
+                const rows = [];
+                let invalid = null;
+                Swal.getPopup().querySelectorAll('.cr-row').forEach(row => {
+                    const rentalId = $(row).find('.cr-rental').val();
+                    const qty = parseInt(row.querySelector('.cr-qty').value, 10);
+                    const priceValue = row.querySelector('.cr-price').value;
+                    if (!rentalId) invalid = 'Silakan pilih rental baru';
+                    else if (!qty || qty < 1) invalid = 'Qty minimal 1';
+                    else if (priceValue === '') invalid = 'Price wajib diisi';
+                    rows.push({
+                        rental_product_id: rentalId,
+                        quantity: qty,
+                        qty_free: parseFloat(row.querySelector('.cr-qty-free').value) || 0,
+                        unit_price: parseFloat(priceValue) || 0
+                    });
+                });
+                if (invalid) {
+                    Swal.showValidationMessage(invalid);
                     return false;
                 }
-
-                if (!newQty || newQty < 1) {
-                    Swal.showValidationMessage('Qty minimal 1');
+                const total = Math.round(rows.reduce((sum, r) => sum + Math.round(r.quantity * r.unit_price * 100) / 100, 0) * 100) / 100;
+                if (Math.abs(total - oldTotal) >= 0.005) {
+                    Swal.showValidationMessage('harga price tidak sesuai price rental lama');
                     return false;
                 }
-
-                return { rentalId: selectedId, qty: newQty, qtyFree: newQtyFree };
+                return rows;
             }
         }).then((result) => {
             if (result.isConfirmed && result.value) {
-                updateRoomRental(roomId, result.value.rentalId, result.value.qty, result.value.qtyFree);
+                updateRoomRental(roomId, result.value);
             }
         });
     })
@@ -1911,7 +2115,7 @@ function openChangeRentalModal(roomId, currentRentalId, currentQty = 1, currentQ
     });
 }
 
-function updateRoomRental(roomId, newRentalId, newQty, newQtyFree = 0) {
+function updateRoomRental(roomId, rentals) {
     Swal.fire({
         title: 'Menyimpan...',
         text: 'Mengubah data rental...',
@@ -1928,11 +2132,7 @@ function updateRoomRental(roomId, newRentalId, newQty, newQtyFree = 0) {
             'Accept': 'application/json',
             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
         },
-        body: JSON.stringify({
-            rental_product_id: newRentalId,
-            quantity: newQty,
-            qty_free: newQtyFree
-        })
+        body: JSON.stringify({ rentals })
     })
     .then(response => response.json())
     .then(data => {
@@ -1940,14 +2140,15 @@ function updateRoomRental(roomId, newRentalId, newQty, newQtyFree = 0) {
             Swal.fire({
                 icon: 'success',
                 title: 'Berhasil!',
-                text: 'Rental dan Quantity berhasil diubah.',
+                text: data.message || 'Perubahan rental berhasil disimpan.',
                 timer: 1500,
                 showConfirmButton: false
             }).then(() => {
                 location.reload();
             });
         } else {
-            throw new Error(data.message || 'Gagal mengubah rental');
+            const firstError = data.errors ? Object.values(data.errors).flat()[0] : null;
+            throw new Error(firstError || data.message || 'Gagal mengubah rental');
         }
     })
     .catch(error => {

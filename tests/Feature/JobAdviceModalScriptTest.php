@@ -60,7 +60,7 @@ class JobAdviceModalScriptTest extends TestCase
     {
         $view = file_get_contents(resource_path('views/marketing/job-advices/index.blade.php'));
 
-        $this->assertStringContainsString("return ['install', 'install_free', 'extra'].includes(normalizeJobAdviceType(type));", $view);
+        $this->assertStringContainsString("return ['install', 'install_free', 'extra', 'change_rental'].includes(normalizeJobAdviceType(type));", $view);
         $this->assertGreaterThanOrEqual(
             3,
             substr_count($view, 'shouldSelectRoomsAfterCreate(getCreateModalJobAdviceType())')

@@ -1478,9 +1478,9 @@ function normalizeJobAdviceType(type) {
 }
 
 // Tim 3 Des 2026: Extra juga cukup pilih kontrak di sini; ruangan dipilih di detail JA
-// (Add/Choose Rooms), sama seperti Install.
+// (Add/Choose Rooms), sama seperti Install. Tim 4 Des 2026 (PDF): Change Rental juga.
 function shouldSelectRoomsAfterCreate(type) {
-    return ['install', 'install_free', 'extra'].includes(normalizeJobAdviceType(type));
+    return ['install', 'install_free', 'extra', 'change_rental'].includes(normalizeJobAdviceType(type));
 }
 
 function getCreateModalJobAdviceType() {

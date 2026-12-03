@@ -15,6 +15,7 @@ class JobAdviceRoom extends Model
         'contract_room_id',
         'quotation_room_id', 
         'contract_rental_id', // Add source rental ID
+        'change_parent_id', // Ganti Rental: baris rental baru tambahan -> baris JA utama
         'quotation_rental_id', // Add source rental ID
         'quotation_detail_id', // Add source detail ID (fallback)
         'rental_product_id',
@@ -22,6 +23,8 @@ class JobAdviceRoom extends Model
         'rental_name',
         'quantity',
         'qty_free',
+        'unit_price', // Ganti Rental: harga satuan baru (diketik manual)
+        'change_snapshot', // Ganti Rental: salinan rental lama di kontrak saat disimpan
         'rental_specification_ml',
         'rental_has_installation',
         'rental_has_service',
@@ -40,6 +43,8 @@ class JobAdviceRoom extends Model
     protected $casts = [
         'quantity' => 'integer',
         'qty_free' => 'integer',
+        'unit_price' => 'decimal:2',
+        'change_snapshot' => 'array',
         'rental_specification_ml' => 'decimal:2',
         'rental_has_installation' => 'boolean',
         'rental_has_service' => 'boolean',
@@ -81,6 +86,23 @@ class JobAdviceRoom extends Model
     public function contractRental()
     {
         return $this->belongsTo(ContractRental::class);
+    }
+
+    /** Ganti Rental: baris rental baru tambahan milik baris JA utama ini. */
+    public function changeChildren()
+    {
+        return $this->hasMany(self::class, 'change_parent_id')->orderBy('id');
+    }
+
+    public function changeParent()
+    {
+        return $this->belongsTo(self::class, 'change_parent_id');
+    }
+
+    /** Baris yang dibuat sistem untuk job Remove rental lama (bukan pilihan user). */
+    public function isChangeRentalRemovalRow(): bool
+    {
+        return str_starts_with((string) $this->notes, 'Rental lama, digantikan');
     }
 
     public function quotationRental()
