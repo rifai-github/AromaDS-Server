@@ -37,6 +37,9 @@ class ContractSwitchingExecutionTest extends TestCase
             $table->id();
             $table->string('contract_number')->nullable();
             $table->foreignId('customer_id')->nullable();
+            $table->foreignId('quotation_id')->nullable();
+            $table->date('contract_date')->nullable();
+            $table->date('install_date')->nullable();
             $table->date('start_date')->nullable();
             $table->date('end_date')->nullable();
             $table->string('payment_terms')->nullable();
@@ -219,6 +222,14 @@ class ContractSwitchingExecutionTest extends TestCase
             $table->softDeletes();
         });
 
+        Schema::create('master_rooms', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('building_id')->nullable();
+            $table->string('room_name')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
         DB::table('customers')->insert([
             ['id' => 1, 'name' => 'Customer Lama', 'created_at' => now(), 'updated_at' => now()],
             ['id' => 2, 'name' => 'Customer Baru', 'created_at' => now(), 'updated_at' => now()],
@@ -231,6 +242,7 @@ class ContractSwitchingExecutionTest extends TestCase
 
         foreach ([
             'contract_switchings',
+            'master_rooms',
             'invoices',
             'unit_on_walls',
             'job_schedule_room_rentals',
@@ -277,6 +289,8 @@ class ContractSwitchingExecutionTest extends TestCase
 
         $this->assertSame('2026-07-01', $newContract->start_date->toDateString());
         $this->assertSame('2026-12-31', $newContract->end_date->toDateString());
+        // QA 3 Des 2026: nomor standar kontrak, bukan CT-YYYYMMDD-NNNN (nomor lama tak standar -> JKT).
+        $this->assertSame('JKT-CA/26-07/0001', $newContract->contract_number);
         $this->assertSame(1, DB::table('job_schedules')->where('id', 1)->value('job_advice_id'));
         $this->assertNotSame(1, $newJobAdviceId);
         $this->assertDatabaseHas('job_advices', [
@@ -423,6 +437,94 @@ class ContractSwitchingExecutionTest extends TestCase
         $this->assertSame('2027-06-30', $newContract->end_date->toDateString());
         $this->assertSame('3 Bulan', $newContract->payment_terms);
         $this->assertSame('1 Bulan', $newContract->term_of_payment);
+    }
+
+    /**
+     * QA 3 Des 2026 (MARS-CA/26-12/0002 -> CT-20261203-0002): nomor kontrak baru harus format
+     * standar cabang yang sama, dan tanggal tidak boleh mundur sehari karena konversi UTC.
+     */
+    public function test_new_contract_uses_standard_number_and_keeps_dates_in_local_time(): void
+    {
+        config(['app.timezone' => 'Asia/Jakarta']);
+        date_default_timezone_set('Asia/Jakarta');
+        Carbon::setTestNow(Carbon::parse('2026-12-03 08:05:56', 'Asia/Jakarta'));
+
+        try {
+            $this->seedSwitchingScenario();
+            DB::table('contracts')->where('id', 1)->update([
+                'contract_number' => 'MARS-CA/26-12/0002',
+                'contract_date' => '2026-12-03',
+                'install_date' => '2026-12-03',
+                'start_date' => '2026-12-03',
+                'end_date' => '2027-04-02',
+            ]);
+            DB::table('contracts')->insert(['id' => 5, 'contract_number' => 'MARS-CA/26-12/0003', 'customer_id' => 1]);
+
+            $switching = ContractSwitching::create([
+                'switching_number' => 'CSW-20261203-0001',
+                'old_contract_id' => 1,
+                'old_customer_id' => 1,
+                'new_customer_id' => 2,
+                'switching_reason' => 'Company Name Change',
+                'continue_period' => true,
+                'continue_top' => true,
+                'reset_dates' => false,
+                'status' => ContractSwitching::STATUS_APPROVED,
+                'approved_at' => now(),
+                'approved_by' => 1,
+                'created_by' => 1,
+            ]);
+
+            $newContract = $switching->execute(1);
+            $row = DB::table('contracts')->where('id', $newContract->id)->first();
+
+            $this->assertSame('MARS-CA/26-12/0004', $row->contract_number);
+            $this->assertSame('2026-12-03', substr((string) $row->contract_date, 0, 10));
+            $this->assertSame('2026-12-03', substr((string) $row->install_date, 0, 10));
+            $this->assertSame('2026-12-03', substr((string) $row->start_date, 0, 10));
+            $this->assertSame('2027-04-02', substr((string) $row->end_date, 0, 10));
+        } finally {
+            date_default_timezone_set('UTC');
+        }
+    }
+
+    public function test_repair_command_renames_ct_number_and_restores_shifted_dates(): void
+    {
+        Carbon::setTestNow('2026-12-03 10:00:00');
+        $this->seedSwitchingScenario();
+        DB::table('contracts')->where('id', 1)->update([
+            'contract_number' => 'MARS-CA/26-12/0002',
+            'contract_date' => '2026-12-03',
+            'install_date' => '2026-12-03',
+            'contract_status' => 'terminated',
+        ]);
+        DB::table('contracts')->insert([
+            'id' => 2, 'contract_number' => 'CT-20261203-0002', 'customer_id' => 2,
+            'contract_date' => '2026-12-02', 'install_date' => '2026-12-02',
+            'start_date' => '2026-12-03', 'end_date' => '2027-04-02',
+            'created_at' => '2026-12-03 08:05:56', 'updated_at' => '2026-12-03 08:05:56',
+        ]);
+        DB::table('job_schedules')->where('id', 2)->update(['contract_id' => 2, 'contract_number' => 'CT-20261203-0002']);
+        DB::table('contract_switchings')->insert([
+            'id' => 1, 'switching_number' => 'CSW-20261203-0001', 'old_contract_id' => 1, 'old_customer_id' => 1,
+            'new_customer_id' => 2, 'new_contract_id' => 2, 'status' => 'completed', 'executed_at' => '2026-12-03 08:05:56',
+        ]);
+
+        $this->artisan('contracts:repair-switching-numbers')->assertSuccessful();
+        $this->assertSame('CT-20261203-0002', DB::table('contracts')->where('id', 2)->value('contract_number'), 'Dry-run tidak menulis');
+
+        $this->artisan('contracts:repair-switching-numbers', ['--apply' => true])->assertSuccessful();
+        $row = DB::table('contracts')->where('id', 2)->first();
+        $this->assertSame('MARS-CA/26-12/0003', $row->contract_number);
+        $this->assertSame('2026-12-03', substr((string) $row->contract_date, 0, 10));
+        $this->assertSame('2026-12-03', substr((string) $row->install_date, 0, 10));
+        $this->assertSame('2027-04-02', substr((string) $row->end_date, 0, 10));
+        $this->assertSame('MARS-CA/26-12/0003', DB::table('job_schedules')->where('id', 2)->value('contract_number'));
+
+        // Dijalankan ulang: tidak ada yang berubah lagi.
+        $this->artisan('contracts:repair-switching-numbers', ['--apply' => true])
+            ->expectsOutputToContain('Tidak ada kontrak switching')
+            ->assertSuccessful();
     }
 
     private function seedSwitchingScenario(): void

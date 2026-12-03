@@ -266,6 +266,15 @@ class ContractSwitching extends Model
             
             // Clone contract data for new customer
             $newContractData = $oldContract->toArray();
+
+            // toArray() menulis kolom date/datetime dalam UTC ("2026-12-02T17:00:00Z" untuk
+            // 3 Des WIB), sehingga tanggal kontrak baru mundur sehari (QA 3 Des 2026,
+            // CT-20261203-0002). Salin nilai mentah dari database untuk kolom tanggal.
+            foreach (self::rawDateAttributes($oldContract) as $key => $value) {
+                if (! in_array($key, ['created_at', 'updated_at', 'deleted_at'], true)) {
+                    $newContractData[$key] = $value;
+                }
+            }
             
             // Remove fields that shouldn't be copied
             unset($newContractData['id'], $newContractData['created_at'], $newContractData['updated_at'], 
@@ -282,10 +291,13 @@ class ContractSwitching extends Model
                 ->value('account_number');
             $newContractData['virtual_account'] = $newCustomerVirtualAccount;
 
-            // Generate new contract number
-            $newContractData['contract_number'] = $this->generateNewContractNumber();
-            
             $effectiveDate = $this->getEffectiveDate();
+
+            // Kontrak baru = dokumen baru untuk customer baru: tanggal kontrak = hari eksekusi,
+            // nomor mengikuti format standar (mis. MARS-CA/26-12/0004), bukan CT-YYYYMMDD-NNNN.
+            $newContractData['contract_date'] = now()->toDateString();
+            $newContractData['contract_number'] = $this->generateNewContractNumber($oldContract, now());
+
             $isResetAll = !$this->continue_period || $this->reset_dates;
 
             if ($isResetAll) {
@@ -1085,13 +1097,50 @@ class ContractSwitching extends Model
     }
 
     /**
-     * Generate new contract number
+     * Nomor kontrak baru hasil switching, format standar kontrak ({CABANG}-CA/yy-mm/NNNN).
+     * Kode cabang diambil dari nomor kontrak lama (MARS-CA/... → MARS) supaya cabangnya
+     * sama; bila nomor lama tak berformat standar, DocumentNumberService mencari dari
+     * kontrak/quotation lama.
      */
-    protected function generateNewContractNumber()
+    public function generateNewContractNumber(Contract $oldContract, $documentDate = null): string
     {
-        $prefix = 'CT-' . date('Ymd');
-        $count = Contract::whereDate('created_at', today())->count() + 1;
-        return $prefix . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+        $branchCode = self::branchCodeFromContractNumber($oldContract->contract_number);
+
+        return app(DocumentNumberService::class)->generate(
+            'contract',
+            $branchCode,
+            null,
+            $branchCode ? null : $oldContract->id,
+            $branchCode ? null : $oldContract->quotation_id,
+            null,
+            null,
+            null,
+            $documentDate ?? now()
+        );
+    }
+
+    public static function branchCodeFromContractNumber(?string $contractNumber): ?string
+    {
+        return preg_match('/^([A-Z0-9]+)-CA\//', (string) $contractNumber, $matches) ? $matches[1] : null;
+    }
+
+    /**
+     * Nilai mentah kolom date/datetime kontrak (tanpa konversi zona waktu).
+     *
+     * @return array<string, mixed>
+     */
+    public static function rawDateAttributes(Contract $contract): array
+    {
+        $values = [];
+        foreach ($contract->getCasts() as $key => $cast) {
+            $type = strtolower(strtok((string) $cast, ':'));
+            if (in_array($type, ['date', 'datetime', 'immutable_date', 'immutable_datetime', 'timestamp'], true)
+                && array_key_exists($key, $contract->getAttributes())) {
+                $values[$key] = $contract->getRawOriginal($key);
+            }
+        }
+
+        return $values;
     }
 
     /**
