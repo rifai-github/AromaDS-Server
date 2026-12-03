@@ -142,6 +142,23 @@ class CustomerTeamVisibilityTest extends TestCase
         $this->assertSame([1, 2, 4], $this->surveyWizardCustomersFor(855));
     }
 
+    /** QA 3 Des 2026: Cindy01 (Hirarki Cabang Surabaya) melihat Master Customer kosong. */
+    public function test_branch_hierarchy_sees_customers_of_every_marketing_in_that_branch(): void
+    {
+        DB::table('users')->where('id', 641)->update(['branch_id' => 40]);
+        DB::table('users')->where('id', 900)->update(['branch_id' => 23]);
+        DB::table('users')->insert(['id' => 960, 'name' => 'admin marketing SBY', 'branch_id' => 40, 'data_restriction' => 'none']);
+        DB::table('user_access_levels')->insert([
+            'user_id' => 960, 'access_type' => 'branch', 'access_config' => json_encode(['allowed_branches' => [40]]), 'is_active' => true,
+        ]);
+
+        $this->assertSame([1], $this->visibleFor(960), 'SQ marketing Surabaya terlihat, cabang lain tidak');
+
+        // Hirarki "none" (hanya data sendiri) tetap menang atas cabang.
+        DB::table('user_access_levels')->insert(['user_id' => 960, 'access_type' => 'none', 'is_active' => true]);
+        $this->assertSame([], $this->visibleFor(960));
+    }
+
     private function surveyWizardCustomersFor(int $userId): array
     {
         $this->actingAs(User::findOrFail($userId));

@@ -24,9 +24,28 @@ class AccessibleUserPickerBranchAccessTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['branch_user', 'user_access_levels', 'users'] as $table) {
+        foreach (['branch_user', 'user_access_levels', 'users', 'records', 'warehouses', 'warehouse_admins'] as $table) {
             Schema::dropIfExists($table);
         }
+        Schema::create('records', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('created_by')->nullable();
+            $t->unsignedBigInteger('branch_id')->nullable();
+            $t->timestamps();
+        });
+        Schema::create('warehouses', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('manager')->nullable();
+            $t->boolean('is_active')->default(true);
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        Schema::create('warehouse_admins', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('user_id');
+            $t->unsignedBigInteger('warehouse_id');
+            $t->timestamps();
+        });
         Schema::create('users', function (Blueprint $t) {
             $t->id();
             $t->string('name')->nullable();
@@ -64,7 +83,7 @@ class AccessibleUserPickerBranchAccessTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['branch_user', 'user_access_levels', 'users'] as $table) {
+        foreach (['branch_user', 'user_access_levels', 'users', 'records', 'warehouses', 'warehouse_admins'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -112,6 +131,44 @@ class AccessibleUserPickerBranchAccessTest extends TestCase
             'user_id' => 700, 'access_type' => 'peer', 'access_config' => json_encode(['peer_users' => [626]]), 'is_active' => true,
         ]);
         $this->assertSame([626, 700], $this->pickerIds(700));
+    }
+
+    /**
+     * QA 3 Des 2026: menu Survey Cindy01 kosong. Cabang gedung di prod kosong semua, jadi data
+     * tanpa cabang yang dibuat user se-cabang harus ikut terlihat; cabang lain tetap tidak.
+     */
+    public function test_branch_hierarchy_sees_branchless_records_created_by_users_of_that_branch(): void
+    {
+        DB::table('user_access_levels')->insert([
+            'user_id' => 595, 'access_type' => 'branch', 'access_config' => json_encode(['allowed_branches' => [self::SBY]]), 'is_active' => true,
+        ]);
+        DB::table('records')->insert([
+            ['id' => 1, 'created_by' => 626, 'branch_id' => null],      // sales Surabaya, tanpa cabang
+            ['id' => 2, 'created_by' => 700, 'branch_id' => null],      // sales Jakarta, tanpa cabang
+            ['id' => 3, 'created_by' => 700, 'branch_id' => self::SBY], // dicatat di cabang Surabaya
+            ['id' => 4, 'created_by' => 626, 'branch_id' => self::JKT], // cabang lain tetap tak terlihat
+            ['id' => 5, 'created_by' => 595, 'branch_id' => null],
+        ]);
+
+        $controller = new class
+        {
+            use AccessControlFilterTrait;
+
+            public function run(User $user, ?string $branchField): array
+            {
+                $model = new class extends \Illuminate\Database\Eloquent\Model
+                {
+                    protected $table = 'records';
+                };
+
+                return $this->applyAccessControlFilter($model->newQuery(), $user, 'created_by', 'created_by', $branchField)
+                    ->orderBy('id')->pluck('id')->all();
+            }
+        };
+
+        $this->assertSame([1, 3, 5], $controller->run(User::find(595), 'branch_id'));
+        // Tanpa kolom cabang (mis. customer): data user se-cabang terlihat.
+        $this->assertSame([1, 4, 5], $controller->run(User::find(595), null));
     }
 
     public function test_inactive_branch_hierarchy_is_ignored(): void

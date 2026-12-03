@@ -132,7 +132,7 @@ trait AccessControlFilterTrait
         
         // Get all user IDs that this user can access (Hierarchy + Peer)
         // If None access, this returns only own ID.
-        $accessibleUserIds = $this->getAccessibleUserIds($user);
+        $accessibleUserIds = $this->dataAccessibleUserIds($user);
 
         // Warehouse Management & Admin Logic
         // If user is a manager or admin of any warehouse, they should see all data in that warehouse
@@ -217,7 +217,7 @@ trait AccessControlFilterTrait
      */
     protected function applyStrictBranchFilter($query, User $user, array $branchIds, $createdByField, $marketingField, string $branchField, $extraAccessLogic, $warehouseField)
     {
-        $accessibleUserIds = $this->getAccessibleUserIds($user);
+        $accessibleUserIds = $this->dataAccessibleUserIds($user);
         $managedWarehouseIds = \App\Models\Warehouse::where(function ($q) use ($user) {
             $q->where('manager', $user->id)
                 ->orWhereHas('admins', fn ($sq) => $sq->where('user_id', $user->id));
@@ -434,12 +434,38 @@ trait AccessControlFilterTrait
      */
     protected function applyCustomerAccessFilter($query, $user)
     {
-        $accessibleMarketingIds = $this->getAccessibleUserIds($user);
+        $accessibleMarketingIds = $this->dataAccessibleUserIds($user);
 
         return $this->applyAccessControlFilter($query, $user, 'created_by', 'updated_by', null, function ($q) use ($accessibleMarketingIds) {
             $q->orWhereHas('quotations', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds))
                 ->orWhereHas('contracts', fn ($sq) => $sq->whereIn('marketing_id', $accessibleMarketingIds));
         }, null);
+    }
+
+    /**
+     * Pemilik data (created_by / marketing) yang datanya boleh dilihat: getAccessibleUserIds
+     * ditambah semua user yang cabang utamanya (users.branch_id) termasuk Hirarki Data Cabang.
+     *
+     * QA 3 Des 2026 (Cindy01, Hirarki Cabang Surabaya): menu Survey, Master Customer dan
+     * Customer Contact kosong. Cabang gedung (buildings.branch_id) di prod masih kosong semua
+     * dan customer tidak punya kolom cabang, jadi "data cabang Surabaya" = data yang dibuat /
+     * dipegang user cabang Surabaya. Hirarki "none" (hanya data sendiri) tetap menang.
+     *
+     * @return array<int, int>
+     */
+    protected function dataAccessibleUserIds(User $user): array
+    {
+        $ids = array_values(array_map('intval', $this->getAccessibleUserIds($user)));
+
+        $hasNoneAccess = \Illuminate\Support\Facades\Schema::hasTable('user_access_levels')
+            && $user->accessLevels()->where('access_type', 'none')->where('is_active', true)->exists();
+        $branchIds = $hasNoneAccess ? [] : $this->explicitAccessBranchIds($user);
+
+        if (! empty($branchIds)) {
+            $ids = array_merge($ids, User::query()->whereIn('branch_id', $branchIds)->pluck('id')->map(fn ($id) => (int) $id)->all());
+        }
+
+        return array_values(array_unique($ids));
     }
 
     /**

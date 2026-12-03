@@ -596,7 +596,9 @@ class CustomerContactController extends Controller
     protected function accessibleCustomerLookupQuery()
     {
         $query = Customer::active();
-        $this->applyAccessControlFilter($query, Auth::user(), 'created_by', 'updated_by', null, null, null);
+        // Sama dengan Master Customer (termasuk customer yang punya SQ/kontrak marketing
+        // se-hirarki / se-cabang).
+        $this->applyCustomerAccessFilter($query, Auth::user());
 
         return $query;
     }
@@ -616,19 +618,22 @@ class CustomerContactController extends Controller
             'customer_contacts.updated_by',
             null,
             $strictOwnOnly ? null : function ($accessQuery) use ($user) {
-                $accessibleUserIds = $this->getAccessibleUserIds($user);
+                // Kontak ikut customer yang terlihat di Master Customer: dibuat/diubah user
+                // se-hirarki (atau se-cabang), ATAU punya SQ/kontrak dengan marketing itu.
+                // QA 3 Des 2026: kontak hasil import tak punya created_by, jadi dulu kosong.
+                $accessibleUserIds = $this->dataAccessibleUserIds($user);
+                $visibleCustomer = function ($customerQuery) use ($accessibleUserIds) {
+                    $customerQuery->where(function ($q) use ($accessibleUserIds) {
+                        $q->whereIn('customers.created_by', $accessibleUserIds)
+                            ->orWhereIn('customers.updated_by', $accessibleUserIds)
+                            ->orWhereHas('quotations', fn ($sq) => $sq->whereIn('marketing_id', $accessibleUserIds))
+                            ->orWhereHas('contracts', fn ($sq) => $sq->whereIn('marketing_id', $accessibleUserIds));
+                    });
+                };
 
                 $accessQuery
-                    ->orWhereHas('customer', function ($customerQuery) use ($accessibleUserIds) {
-                        $customerQuery
-                            ->whereIn('created_by', $accessibleUserIds)
-                            ->orWhereIn('updated_by', $accessibleUserIds);
-                    })
-                    ->orWhereHas('customers', function ($customerQuery) use ($accessibleUserIds) {
-                        $customerQuery
-                            ->whereIn('created_by', $accessibleUserIds)
-                            ->orWhereIn('updated_by', $accessibleUserIds);
-                    });
+                    ->orWhereHas('customer', $visibleCustomer)
+                    ->orWhereHas('customers', $visibleCustomer);
             },
             null
         );
