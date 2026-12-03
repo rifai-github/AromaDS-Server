@@ -67,6 +67,10 @@
         </select>
 
         <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama/kode barang..." class="border border-gray-300 rounded-md px-3 py-2 text-sm">
+        @if(request('sort'))
+            <input type="hidden" name="sort" value="{{ request('sort') }}">
+            <input type="hidden" name="direction" value="{{ request('direction') }}">
+        @endif
 
         <button type="submit" class="btn">
             <i class="fas fa-search"></i> Cari
@@ -81,10 +85,10 @@
         <table class="responsive-table">
             <thead>
                 <tr>
-                    <th>Nama Barang</th>
-                    <th>Kode (SKU)</th>
-                    <th>Gudang</th>
-                    <th>Qty Stock</th>
+                    <th data-column="name">Nama Barang</th>
+                    <th data-column="sku">Kode (SKU)</th>
+                    <th data-column="warehouse">Gudang</th>
+                    <th data-column="quantity">Qty Stock</th>
                 </tr>
             </thead>
             <tbody>

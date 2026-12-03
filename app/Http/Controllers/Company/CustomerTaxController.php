@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
+use App\Http\Traits\AccessControlFilterTrait;
 use App\Http\Traits\ColumnFilterTrait;
 use App\Models\Customer;
 use App\Models\CustomerTax;
@@ -16,9 +17,24 @@ use Illuminate\Validation\Rule;
 
 class CustomerTaxController extends Controller
 {
-    use ColumnFilterTrait;
+    use AccessControlFilterTrait, ColumnFilterTrait;
 
     public function __construct(private CustomerIdentifierUniquenessService $customerIdentifierUniqueness) {}
+
+    /**
+     * QA 3 Des 2026: Master Customer Tax ikut Hirarki Data seperti Master Customer — admin
+     * marketing cabang Surabaya hanya melihat tax milik customer yang terlihat di Master
+     * Customer-nya (applyCustomerAccessFilter). Admin/Management tetap tanpa batas.
+     */
+    private function accessibleCustomersQuery()
+    {
+        return $this->applyCustomerAccessFilter(Customer::query(), Auth::user());
+    }
+
+    private function applyCustomerTaxAccessFilter($query)
+    {
+        return $query->whereIn($query->getModel()->getTable().'.customer_id', $this->accessibleCustomersQuery()->select('customers.id'));
+    }
 
     public function getCustomerTaxInfo($customerId)
     {
@@ -56,6 +72,7 @@ class CustomerTaxController extends Controller
     public function index(Request $request)
     {
         $query = CustomerTax::with(['customer', 'createdBy', 'updatedBy']);
+        $this->applyCustomerTaxAccessFilter($query);
 
         // Apply column filters via global filter row (table id: customerTaxesTable)
         // QA 23 Nov: peta dulu berkunci nomor kolom lama (1-9) sementara filter row mengirim
@@ -125,7 +142,7 @@ class CustomerTaxController extends Controller
 
         $customerTaxes = $query->paginateStd(25);
         // Dropdown create hanya butuh id + nama; dulu semua kolom semua customer ikut di-embed.
-        $customers = Customer::orderBy('name')->get(['id', 'name']);
+        $customers = $this->accessibleCustomersQuery()->orderBy('name')->get(['customers.id', 'customers.name']);
         $defaultVatSetting = TaxSetting::getDefaultPpnSetting();
         $financeTaxCodes = FinanceTaxCode::query()
             ->where('is_active', true)
@@ -142,9 +159,9 @@ class CustomerTaxController extends Controller
         })->values();
 
         $statistics = [
-            'total' => CustomerTax::count(),
-            'active' => CustomerTax::where('status', 'active')->count(),
-            'inactive' => CustomerTax::where('status', 'inactive')->count(),
+            'total' => $this->applyCustomerTaxAccessFilter(CustomerTax::query())->count(),
+            'active' => $this->applyCustomerTaxAccessFilter(CustomerTax::query())->where('status', 'active')->count(),
+            'inactive' => $this->applyCustomerTaxAccessFilter(CustomerTax::query())->where('status', 'inactive')->count(),
         ];
 
         // Return JSON for AJAX requests
@@ -169,7 +186,7 @@ class CustomerTaxController extends Controller
 
     public function create()
     {
-        $customers = Customer::where('status', 'active')->get();
+        $customers = $this->accessibleCustomersQuery()->where('customers.status', 'active')->get();
         $defaultVatSetting = TaxSetting::getDefaultPpnSetting();
         $financeTaxCodes = FinanceTaxCode::query()
             ->where('is_active', true)
