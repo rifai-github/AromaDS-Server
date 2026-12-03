@@ -1097,6 +1097,8 @@
             font-size: 14px;
         }
     }
+    /* Tim 4 Des 2026: email & no HP kontak PIC dikunci (abu-abu, bertanda bintang). */
+    .pic-masked { background-color: #e9ecef !important; color: #6b7280; cursor: not-allowed; }
 </style>
 
 <div class="flex flex-col w-full min-h-screen">
@@ -1543,9 +1545,7 @@ function openViewModal(id) {
                             <ul class="list-disc list-inside space-y-1">
                                 ${data.quotation_details.map(quotation => `
                                     <li>
-                                        <a href="/marketing/quotations/${quotation.id}" class="contract-link" style="color: #2563eb; text-decoration: underline; cursor: pointer; font-weight: 500;" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();">
-                                            ${quotation.quotation_number}
-                                        </a>
+                                        ${pipelineDocumentLink(data.id, 'quotation', quotation, quotation.quotation_number)}
                                         ${quotation.customer ? ` - ${quotation.customer.name}` : ''}
                                     </li>
                                 `).join('')}
@@ -1562,9 +1562,7 @@ function openViewModal(id) {
                             <ul class="list-disc list-inside space-y-1">
                                 ${data.survey_details.map(survey => `
                                     <li>
-                                        <a href="/operational/surveys/${survey.id}" class="contract-link" style="color: #2563eb; text-decoration: underline; cursor: pointer; font-weight: 500;" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();">
-                                            ${survey.survey_number}
-                                        </a>
+                                        ${pipelineDocumentLink(data.id, 'survey', survey, survey.survey_number)}
                                         ${survey.customer ? ` - ${survey.customer.name}` : ''}
                                     </li>
                                 `).join('')}
@@ -1581,9 +1579,7 @@ function openViewModal(id) {
                             <ul class="list-disc list-inside space-y-1">
                                 ${data.contract_details.map(contract => `
                                     <li>
-                                        <a href="/marketing/contracts/${contract.id}" class="contract-link" style="color: #2563eb; text-decoration: underline; cursor: pointer; font-weight: 500;" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();">
-                                            ${contract.contract_number}
-                                        </a>
+                                        ${pipelineDocumentLink(data.id, 'contract', contract, contract.contract_number)}
                                         ${contract.customer ? ` - ${contract.customer.name}` : ''}
                                     </li>
                                 `).join('')}
@@ -1600,9 +1596,7 @@ function openViewModal(id) {
                             <ul class="list-disc list-inside space-y-1">
                                 ${data.job_advice_details.map(job => `
                                     <li>
-                                        <a href="/operational/job-advices/${job.id}" class="contract-link" style="color: #2563eb; text-decoration: underline; cursor: pointer; font-weight: 500;" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();">
-                                            ${job.job_advice_number}
-                                        </a>
+                                        ${pipelineDocumentLink(data.id, 'job_advice', job, job.job_advice_number)}
                                         ${job.customer ? ` - ${job.customer.name}` : ''}
                                     </li>
                                 `).join('')}
@@ -1617,6 +1611,15 @@ function openViewModal(id) {
                 </div>
                 ` : ''}
                 
+                <div class="detail-item">
+                    <label class="form-label">Kompetitor</label>
+                    <p class="detail-value">${escapePicAttr(data.competitor?.option_name || '-')}</p>
+                </div>
+                <div class="detail-item">
+                    <label class="form-label">Remark Kompetitor</label>
+                    <p class="detail-value" style="white-space: pre-line;">${escapePicAttr(data.competitor_remark || '-')}</p>
+                </div>
+
                 <div class="detail-item">
                     <label class="form-label">Additional Notes</label>
                     <p class="detail-value">${data.notes || '-'}</p>
@@ -1675,14 +1678,16 @@ function openCreateModal() {
 
             <!-- Nomor Kontak -->
             <div class="form-group">
-                <label class="form-label">Nomor Kontak *</label>
-                <input type="tel" name="pic_phone" id="pic_phone" class="form-input" placeholder="Phone Number of the contact person" required>
+                <label class="form-label">Nomor Kontak</label>
+                <input type="text" id="pic_phone_display" class="form-input pic-masked" placeholder="Terisi otomatis dari kontak" readonly tabindex="-1">
+                <input type="hidden" name="pic_phone" id="pic_phone" data-mask-display="#pic_phone_display" data-mask-kind="phone">
             </div>
 
             <!-- Email Kontak -->
             <div class="form-group">
-                <label class="form-label">Email Kontak *</label>
-                <input type="email" name="pic_email" id="pic_email" class="form-input" placeholder="Email of the contact person" required>
+                <label class="form-label">Email Kontak</label>
+                <input type="text" id="pic_email_display" class="form-input pic-masked" placeholder="Terisi otomatis dari kontak" readonly tabindex="-1">
+                <input type="hidden" name="pic_email" id="pic_email" data-mask-display="#pic_email_display" data-mask-kind="email">
             </div>
 
             <!-- Building Dropdown with Add New -->
@@ -1814,6 +1819,18 @@ function openCreateModal() {
                 </div>
             </div>
             
+            <!-- Tim 4 Des 2026: Kompetitor -->
+            <div class="form-group">
+                <label class="form-label">Kompetitor</label>
+                <select name="competitor_option_id" class="form-input">
+                    ${competitorOptionsHtml(null)}
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Remark Kompetitor</label>
+                <textarea name="competitor_remark" class="form-input form-textarea" placeholder="Keterangan kompetitor (opsional)"></textarea>
+            </div>
+
             <!-- Additional Notes -->
             <div class="form-group">
                 <label class="form-label">Additional Notes</label>
@@ -2046,13 +2063,15 @@ function openEditModal(id) {
                             <!-- Nomor Kontak -->
                             <div class="form-group">
                                 <label class="form-label">Nomor Kontak *</label>
-                                <input type="tel" name="pic_phone" id="pic_phone_edit" class="form-input" placeholder="Phone Number of the contact person" value="${data.pic_phone || ''}" required>
+                                <input type="text" id="pic_phone_edit_display" class="form-input pic-masked" placeholder="Terisi otomatis dari kontak" value="${maskPicContactValue(data.pic_phone, 'phone')}" readonly tabindex="-1">
+                                <input type="hidden" name="pic_phone" id="pic_phone_edit" data-mask-display="#pic_phone_edit_display" data-mask-kind="phone" value="${escapePicAttr(data.pic_phone)}">
                             </div>
                             
                             <!-- Email Kontak -->
                             <div class="form-group">
                                 <label class="form-label">Email Kontak *</label>
-                                <input type="email" name="pic_email" id="pic_email_edit" class="form-input" placeholder="Email of the contact person" value="${data.pic_email || ''}" required>
+                                <input type="text" id="pic_email_edit_display" class="form-input pic-masked" placeholder="Terisi otomatis dari kontak" value="${maskPicContactValue(data.pic_email, 'email')}" readonly tabindex="-1">
+                                <input type="hidden" name="pic_email" id="pic_email_edit" data-mask-display="#pic_email_edit_display" data-mask-kind="email" value="${escapePicAttr(data.pic_email)}">
                             </div>
                         </div>
                     </div>
@@ -2224,6 +2243,18 @@ function openEditModal(id) {
                         </div>
                     </div>
                     
+                    <!-- Tim 4 Des 2026: Kompetitor -->
+                    <div class="form-group">
+                        <label class="form-label">Kompetitor</label>
+                        <select name="competitor_option_id" class="form-input">
+                            ${competitorOptionsHtml(data.competitor_option_id, data.competitor)}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Remark Kompetitor</label>
+                        <textarea name="competitor_remark" class="form-input form-textarea" placeholder="Keterangan kompetitor (opsional)">${escapePicAttr(data.competitor_remark || '')}</textarea>
+                    </div>
+
                     <!-- Additional Notes -->
                     <div class="form-group">
                         <label class="form-label">Additional Notes</label>
@@ -2377,7 +2408,7 @@ function submitCreateForm() {
     }
 
     // ✅ VALIDATE PIC FIELDS (Must not be empty)
-    if (!formData.get('pic_name') || !formData.get('pic_phone') || !formData.get('pic_email')) {
+    if (!formData.get('pic_name')) {
         showWarningDialog('Detail PIC berupa nama, telepon, dan email wajib diisi. Silakan pilih kontak atau buat kontak baru.');
         return;
     }
@@ -2486,7 +2517,7 @@ function submitEditForm() {
     const id = formData.get('id');
     
     // ✅ VALIDATE PIC FIELDS (Must not be empty)
-    if (!formData.get('pic_name') || !formData.get('pic_phone') || !formData.get('pic_email')) {
+    if (!formData.get('pic_name')) {
         showWarningDialog('Detail PIC berupa nama, telepon, dan email wajib diisi. Silakan pilih kontak atau buat kontak baru.');
         return;
     }
@@ -3213,6 +3244,76 @@ function filterDocumentsByCustomer(customerId) {
 // ✅ FILTER CONTACTS BY CUSTOMER
 // Contacts are loaded from Master Customer Contacts (/api/customers/{id}/contacts),
 // scoped server-side to the selected customer - not filtered from a preloaded list.
+// Tim 4 Des 2026: email & no HP kontak PIC hanya ditampilkan bertanda bintang dan tidak bisa
+// diubah (abu-abu). Nilai aslinya tetap dikirim lewat input hidden, yang diisi dengan .val()
+// di beberapa tempat (pilih kontak, tambah kontak cepat, buka edit); valHook di bawah
+// memperbarui tampilan bintangnya setiap kali nilai itu diisi.
+// Tim 4 Des 2026: isi dropdown Kompetitor dari Master Option "Kompetitor".
+const pipelineCompetitors = @json($competitors ?? []);
+
+function competitorOptionsHtml(selectedId, selectedOption = null) {
+    const options = [...pipelineCompetitors];
+    if (selectedId && selectedOption && !options.some(o => String(o.id) === String(selectedId))) {
+        options.push({ id: selectedId, option_name: selectedOption.option_name });
+    }
+    return '<option value="">-- Pilih Kompetitor --</option>' + options.map(o =>
+        `<option value="${o.id}" ${String(o.id) === String(selectedId ?? '') ? 'selected' : ''}>${escapePicAttr(o.option_name)}</option>`
+    ).join('');
+}
+
+// Tim 4 Des 2026: link SQ / Survey / Kontrak / JA lewat cek akses Pipeline. Tanpa akses hanya
+// nomornya yang tampil (server tetap menolak dengan 403 bila dibuka langsung).
+function pipelineDocumentLink(pipelineId, type, documentData, label) {
+    const text = escapePicAttr(label || '-');
+    if (documentData && documentData.can_open === false) {
+        return `<span style="color: #6b7280; font-weight: 500;" title="Hanya marketing yang memegang customer ini yang bisa membuka dokumen ini"><i class="fas fa-lock" style="font-size: 11px; margin-right: 4px;"></i>${text}</span>`;
+    }
+    return `<a href="/marketing/pipeline/${pipelineId}/documents/${type}/${documentData.id}" class="contract-link" style="color: #2563eb; text-decoration: underline; cursor: pointer; font-weight: 500;" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();">${text}</a>`;
+}
+
+function maskPicContactValue(value, kind) {
+    value = String(value ?? '').trim();
+    if (!value) return '';
+    if (kind === 'email' && value.includes('@')) {
+        const [local, domain] = value.split('@');
+        return (local.slice(0, 1) || '*') + '*'.repeat(Math.max(3, local.length - 1)) + '@' + domain;
+    }
+    if (value.length <= 4) return '*'.repeat(value.length);
+    return value.slice(0, 2) + '*'.repeat(value.length - 4) + value.slice(-2);
+}
+
+function escapePicAttr(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+(function () {
+    if (typeof jQuery === 'undefined') return;
+    const previous = jQuery.valHooks.hidden;
+    const hook = {
+        set: function (elem, value) {
+            if (previous && previous.set) {
+                previous.set(elem, value);
+            } else {
+                elem.value = value == null ? '' : value;
+            }
+            const display = elem.dataset ? elem.dataset.maskDisplay : null;
+            if (display) {
+                const target = document.querySelector(display);
+                if (target) {
+                    target.value = maskPicContactValue(elem.value, elem.dataset.maskKind);
+                }
+            }
+            return true;
+        }
+    };
+    // jQuery memanggil hooks.get bila properti "get" ADA (walau undefined), jadi hanya dipasang
+    // bila hook sebelumnya memang punya get.
+    if (previous && typeof previous.get === 'function') {
+        hook.get = previous.get;
+    }
+    jQuery.valHooks.hidden = hook;
+})();
+
 function filterContactsByCustomer(customerId, isEdit = false) {
     console.log('Loading contacts for customer ID:', customerId);
     const selector = isEdit ? '.select2-contact-edit' : '.select2-contact';

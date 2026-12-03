@@ -33,6 +33,8 @@ class MarketingPipeline extends Model
         'building_id', // Building ID for address
         'reference', // Reference manual input (replaces reference_user_id)
         'reference_user_id', // User referensi prospek (kept for backwards compatibility)
+        'competitor_option_id', // Tim 4 Des 2026: Master Option "Kompetitor"
+        'competitor_remark', // Tim 4 Des 2026: keterangan kompetitor dari sales
         'created_by',
         'updated_by',
         'update_by_1',
@@ -54,6 +56,11 @@ class MarketingPipeline extends Model
     ];
 
     // Relationships
+    public function competitor()
+    {
+        return $this->belongsTo(OptionDetail::class, 'competitor_option_id');
+    }
+
     public function assignedTo()
     {
         return $this->belongsTo(User::class, 'assigned_to');

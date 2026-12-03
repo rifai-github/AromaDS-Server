@@ -277,6 +277,8 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::get('pipeline/employees/by-branch-team', [MarketingPipelineController::class, 'getEmployeesByBranchAndTeam'])->name('pipeline.employees.by-branch-team');
         Route::get('pipeline/statistics', [MarketingPipelineController::class, 'getStatistics'])->name('pipeline.statistics');
         Route::post('pipeline/bulk-delete', [MarketingPipelineController::class, 'bulkDelete'])->name('pipeline.bulk-delete');
+        // Tim 4 Des 2026: buka SQ/Survey/Kontrak/JA dari Pipeline lewat cek akses (403 bila bukan pemegangnya).
+        Route::get('pipeline/{pipeline}/documents/{type}/{id}', [MarketingPipelineController::class, 'openDocument'])->whereIn('type', ['contract', 'quotation', 'survey', 'job_advice'])->whereNumber('id')->name('pipeline.documents.open');
 
         Route::resource('prospects', ProspectController::class);
         Route::post('prospects/bulk-delete', [ProspectController::class, 'bulkDelete'])->name('prospects.bulk-delete');
@@ -300,6 +302,7 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::post('job-advices/{job_advice}/cancel-request', [JobAdviceController::class, 'cancelRequest'])->name('job-advices.cancel-request');
         Route::post('job-advices/{job_advice}/unpost', [JobAdviceController::class, 'unpost'])->name('job-advices.unpost');
         Route::post('job-advices/rooms/{jobAdviceRoom}/update-rental', [JobAdviceController::class, 'updateRoomRental'])->name('job-advices.rooms.update-rental');
+        Route::get('job-advices/rooms/{jobAdviceRoom}/change-rental-data', [JobAdviceController::class, 'roomRentalChangeData'])->name('job-advices.rooms.change-rental-data');
         Route::get('surveys/{survey}/download-pdf', [SurveyController::class, 'downloadPdf'])->name('surveys.download-pdf');
         Route::post('surveys/{survey}/store-detail', [SurveyController::class, 'storeDetail'])->name('surveys.store-detail');
         Route::get('surveys/detail/{detail}', [SurveyController::class, 'showDetail'])->name('surveys.detail.show');

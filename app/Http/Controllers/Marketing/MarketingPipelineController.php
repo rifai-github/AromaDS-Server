@@ -147,6 +147,7 @@ class MarketingPipelineController extends Controller
         $allContacts = collect();
         $salutations = \App\Models\OptionDetail::byMasterOption(13)->where('is_active', true)->orderBy('option_name')->get();
         $positions = \App\Models\OptionDetail::byMasterOption(1)->where('is_active', true)->orderBy('option_name')->get();
+        $competitors = $this->competitorOptions();
 
         // Return JSON for AJAX requests
         if ($request->ajax()) {
@@ -169,7 +170,7 @@ class MarketingPipelineController extends Controller
             ]);
         }
 
-        return view('marketing.pipeline.index', compact('pipelines', 'users', 'branches', 'teams', 'departments', 'contracts', 'quotations', 'surveys', 'job_advices', 'customers', 'buildings', 'provinces', 'categories', 'customerTypes', 'ppnCodes', 'bankPayments', 'allContacts', 'salutations', 'positions'))->with('pipeline', $pipelines);
+        return view('marketing.pipeline.index', compact('pipelines', 'users', 'branches', 'teams', 'departments', 'contracts', 'quotations', 'surveys', 'job_advices', 'customers', 'buildings', 'provinces', 'categories', 'customerTypes', 'ppnCodes', 'bankPayments', 'allContacts', 'salutations', 'positions', 'competitors'))->with('pipeline', $pipelines);
     }
 
     /**
@@ -244,8 +245,12 @@ class MarketingPipelineController extends Controller
                 'company_name' => 'required|string|max:255', // Nama perusahaan (customer) - will be from dropdown or manual
                 'company_address' => 'required|string|max:500', // Alamat perusahaan - will be from building or manual
                 'pic_name' => 'required|string|max:255', // Nama PIC
-                'pic_phone' => 'required|string|max:20', // Nomor kontak
-                'pic_email' => 'required|email|max:255', // Email kontak
+                // Tim 4 Des 2026: nomor & email diambil dari kontak (dikunci di form), jadi boleh kosong
+                // bila kontaknya belum punya nomor / email.
+                'pic_phone' => 'nullable|string|max:20', // Nomor kontak
+                'pic_email' => 'nullable|email|max:255', // Email kontak
+                'competitor_option_id' => 'nullable|exists:option_details,id',
+                'competitor_remark' => 'nullable|string|max:2000',
                 'visit_result' => 'nullable|string|max:1000', // Kegiatan/agenda - sekarang optional karena ada agenda_list
                 'agenda_list' => 'required|array|min:1', // Agenda list sekarang required
                 'agenda_list.*' => 'required|string|max:255', // Setiap agenda item harus ada
@@ -308,6 +313,8 @@ class MarketingPipelineController extends Controller
                 'job_advice_list' => $request->job_advice_list ? array_filter($request->job_advice_list) : null,
                 'reference' => $request->reference, // Reference manual input
                 'notes' => $request->notes,
+                'competitor_option_id' => $request->competitor_option_id ?: null,
+                'competitor_remark' => $request->competitor_remark,
                 'created_by' => Auth::id(),
                 'updated_by' => Auth::id(),
             ]);
@@ -336,7 +343,7 @@ class MarketingPipelineController extends Controller
      */
     public function show(MarketingPipeline $pipeline)
     {
-        $pipeline->load(['assignedTo', 'createdBy', 'updatedBy', 'referenceUser', 'customer', 'building']);
+        $pipeline->load(['assignedTo', 'createdBy', 'updatedBy', 'referenceUser', 'customer', 'building', 'competitor']);
         
         // Load SELECTED document details from document lists
         // Filter by customer_id if available to prevent showing wrong customer's documents
@@ -376,7 +383,19 @@ class MarketingPipelineController extends Controller
             }
             $pipeline->job_advice_details = $jobAdviceQuery->get();
         }
-        
+
+        // Tim 4 Des 2026: link SQ / Survey / Kontrak / JA hanya bisa dibuka marketing yang
+        // memegang dokumen itu (atau role khusus Pipeline). Yang lain melihat nomornya saja.
+        $user = Auth::user();
+        foreach (['contract' => 'contract_details', 'quotation' => 'quotation_details', 'survey' => 'survey_details', 'job_advice' => 'job_advice_details'] as $type => $attribute) {
+            if (! isset($pipeline->{$attribute})) {
+                continue;
+            }
+            $pipeline->{$attribute}->each(function ($document) use ($user, $type, $pipeline) {
+                $document->setAttribute('can_open', $user ? $this->canOpenPipelineDocument($user, $type, $document, $pipeline) : false);
+            });
+        }
+
         // Return JSON for AJAX requests
         return response()->json([
             'success' => true,
@@ -389,7 +408,7 @@ class MarketingPipelineController extends Controller
      */
     public function edit(MarketingPipeline $pipeline)
     {
-        $pipeline->load(['assignedTo', 'createdBy', 'updatedBy', 'referenceUser', 'customer', 'building']);
+        $pipeline->load(['assignedTo', 'createdBy', 'updatedBy', 'referenceUser', 'customer', 'building', 'competitor']);
         
         // Return JSON for AJAX requests
         return response()->json([
@@ -412,8 +431,10 @@ class MarketingPipelineController extends Controller
                 'company_name' => 'required|string|max:255',
                 'company_address' => 'required|string|max:500',
                 'pic_name' => 'required|string|max:255',
-                'pic_phone' => 'required|string|max:20',
-                'pic_email' => 'required|email|max:255',
+                'pic_phone' => 'nullable|string|max:20',
+                'pic_email' => 'nullable|email|max:255',
+                'competitor_option_id' => 'nullable|exists:option_details,id',
+                'competitor_remark' => 'nullable|string|max:2000',
                 'visit_result' => 'nullable|string|max:1000',
                 'agenda_list' => 'required|array|min:1',
                 'agenda_list.*' => 'required|string|max:255',
@@ -458,6 +479,8 @@ class MarketingPipelineController extends Controller
                 'job_advice_list' => $request->job_advice_list ? array_filter($request->job_advice_list) : null,
                 'reference' => $request->reference,
                 'notes' => $request->notes,
+                'competitor_option_id' => $request->competitor_option_id ?: null,
+                'competitor_remark' => $request->competitor_remark,
                 'updated_by' => Auth::id(),
             ]);
 
@@ -504,6 +527,89 @@ class MarketingPipelineController extends Controller
                 'message' => 'Failed to delete pipeline: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Tim 4 Des 2026: buka SQ / Survey / Kontrak / JA dari detail Pipeline. Default hanya
+     * marketing yang memegang dokumen itu (dan atasannya lewat hirarki data) yang boleh;
+     * marketing lain mendapat 403. Role dengan izin Pipeline Documents boleh membuka semua.
+     */
+    public function openDocument(MarketingPipeline $pipeline, string $type, int $id)
+    {
+        $lists = [
+            'contract' => [$pipeline->contract_list, Contract::class, '/marketing/contracts/'],
+            'quotation' => [$pipeline->quotation_list, \App\Models\Quotation::class, '/marketing/quotations/'],
+            'survey' => [$pipeline->survey_list, \App\Models\Survey::class, '/operational/surveys/'],
+            'job_advice' => [$pipeline->job_advice_list, \App\Models\JobAdvice::class, '/operational/job-advices/'],
+        ];
+        abort_unless(isset($lists[$type]), 404);
+
+        [$list, $modelClass, $path] = $lists[$type];
+        abort_unless(in_array($id, array_map('intval', (array) $list), true), 404);
+
+        $document = $modelClass::find($id);
+        abort_unless($document, 404);
+
+        if (! $this->canOpenPipelineDocument(Auth::user(), $type, $document, $pipeline)) {
+            abort(403, 'Forbidden. Dokumen ini hanya bisa dibuka oleh marketing yang memegang customer ini.');
+        }
+
+        return redirect($path.$id);
+    }
+
+    public const DOCUMENTS_PERMISSION = 'marketing.pipeline-documents.view';
+
+    private function canOpenPipelineDocument(User $user, string $type, $document, MarketingPipeline $pipeline): bool
+    {
+        if ($user->canPerform(self::DOCUMENTS_PERMISSION)) {
+            return true;
+        }
+
+        $ownerIds = collect($this->pipelineDocumentOwnerIds($type, $document))->filter()->map(fn ($id) => (int) $id);
+        $customerHandler = $pipeline->customer_id
+            ? Customer::whereKey($pipeline->customer_id)->value('assigned_to')
+            : null;
+        if ($customerHandler) {
+            $ownerIds->push((int) $customerHandler);
+        }
+
+        if ($ownerIds->isEmpty()) {
+            return false;
+        }
+
+        $accessible = array_map('intval', $this->getAccessibleUserIds($user));
+
+        return $ownerIds->contains(fn ($id) => in_array($id, $accessible, true));
+    }
+
+    /** @return list<?int> marketing pemegang dokumen */
+    private function pipelineDocumentOwnerIds(string $type, $document): array
+    {
+        if ($type === 'job_advice') {
+            $document->loadMissing(['contract', 'quotation']);
+
+            return [
+                $document->contract?->marketing_id,
+                $document->quotation?->marketing_id,
+                $document->contract || $document->quotation ? null : ($document->request_by ?? $document->created_by),
+            ];
+        }
+
+        return [$document->marketing_id ?? null ?: ($document->created_by ?? null)];
+    }
+
+    /** Isi Master Option "Kompetitor" (diisi Pak Hengky). */
+    private function competitorOptions()
+    {
+        $masterOption = \App\Models\MasterOption::where('name', 'Kompetitor')->first();
+        if (! $masterOption) {
+            return collect();
+        }
+
+        return $masterOption->optionDetails()
+            ->where('is_active', true)
+            ->orderBy('option_name')
+            ->get(['id', 'option_name']);
     }
 
     /**
