@@ -391,7 +391,38 @@ trait AccessControlFilterTrait
             return $query;
         }
 
-        return $query->whereIn($userIdField, $this->getAccessibleUserIds($user));
+        return $query->whereIn($userIdField, $this->accessibleUserIdsForUserPicker($user));
+    }
+
+    /**
+     * User yang boleh dipilih di dropdown user (Marketing SQ, filter Quotation, Komisi, Target).
+     *
+     * Hirarki Data tipe Cabang adalah BATAS (keputusan klien 26 Nov 2026): semua user yang
+     * cabang utamanya (users.branch_id) termasuk cabang itu, ditambah diri sendiri. QA 3 Des
+     * 2026: Cindy01 (Hirarki Cabang Surabaya) hanya melihat namanya sendiri di Marketing SQ,
+     * padahal seharusnya semua sales Surabaya. Pivot branch_user sengaja tidak dipakai:
+     * isinya staf HO yang ditugaskan ke banyak cabang sekaligus.
+     *
+     * Tanpa Hirarki Cabang: diri sendiri + bawahan + peer (getAccessibleUserIds).
+     *
+     * @return array<int, int>
+     */
+    protected function accessibleUserIdsForUserPicker(User $user): array
+    {
+        $branchIds = $this->explicitAccessBranchIds($user);
+
+        if (empty($branchIds)) {
+            return array_values(array_map('intval', $this->getAccessibleUserIds($user)));
+        }
+
+        return User::query()
+            ->whereIn('branch_id', $branchIds)
+            ->pluck('id')
+            ->push($user->id)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
     
     /**

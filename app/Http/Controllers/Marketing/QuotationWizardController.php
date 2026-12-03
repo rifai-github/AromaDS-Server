@@ -100,7 +100,22 @@ class QuotationWizardController extends Controller
     {
         $query = Survey::query();
 
-        return $this->applyAccessControlFilter($query, $user, 'created_by', 'marketing_id', null, null, null);
+        // QA 3 Des 2026: marketing se-cabang (Hirarki Cabang) bisa dipilih di Step 1, jadi
+        // survey mereka juga harus bisa dipilih. Cabang gedung survey tidak bisa diandalkan
+        // (di prod semua buildings.branch_id masih kosong), maka survey diikutkan lewat
+        // marketing_id yang ada di dropdown Marketing.
+        $user ??= Auth::user();
+        $pickerUserIds = $user ? $this->accessibleUserIdsForUserPicker($user) : [];
+
+        return $this->applyAccessControlFilter(
+            $query,
+            $user,
+            'created_by',
+            'marketing_id',
+            $this->explicitBranchAccessField('building.branch_id', $user),
+            fn ($q) => $q->orWhereIn('surveys.marketing_id', $pickerUserIds),
+            null
+        );
     }
 
     private function accessibleApprovedSurveyQuery($user = null)
@@ -160,7 +175,8 @@ class QuotationWizardController extends Controller
             return true;
         }
 
-        return in_array((int) $marketingId, array_map('intval', $this->getAccessibleUserIds($user)), true);
+        // Sama dengan isi dropdown Marketing (termasuk Hirarki Cabang).
+        return in_array((int) $marketingId, $this->accessibleUserIdsForUserPicker($user), true);
     }
 
     private function aromaResolver(): \App\Services\Marketing\AromaProductResolver
@@ -2441,11 +2457,10 @@ class QuotationWizardController extends Controller
         // exhaust PHP's memory limit while serialising it into the cache.
         $termOfPaymentOptions = $this->getTermOfPaymentOptions();
 
-        $marketingUsers = Cache::remember("quotation-wizard:marketing-users:user:{$user->id}", now()->addMinutes(10), function () use ($user) {
-            return $this->applyAccessibleUserFilter(User::where('is_active', true), $user)
-                ->orderBy('name')
-                ->get(['id', 'name', 'salutation']);
-        });
+        // Tidak di-cache: perubahan Hirarki Data harus langsung terlihat (dulu tertunda 10 menit).
+        $marketingUsers = $this->applyAccessibleUserFilter(User::where('is_active', true), $user)
+            ->orderBy('name')
+            ->get(['id', 'name', 'salutation']);
 
         $roomTypes = Cache::remember('quotation-wizard:room-types', now()->addMinutes(10), function () {
             return MasterOption::where('name', 'Room Type')->first()?->optionDetails ?? collect();
