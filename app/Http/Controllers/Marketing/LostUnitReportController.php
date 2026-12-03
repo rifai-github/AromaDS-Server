@@ -1291,13 +1291,14 @@ class LostUnitReportController extends Controller
      */
     public function getRoomsByContract(Contract $contract)
     {
-        // Get rooms from contract_rooms yang sudah ada unitnya (installed)
+        // Ruangan kontrak. Dulu disyaratkan punya Unit On Wall aktif, tapi kontrak migrasi Catalyst
+        // tidak punya Unit On Wall (prod 3 Des 2026: 6 baris untuk 3.197 kontrak di dropdown),
+        // jadi Room & Rental tidak pernah muncul. Syarat "sudah terpasang" sudah dijaga di level
+        // kontrak (harus ada BA date, belum ada job Remove); retireLostUnits() tetap hanya
+        // menyentuh Unit On Wall yang memang ada.
         $rooms = ContractRoom::with(['room.building'])
             ->where('contract_id', $contract->id)
-            ->whereHas('room.unitOnWalls', function($query) use ($contract) {
-                $query->where('status', 'active')
-                      ->where('customer_id', $contract->customer_id);
-            })
+            ->whereHas('room')
             ->get()
             ->map(function ($contractRoom) {
                 $roomName = $contractRoom->room->room_name ?? $contractRoom->room_name ?? 'Unknown Room';
