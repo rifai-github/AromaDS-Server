@@ -298,7 +298,8 @@
         height: 100%;
         background-color: rgba(0, 0, 0, 0.5);
         z-index: 1000;
-        backdrop-filter: blur(2px);
+        /* Tim 3 Des 2026: backdrop-filter di sini membuat Chrome meninggalkan "bayangan" teks
+           (label tampak dobel/tumpang tindih) saat isi modal di-scroll. Tanpa blur. */
     }
     
     .modal-overlay.show {
@@ -360,6 +361,8 @@
         padding: 20px;
         overflow-y: auto;
         max-height: calc(90vh - 140px);
+        /* Lapisan scroll sendiri supaya di-repaint utuh saat di-scroll. */
+        transform: translateZ(0);
     }
     
     .modal-footer {
@@ -1338,16 +1341,6 @@
                                 <input type="date" class="form-input" id="expected_date" name="expected_date" required>
                             </div>
                         </div>
-                        <!-- Tim 2 Des 2026: Extra pilih Unit On Wall dulu (mengisi kontrak + PIC), baru PIC. -->
-                        <div class="form-row" id="extra_unit_on_wall_group" style="display: none;">
-                            <div class="form-group" style="flex: 1;">
-                                <label class="form-label" for="extra_unit_on_wall_id">Unit On Wall (Auto-detect Contract)</label>
-                                <select class="form-select" id="extra_unit_on_wall_id" name="extra_unit_on_wall_id" disabled onchange="applyExtraUnitOnWallSelection()">
-                                    <option value="">Select Marketing First</option>
-                                </select>
-                                <small class="form-text text-muted">Select an installed/on-wall unit to auto-fill the related contract reference and add its room below. This only adds <strong>one</strong> room — to include more rooms in the same building, use the <strong>"+ Add Room"</strong> button in the Rental Rooms section below.</small>
-                            </div>
-                        </div>
                         <div class="form-row">
                             <div class="form-group" style="flex: 1;">
                                 <label class="form-label" for="customer_contact_id">PIC (Person In Charge)</label>
@@ -1484,8 +1477,10 @@ function normalizeJobAdviceType(type) {
     return String(type || '').toLowerCase().replace(/\s+/g, '_');
 }
 
+// Tim 3 Des 2026: Extra juga cukup pilih kontrak di sini; ruangan dipilih di detail JA
+// (Add/Choose Rooms), sama seperti Install.
 function shouldSelectRoomsAfterCreate(type) {
-    return ['install', 'install_free'].includes(normalizeJobAdviceType(type));
+    return ['install', 'install_free', 'extra'].includes(normalizeJobAdviceType(type));
 }
 
 function getCreateModalJobAdviceType() {
@@ -1522,19 +1517,6 @@ window.syncExtraRoomsVisibility = function() {
     const isExtra = isExtraWithoutMaterials();
     roomsSection.classList.toggle('ja-rooms-hidden', withoutMaterials && isExtra);
     roomsSection.classList.toggle('ja-rental-hidden', withoutMaterials && !isExtra);
-
-    // Extra pindah ke "Yes" setelah baris room dihapus: munculkan lagi ruangan dari Unit On Wall
-    // yang dipilih, supaya Rental Rooms tidak kosong.
-    const roomsContainer = document.getElementById('roomsContainer');
-    if (!withoutMaterials && normalizeJobAdviceType(getCreateModalJobAdviceType()) === 'extra'
-        && roomsContainer && !roomsContainer.querySelector('.room-row') && contractRooms.length > 0) {
-        const unitSelect = document.getElementById('extra_unit_on_wall_id');
-        const unitOption = unitSelect?.options?.[unitSelect.selectedIndex];
-        pendingExtraContractRoomId = unitOption?.dataset?.contractRoomId || null;
-        pendingExtraRentalId = unitOption?.dataset?.rentalId || null;
-        roomsSection.style.display = 'block';
-        addRoomRow();
-    }
 }
 
 // Rental wajib di server (rooms.*.rental_product_id). Kalau isiannya disembunyikan dan masih
@@ -1972,8 +1954,6 @@ window.toggleRemoveDate = function() {
     const sourceContractRadio = document.getElementById('source_contract');
     const sourceQuotationRadio = document.getElementById('source_quotation');
     const extraOptionsGroup = document.getElementById('extra_options_group');
-    const extraUnitOnWallGroup = document.getElementById('extra_unit_on_wall_group');
-    const extraUnitOnWallSelect = document.getElementById('extra_unit_on_wall_id');
     const withInvoicingSelect = document.getElementById('with_invoicing');
     const withMaterialsSelect = document.getElementById('with_materials');
     const contractGroup = document.getElementById('contract_group');
@@ -2021,10 +2001,7 @@ window.toggleRemoveDate = function() {
             if (withMaterialsGroup) {
                 withMaterialsGroup.style.display = shouldShowWithMaterials ? 'block' : 'none';
             }
-            if (extraUnitOnWallGroup) {
-                extraUnitOnWallGroup.style.display = shouldShowExtraOptions ? 'flex' : 'none';
-            }
-            const shouldShowContractReference = !shouldShowExtraOptions && normalizedType !== 'install_free';
+            const shouldShowContractReference = normalizedType !== 'install_free';
             if (contractGroup) {
                 contractGroup.style.display = shouldShowContractReference ? 'block' : 'none';
             }
@@ -2036,16 +2013,8 @@ window.toggleRemoveDate = function() {
                 }
             }
 
-            if (!shouldShowExtraOptions) {
-                if (withInvoicingSelect) withInvoicingSelect.value = '0';
-                if (extraUnitOnWallSelect) {
-                    extraUnitOnWallSelect.value = '';
-                    extraUnitOnWallSelect.disabled = true;
-                    extraUnitOnWallSelect.innerHTML = '<option value="">Select Marketing First</option>';
-                }
-                pendingExtraContractRoomId = null;
-            } else {
-                loadExtraOnWallUnits(getSelectedMarketingUserId());
+            if (!shouldShowExtraOptions && withInvoicingSelect) {
+                withInvoicingSelect.value = '0';
             }
 
             if (withMaterialsSelect) {
@@ -2200,218 +2169,6 @@ function loadContracts(marketingId = null) {
     });
 }
 
-function loadExtraOnWallUnits(marketingId = null) {
-    const unitSelect = document.getElementById('extra_unit_on_wall_id');
-    if (!unitSelect) return Promise.resolve();
-    const requestToken = ++extraOnWallRequestToken;
-
-    const typeSelect = document.getElementById('modal_type');
-    const normalizedType = normalizeJobAdviceType(typeSelect?.value);
-    const selectedMarketingId = marketingId || getSelectedMarketingUserId();
-
-    if (normalizedType !== 'extra' || !selectedMarketingId) {
-        unitSelect.value = '';
-        unitSelect.disabled = true;
-        unitSelect.innerHTML = '<option value="">Select Marketing First</option>';
-        if (typeof $ !== 'undefined' && typeof $.fn.select2 !== 'undefined') {
-            $(unitSelect).prop('disabled', true).trigger('change.select2');
-        }
-        return Promise.resolve();
-    }
-
-    const previousSelectedUnitId = unitSelect.value;
-    const previousSelectedOption = previousSelectedUnitId
-        ? Array.from(unitSelect.options).find(option => String(option.value) === String(previousSelectedUnitId))
-        : null;
-    const previousSelectedOptionHtml = previousSelectedOption?.outerHTML || '';
-
-    unitSelect.disabled = false;
-    unitSelect.innerHTML = '<option value="">Loading on-wall units...</option>';
-    if (typeof $ !== 'undefined' && typeof $.fn.select2 !== 'undefined') {
-        $(unitSelect).prop('disabled', false).trigger('change.select2');
-    }
-
-    let url = '/api/contracts/on-wall-units-for-job-advice';
-    const params = new URLSearchParams();
-    if (selectedMarketingId) {
-        params.append('marketing_id', selectedMarketingId);
-    }
-    if (params.toString()) {
-        url += `?${params.toString()}`;
-    }
-
-    return fetch(url, {
-        method: 'GET',
-        headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
-        }
-    })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        return response.json();
-    })
-    .then(data => {
-        if (requestToken !== extraOnWallRequestToken || normalizeJobAdviceType(document.getElementById('modal_type')?.value) !== 'extra') {
-            return data;
-        }
-
-        const units = Array.isArray(data.data) ? data.data : [];
-        unitSelect.innerHTML = '<option value="">Select Unit On Wall</option>';
-
-        units.forEach(unit => {
-            const option = document.createElement('option');
-            option.value = unit.id;
-            option.dataset.contractId = unit.contract_id || '';
-            option.dataset.contractNumber = unit.contract_number || '';
-            option.dataset.contractRoomId = unit.contract_room_id || '';
-            option.dataset.rentalId = unit.rental_id || '';
-            option.dataset.marketingId = unit.marketing_id || '';
-            option.dataset.customerId = unit.customer_id || '';
-
-            const serial = unit.serial_number ? `SN ${unit.serial_number}` : 'No SN';
-            const room = unit.room_name || 'Unknown Room';
-            const building = unit.building_name ? ` - ${unit.building_name}` : '';
-            const customer = unit.customer_name || 'Unknown Customer';
-            option.textContent = `${serial} | ${room}${building} | ${customer} | ${unit.contract_number}`;
-            unitSelect.appendChild(option);
-        });
-
-        const selectedStillAvailable = previousSelectedUnitId && Array.from(unitSelect.options).some(option => String(option.value) === String(previousSelectedUnitId));
-        if (previousSelectedUnitId && !selectedStillAvailable && previousSelectedOptionHtml) {
-            unitSelect.insertAdjacentHTML('beforeend', previousSelectedOptionHtml);
-        }
-        if (previousSelectedUnitId && (selectedStillAvailable || previousSelectedOptionHtml)) {
-            unitSelect.value = previousSelectedUnitId;
-        }
-
-        if (units.length === 0) {
-            unitSelect.innerHTML = '<option value="">No on-wall units with detectable contract</option>';
-            unitSelect.disabled = true;
-        }
-
-        if (typeof $ !== 'undefined' && typeof $.fn.select2 !== 'undefined') {
-            $(unitSelect).prop('disabled', unitSelect.disabled);
-            $(unitSelect).select2({
-                dropdownParent: $('#modalOverlay'),
-                placeholder: 'Select Unit On Wall',
-                allowClear: true,
-                width: '100%'
-            }).trigger('change.select2');
-        }
-
-        return data;
-    })
-    .catch(error => {
-        console.error('Error loading Extra Unit On Wall options:', error);
-        unitSelect.innerHTML = '<option value="">Error Loading Unit On Wall</option>';
-        throw error;
-    });
-}
-
-window.applyExtraUnitOnWallSelection = function() {
-    // Re-entry guard: restoreSelectedUnit() re-triggers a change event on this
-    // same <select> (Select2 relays change.select2 to the native onchange), which
-    // fires this handler again. The setTimeout(restoreSelectedUnit) calls run AFTER
-    // the promise's .finally() clears extraUnitApplying, so a plain flag check is
-    // not enough — restoreSelectedUnit suppresses the event synchronously around
-    // its own .trigger() via extraUnitRestoring instead.
-    if (extraUnitApplying || extraUnitRestoring) return;
-
-    const unitSelect = document.getElementById('extra_unit_on_wall_id');
-    if (!unitSelect || !unitSelect.value) return;
-
-    extraUnitApplying = true;
-    const selectedUnitId = unitSelect.value;
-    const selectedOption = unitSelect.options[unitSelect.selectedIndex] || $(unitSelect).find(':selected')[0];
-    const contractId = selectedOption?.dataset?.contractId;
-    const marketingId = selectedOption?.dataset?.marketingId;
-    const contractRoomId = selectedOption?.dataset?.contractRoomId;
-    const customerId = selectedOption?.dataset?.customerId;
-    const selectedOptionHtml = selectedOption?.outerHTML || '';
-
-    if (!contractId) {
-        alert('Contract terkait unit ini belum dapat dideteksi.');
-        extraUnitApplying = false;
-        return;
-    }
-
-    pendingExtraContractRoomId = contractRoomId || null;
-    pendingExtraRentalId = selectedOption?.dataset?.rentalId || null;
-    if (customerId) {
-        loadCustomerContacts(customerId);
-    }
-
-    const restoreSelectedUnit = () => {
-        if (!selectedUnitId) return;
-
-        const currentUnitSelect = document.getElementById('extra_unit_on_wall_id');
-        if (!currentUnitSelect) return;
-
-        const hasSelectedOption = Array.from(currentUnitSelect.options).some(option => String(option.value) === String(selectedUnitId));
-        if (!hasSelectedOption && selectedOptionHtml) {
-            currentUnitSelect.insertAdjacentHTML('beforeend', selectedOptionHtml);
-        }
-
-        currentUnitSelect.value = selectedUnitId;
-        if (typeof $ !== 'undefined' && $.fn.select2) {
-            // Suppress the re-entrant onchange that this trigger would otherwise
-            // cause; clear the flag synchronously once the trigger has returned.
-            extraUnitRestoring = true;
-            try {
-                $('#extra_unit_on_wall_id').val(String(selectedUnitId)).trigger('change.select2');
-            } finally {
-                extraUnitRestoring = false;
-            }
-        }
-    };
-
-    const requestBySelect = document.getElementById('request_by');
-    if (marketingId && requestBySelect && String(requestBySelect.value) !== String(marketingId)) {
-        if (typeof $ !== 'undefined' && $.fn.select2) {
-            $('#request_by').val(String(marketingId)).trigger('change.select2');
-        } else {
-            requestBySelect.value = marketingId;
-        }
-    }
-
-    loadContracts(marketingId || requestBySelect?.value || null)
-        .then(() => {
-            restoreSelectedUnit();
-
-            const contractSelect = document.getElementById('contract_id');
-            if (!contractSelect) return;
-
-            contractSelect.value = contractId;
-            if (typeof $ !== 'undefined' && $.fn.select2) {
-                $('#contract_id').val(String(contractId)).trigger('change.select2');
-            }
-            return loadContractRoomsForJobAdvice(contractSelect);
-        })
-        .then(() => {
-            if (customerId) {
-                return loadCustomerContacts(customerId);
-            }
-            return null;
-        })
-        .then(() => {
-            restoreSelectedUnit();
-
-            setTimeout(restoreSelectedUnit, 300);
-            setTimeout(restoreSelectedUnit, 900);
-        })
-        .catch(error => {
-            console.error('Failed to apply Unit On Wall contract selection:', error);
-            alert('Gagal mendeteksi contract dari Unit On Wall.');
-        })
-        .finally(() => {
-            extraUnitApplying = false;
-        });
-}
-
 // Function to load users for Request By dropdown
 function loadUsers() {
     console.log('Loading marketing users...');
@@ -2512,29 +2269,21 @@ function populateMarketingUsers(data) {
         $('#request_by').on('change', function() {
             const selectedUserId = $(this).val();
             console.log('Marketing user changed to:', selectedUserId);
-            const isApplyingExtraUnit = extraUnitApplying && normalizeJobAdviceType(document.getElementById('modal_type')?.value) === 'extra';
             
             if (selectedUserId) {
                 // Clear previous options
                 $('#contract_id').html('<option value="">Loading...</option>');
                 $('#quotation_id').html('<option value="">Loading...</option>');
-                if (!isApplyingExtraUnit) {
-                    $('#extra_unit_on_wall_id').html('<option value="">Loading...</option>');
-                }
                 contractCustomerIdMap = {};
                 loadCustomerContacts('');
 
                 // Load data for selected user
                 loadContracts(selectedUserId);
                 loadQuotations(selectedUserId);
-                if (!isApplyingExtraUnit) {
-                    loadExtraOnWallUnits(selectedUserId);
-                }
             } else {
                 // Reset if cleared
                 $('#contract_id').html('<option value="">Select Marketing First</option>').attr('disabled', true);
                 $('#quotation_id').html('<option value="">Select Marketing First</option>').attr('disabled', true);
-                $('#extra_unit_on_wall_id').html('<option value="">Select Marketing First</option>').attr('disabled', true);
                 contractCustomerIdMap = {};
                 loadCustomerContacts('');
             }
@@ -2546,7 +2295,6 @@ function populateMarketingUsers(data) {
             if (selectedUserId) {
                  loadContracts(selectedUserId);
                  loadQuotations(selectedUserId);
-                 loadExtraOnWallUnits(selectedUserId);
             }
         });
     }
@@ -2558,8 +2306,7 @@ function populateMarketingUsers(data) {
         console.log('Auto-loading contracts and quotations for user:', userSelect.value);
         return Promise.all([
             loadContracts(userSelect.value),
-            loadQuotations(userSelect.value),
-            loadExtraOnWallUnits(userSelect.value)
+            loadQuotations(userSelect.value)
         ]).then(() => {
             console.log('Initial contracts and quotations loaded for user:', userSelect.value);
         });
@@ -2576,12 +2323,7 @@ let skipAutoLoadContractsQuotations = false; // Flag to skip auto-load when URL 
 let contractRooms = [];
 let rentalProducts = [];
 let roomRowCounter = 0;
-let pendingExtraContractRoomId = null;
-let pendingExtraRentalId = null;
 let contractJobAdviceJqueryBound = false;
-let extraOnWallRequestToken = 0;
-let extraUnitApplying = false;
-let extraUnitRestoring = false;
 let contractDropdownRequestToken = 0;
 let contractDropdownMarketingId = null;
 let contractRoomsRequestToken = 0;
@@ -3001,7 +2743,7 @@ function addRoomRow() {
             .map(s => s.value)
             .filter(v => v)
     );
-    const firstAvailableRoom = (!isQuotationSource && !pendingExtraContractRoomId)
+    const firstAvailableRoom = !isQuotationSource
         ? roomsToUse.find(room => !usedRoomIds.has(String(room.id)))
         : null;
 
@@ -3070,24 +2812,7 @@ function addRoomRow() {
     if (roomsContainer) {
         roomsContainer.insertAdjacentHTML('beforeend', roomRow);
 
-        if (!isQuotationSource && pendingExtraContractRoomId) {
-            const roomSelect = document.querySelector(`#${rowId} .room-select`);
-            if (roomSelect) {
-                roomSelect.value = pendingExtraContractRoomId;
-                loadRoomDetails(roomSelect, roomRowCounter);
-                pendingExtraContractRoomId = null;
-
-                // Room dengan >1 rental dibiarkan kosong oleh loadRoomDetails(); untuk
-                // Extra dari Unit On Wall rental-nya sudah pasti, yaitu rental unit itu.
-                const rentalSelect = document.querySelector(`#${rowId} .rental-product-select`);
-                if (rentalSelect && !rentalSelect.value && pendingExtraRentalId
-                    && Array.from(rentalSelect.options).some(o => String(o.value) === String(pendingExtraRentalId))) {
-                    rentalSelect.value = String(pendingExtraRentalId);
-                    refreshSelect2Display(rentalSelect);
-                }
-                pendingExtraRentalId = null;
-            }
-        } else if (firstAvailableRoom) {
+        if (firstAvailableRoom) {
             // The "selected" attribute above doesn't fire onchange, so call
             // loadRoomDetails() directly to auto-fill Rental Product right away.
             const roomSelect = document.querySelector(`#${rowId} .room-select`);

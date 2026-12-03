@@ -350,6 +350,36 @@ class JobAdviceChangeRentalRoomAvailabilityTest extends TestCase
         }
     }
 
+    /**
+     * Tim 3 Des 2026: JA Extra memilih ruangan di detail JA; hanya room yang unitnya sudah
+     * terpasang yang ditawarkan (dulu lewat picker Unit On Wall di form).
+     */
+    public function test_extra_only_offers_rooms_whose_unit_is_installed(): void
+    {
+        DB::table('master_rooms')->insert(['id' => 41, 'building_id' => 30, 'room_name' => 'Pantry', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('contract_rooms')->insert(['id' => 51, 'contract_id' => 20, 'room_id' => 41, 'created_at' => now(), 'updated_at' => now()]);
+        $this->installUnitOnWall();
+        Schema::create('job_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->string('type')->nullable();
+            $table->string('status')->nullable();
+            $table->foreignId('job_advice_id')->nullable();
+            $table->foreignId('room_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        try {
+            $this->getJson('/api/contracts/20/for-job-advice?type=extra')
+                ->assertOk()
+                ->assertJsonCount(1, 'contract_rooms')
+                ->assertJsonPath('contract_rooms.0.id', 50)
+                ->assertJsonPath('contract_rooms.0.is_used_in_other_ja', true);
+        } finally {
+            Schema::dropIfExists('job_schedules');
+        }
+    }
+
     public function test_remove_hides_a_room_whose_unit_was_already_removed(): void
     {
         Schema::create('job_schedules', function (Blueprint $table) {

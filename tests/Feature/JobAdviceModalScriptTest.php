@@ -60,7 +60,7 @@ class JobAdviceModalScriptTest extends TestCase
     {
         $view = file_get_contents(resource_path('views/marketing/job-advices/index.blade.php'));
 
-        $this->assertStringContainsString("return ['install', 'install_free'].includes(normalizeJobAdviceType(type));", $view);
+        $this->assertStringContainsString("return ['install', 'install_free', 'extra'].includes(normalizeJobAdviceType(type));", $view);
         $this->assertGreaterThanOrEqual(
             3,
             substr_count($view, 'shouldSelectRoomsAfterCreate(getCreateModalJobAdviceType())')
@@ -154,18 +154,17 @@ class JobAdviceModalScriptTest extends TestCase
     }
 
     /**
-     * Tim 2 Des 2026: JA Extra - Unit On Wall dipilih dulu (mengisi kontrak + PIC), baru PIC; dan
-     * Extra/Complain tanpa material tidak menampilkan isian rental.
+     * Tim 3 Des 2026: JA Extra memilih kontrak seperti Install (picker Unit On Wall gabungan
+     * unit|room|gedung|customer|kontrak terlalu berat), ruangan dipilih di detail JA.
+     * Extra/Complain tanpa material tetap tidak menampilkan isian rental.
      */
-    public function test_extra_unit_on_wall_comes_before_pic_and_no_material_hides_rental_inputs(): void
+    public function test_extra_picks_contract_like_install_and_no_material_hides_rental_inputs(): void
     {
         $view = file_get_contents(resource_path('views/marketing/job-advices/index.blade.php'));
 
-        $this->assertLessThan(
-            strpos($view, 'for="customer_contact_id"'),
-            strpos($view, 'for="extra_unit_on_wall_id"'),
-            'Unit On Wall harus di atas PIC'
-        );
+        $this->assertStringNotContainsString('extra_unit_on_wall_id', $view);
+        $this->assertStringNotContainsString('loadExtraOnWallUnits', $view);
+        $this->assertStringContainsString("const shouldShowContractReference = normalizedType !== 'install_free';", $view);
         $this->assertStringContainsString('id="with_materials" name="with_materials" onchange="syncExtraRoomsVisibility()"', $view);
         $this->assertStringContainsString("#roomsSection.ja-rooms-hidden { display: none !important; }", $view);
         $this->assertStringContainsString("#roomsSection.ja-rental-hidden .ja-rental-field { display: none !important; }", $view);
@@ -176,11 +175,18 @@ class JobAdviceModalScriptTest extends TestCase
             strpos($view, "        fillHiddenRoomRentals();
 "),
         );
-        $this->assertStringContainsString('option.dataset.rentalId = unit.rental_id', $view);
 
-        // Remove Room tidak boleh menyembunyikan tombol "+ Add Room" selama ruangan masih bisa dipilih,
-        // dan Extra yang pindah ke Yes memunculkan lagi ruangan Unit On Wall.
+        // Remove Room tidak boleh menyembunyikan tombol "+ Add Room" selama ruangan masih bisa dipilih.
         $this->assertStringContainsString('const hasSelectableRooms = contractRooms.length > 0 || quotationRooms.length > 0;', $view);
-        $this->assertStringContainsString("pendingExtraContractRoomId = unitOption?.dataset?.contractRoomId || null;", $view);
+    }
+
+    /** Tim 3 Des 2026: blur di overlay membuat label modal tampak dobel/tumpang tindih saat di-scroll. */
+    public function test_job_advice_modal_overlay_has_no_backdrop_blur(): void
+    {
+        $view = file_get_contents(resource_path('views/marketing/job-advices/index.blade.php'));
+        $start = strpos($view, '    .modal-overlay {');
+        $block = substr($view, $start, strpos($view, '}', $start) - $start);
+
+        $this->assertStringNotContainsString('backdrop-filter:', $block);
     }
 }

@@ -1468,9 +1468,12 @@ class ContractController extends Controller
             // Tim 2 Des 2026: Remove juga hanya untuk room yang unitnya masih terpasang (on wall),
             // bukan semua room kontrak - sama seperti Change Rental.
             $isRemoveJobAdvice = in_array($typeLower, ['remove', 'removal'], true);
+            // Tim 3 Des 2026: Extra kini memilih ruangan di detail JA (bukan lewat picker Unit On
+            // Wall di form). Syaratnya tetap sama: hanya room yang unitnya sudah terpasang.
+            $isExtraJobAdvice = $typeLower === 'extra';
 
             $contractRooms = $contract->contractRooms
-                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $isChangeRentalJobAdvice, $isRemoveJobAdvice, $id) {
+                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $isChangeRentalJobAdvice, $isRemoveJobAdvice, $isExtraJobAdvice, $id) {
                     // Only include rooms that exist
                     // If shouldIncludeUsedRooms is true, we ignore the used filtering
                     if ($contractRoom->room === null) {
@@ -1481,7 +1484,7 @@ class ContractController extends Controller
                         return false;
                     }
 
-                    if ($isServiceJobAdvice || $isChangeRentalJobAdvice || $isRemoveJobAdvice) {
+                    if ($isServiceJobAdvice || $isChangeRentalJobAdvice || $isRemoveJobAdvice || $isExtraJobAdvice) {
                         // JA migrasi = bukti install lama dari Catalyst. Migrasi tidak
                         // membawa job schedule maupun unit-on-wall, jadi tanpa ini tidak
                         // ada satu pun room kontrak lama yang lolos syarat Service.
