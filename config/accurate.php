@@ -63,6 +63,11 @@ return [
     // Branch codes not listed are sent without a branch.
     'branch_map' => $jsonMap(env('ACCURATE_BRANCH_MAP')),
 
+    // Create the invoice's customer in Accurate (number = ERP customer_code)
+    // when it does not exist there yet. Existing Accurate customers are never
+    // changed. Off = the customer must already exist in Accurate.
+    'auto_create_customer' => (bool) env('ACCURATE_AUTO_CREATE_CUSTOMER', false),
+
     // Invoices dated before this date (Y-m-d) are not sent automatically.
     'send_from_date' => env('ACCURATE_SEND_FROM_DATE'),
 

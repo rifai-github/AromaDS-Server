@@ -10,8 +10,9 @@ use Illuminate\Support\Str;
 /**
  * Maps an ERP invoice to the body of Accurate's sales-invoice/save.do.
  *
- * Customer and items must already exist in Accurate (team, 2 Dec 2026): we only
- * reference them by number, we never create masters.
+ * Items must already exist in Accurate; they are referenced by number only.
+ * The customer is referenced by customer_code; it must exist in Accurate unless
+ * ACCURATE_AUTO_CREATE_CUSTOMER is on (see AccurateCustomerService).
  */
 class AccurateInvoicePayloadBuilder
 {

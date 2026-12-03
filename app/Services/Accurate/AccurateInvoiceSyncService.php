@@ -20,6 +20,7 @@ class AccurateInvoiceSyncService
     public function __construct(
         private readonly AccurateClient $client,
         private readonly AccurateInvoicePayloadBuilder $builder,
+        private readonly AccurateCustomerService $customers,
     ) {}
 
     public static function pushActive(): bool
@@ -148,6 +149,9 @@ class AccurateInvoiceSyncService
         try {
             $payload = $this->builder->build($invoice);
 
+            $customerCreated = AccurateCustomerService::autoCreateActive()
+                && $this->customers->ensure($invoice->customer);
+
             $accurateId = $sync->accurate_id ?: $this->findExistingId($payload['number'] ?? null);
             if ($accurateId) {
                 $payload['id'] = (int) $accurateId;
@@ -180,6 +184,7 @@ class AccurateInvoiceSyncService
                 'updated',
                 ($wasSent ? 'Invoice diperbarui di Accurate' : 'Invoice terkirim ke Accurate')
                     .' (no. '.($sync->accurate_number ?: '-').').'
+                    .($customerCreated ? ' Customer '.$payload['customerNo'].' dibuat otomatis di Accurate.' : '')
                     .($mismatch ? ' Perhatian: total Accurate beda dengan ERP.' : '')
             );
 

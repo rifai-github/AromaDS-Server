@@ -349,6 +349,117 @@ class AccurateIntegrationTest extends TestCase
         $this->assertDatabaseHas('accurate_receipts', ['invoice_number' => 'CATALYST-OLD-1', 'invoice_id' => null]);
     }
 
+    public function test_customer_missing_in_accurate_is_created_before_invoice(): void
+    {
+        config(['accurate.auto_create_customer' => true]);
+        $this->fakeInvoicePush(customers: []);
+
+        $service = app(AccurateInvoiceSyncService::class);
+        $service->enqueue(Invoice::find(1));
+
+        $this->assertSame(['sent' => 1, 'failed' => 0, 'skipped' => 0], $service->pushDue());
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/customer/save.do')
+            && $r['customerNo'] === '00003'
+            && $r['name'] === 'PT Contoh'
+            && $r['email'] === 'ap@contoh.test'
+            && $r['billStreet'] === 'Jl. Sudirman 1'
+            && $r['billCity'] === 'Jakarta'
+            && preg_match('#^\d{2}/\d{2}/\d{4}$#', $r['transDate']) === 1
+            && ! isset($r['workPhone']));
+
+        // The customer is saved before the invoice that references it.
+        $urls = collect(Http::recorded())->map(fn ($pair) => $pair[0]->url())->values();
+        $customerSave = $urls->search(fn ($u) => str_ends_with($u, '/customer/save.do'));
+        $invoiceSave = $urls->search(fn ($u) => str_ends_with($u, '/sales-invoice/save.do'));
+        $this->assertNotFalse($customerSave);
+        $this->assertNotFalse($invoiceSave);
+        $this->assertLessThan($invoiceSave, $customerSave);
+
+        $this->assertSame('55', DB::table('accurate_sync_states')->where('key', 'customer:00003')->value('value'));
+
+        $log = DB::table('invoice_activities')->where('invoice_id', 1)->orderByDesc('id')->value('notes');
+        $this->assertStringContainsString('Customer 00003 dibuat otomatis di Accurate', (string) $log);
+    }
+
+    public function test_existing_accurate_customer_is_not_created_or_changed(): void
+    {
+        config(['accurate.auto_create_customer' => true]);
+        $this->fakeInvoicePush(customers: [['id' => 12, 'customerNo' => '00003', 'name' => 'PT Contoh (Accurate)']]);
+
+        $service = app(AccurateInvoiceSyncService::class);
+        $service->enqueue(Invoice::find(1));
+        $service->pushDue();
+
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/customer/save.do'));
+        $this->assertSame('12', DB::table('accurate_sync_states')->where('key', 'customer:00003')->value('value'));
+        $this->assertSame(AccurateInvoiceSync::STATUS_SENT, AccurateInvoiceSync::first()->status);
+    }
+
+    public function test_known_customer_is_not_looked_up_again(): void
+    {
+        config(['accurate.auto_create_customer' => true]);
+        $this->fakeInvoicePush(customers: [['id' => 12, 'customerNo' => '00003']]);
+
+        $service = app(AccurateInvoiceSyncService::class);
+        $service->enqueue(Invoice::find(1));
+        $service->pushDue();
+        $service->enqueue(Invoice::find(1), null, true);
+        $service->pushDue();
+
+        $recorded = collect(Http::recorded());
+        $this->assertCount(1, $recorded->filter(fn ($pair) => str_contains($pair[0]->url(), '/customer/list.do')));
+        $this->assertCount(2, $recorded->filter(fn ($pair) => str_ends_with($pair[0]->url(), '/sales-invoice/save.do')));
+    }
+
+    public function test_other_customer_in_lookup_result_does_not_count_as_found(): void
+    {
+        config(['accurate.auto_create_customer' => true]);
+        // If Accurate ignored the filter we must not reuse another customer.
+        $this->fakeInvoicePush(customers: [['id' => 99, 'customerNo' => '00004']]);
+
+        $service = app(AccurateInvoiceSyncService::class);
+        $service->enqueue(Invoice::find(1));
+        $service->pushDue();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/customer/save.do') && $r['customerNo'] === '00003');
+    }
+
+    public function test_customer_create_failure_stops_invoice_and_retries_later(): void
+    {
+        config(['accurate.auto_create_customer' => true]);
+        Http::fake([
+            'account.accurate.id/api/api-token.do' => Http::response(['s' => true, 'd' => ['data usaha' => ['host' => self::HOST]]]),
+            self::HOST.'/accurate/api/customer/list.do*' => Http::response(['s' => true, 'd' => []]),
+            self::HOST.'/accurate/api/customer/save.do' => Http::response(['s' => false, 'd' => ['Nama Pelanggan harus diisi']]),
+            self::HOST.'/accurate/api/sales-invoice/*' => Http::response(['s' => true, 'd' => []]),
+        ]);
+
+        $service = app(AccurateInvoiceSyncService::class);
+        $service->enqueue(Invoice::find(1));
+
+        $this->assertSame(['sent' => 0, 'failed' => 1, 'skipped' => 0], $service->pushDue());
+
+        $sync = AccurateInvoiceSync::first();
+        $this->assertSame(AccurateInvoiceSync::STATUS_FAILED, $sync->status);
+        $this->assertStringContainsString('Nama Pelanggan', $sync->last_error);
+        $this->assertNotNull($sync->next_attempt_at);
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/sales-invoice/save.do'));
+        $this->assertFalse(DB::table('accurate_sync_states')->where('key', 'customer:00003')->exists());
+    }
+
+    public function test_customer_is_not_touched_when_auto_create_is_off(): void
+    {
+        $this->fakeInvoicePush(customers: []);
+
+        $service = app(AccurateInvoiceSyncService::class);
+        $service->enqueue(Invoice::find(1));
+        $service->pushDue();
+
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/customer/'));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/sales-invoice/save.do'));
+    }
+
     public function test_commands_are_noop_when_disabled(): void
     {
         config(['accurate.enabled' => false]);
@@ -362,6 +473,17 @@ class AccurateIntegrationTest extends TestCase
     private function controller(): InvoiceController
     {
         return app(InvoiceController::class);
+    }
+
+    private function fakeInvoicePush(array $customers): void
+    {
+        Http::fake([
+            'account.accurate.id/api/api-token.do' => Http::response(['s' => true, 'd' => ['data usaha' => ['host' => self::HOST]]]),
+            self::HOST.'/accurate/api/customer/list.do*' => Http::response(['s' => true, 'd' => $customers]),
+            self::HOST.'/accurate/api/customer/save.do' => Http::response(['s' => true, 'd' => ['Berhasil'], 'r' => ['id' => 55, 'customerNo' => '00003']]),
+            self::HOST.'/accurate/api/sales-invoice/list.do*' => Http::response(['s' => true, 'd' => []]),
+            self::HOST.'/accurate/api/sales-invoice/save.do' => Http::response(['s' => true, 'd' => ['Berhasil'], 'r' => ['id' => 9001, 'number' => 'JKT-INV/26-11/0001', 'totalAmount' => 288600]]),
+        ]);
     }
 
     private function fakeReceipts(array $receipts): void
@@ -391,6 +513,11 @@ class AccurateIntegrationTest extends TestCase
             $table->string('npwp')->nullable();
             $table->string('nik')->nullable();
             $table->string('npwp_address')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('address')->nullable();
+            $table->string('city')->nullable();
+            $table->string('postal_code')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -499,7 +626,7 @@ class AccurateIntegrationTest extends TestCase
      */
     private function seedInvoice(): void
     {
-        DB::table('customers')->insert(['id' => 1, 'customer_code' => '00003', 'name' => 'PT Contoh']);
+        DB::table('customers')->insert(['id' => 1, 'customer_code' => '00003', 'name' => 'PT Contoh', 'email' => 'ap@contoh.test', 'address' => 'Jl. Sudirman 1', 'city' => 'Jakarta']);
         DB::table('branches')->insert(['id' => 1, 'code' => 'JKT', 'name' => 'DKI Jakarta']);
         DB::table('contracts')->insert(['id' => 1, 'contract_number' => 'JKT-CA/26-06/0001', 'branch_id' => 1]);
         DB::table('master_rentals')->insert([
