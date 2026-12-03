@@ -745,6 +745,43 @@ class ChangeRentalCompletionTest extends TestCase
         $this->assertSame(2, ContractRental::count(), 'idempotent');
     }
 
+    /**
+     * Tim 4 Des 2026 (dijawab "Betul"): qty naik 1 → 2 dengan rental sama — RV menarik 1 unit
+     * lama, CU memasang 2, baris kontrak jadi qty 2 dengan total tetap.
+     */
+    public function test_priced_quantity_increase_removes_the_old_unit_and_installs_the_new_quantity(): void
+    {
+        $scenario = $this->makeScenario();
+        $scenario['newRoom']->update([
+            'contract_rental_id' => $scenario['contractRental']->id,
+            'rental_product_id' => 10,
+            'rental_name' => 'Rental07 - 1 x 1 Bulan',
+            'quantity' => 2,
+            'qty_free' => 0,
+            'unit_price' => 750000,
+        ]);
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+
+        $this->assertCount(1, $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh()));
+        $removeJob = JobSchedule::where('type', 'remove')->first();
+        $removeRoom = JobAdviceRoom::find(JobScheduleRoom::where('job_schedule_id', $removeJob->id)->value('job_advice_room_id'));
+        $this->assertSame(10, (int) $removeRoom->rental_product_id);
+        $this->assertSame(1, (int) $removeRoom->quantity, 'RV menarik 1 unit lama');
+
+        $scenario['changeJob']->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($scenario['changeJob']->fresh());
+        $removeJob->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($removeJob->fresh());
+
+        $line = $scenario['contractRental']->fresh();
+        $this->assertSame(10, (int) $line->master_rental_id);
+        $this->assertSame(2, (int) $line->quantity);
+        $this->assertSame(750000.0, (float) $line->unit_price);
+        $this->assertSame(1500000.0, (float) $line->total_price);
+        $this->assertSame(1, ContractRental::count());
+        $this->assertSame([10 => 2], $this->activeRentals($scenario['pendingServiceJobs'][4]), 'periode 4 memakai qty 2');
+    }
+
     public function test_priced_change_with_identical_rental_qty_and_price_raises_no_remove_job(): void
     {
         $scenario = $this->makeScenario();
