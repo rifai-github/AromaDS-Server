@@ -259,6 +259,26 @@
             font-size: 10px;
         }
 
+        /* Penandatangan customer 2-4 (3 Des 2026): grid 2 kolom di kolom customer. */
+        .signature-table .signature-grid {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .signature-table .signature-grid td {
+            width: 50%;
+            padding-top: 0;
+            padding-right: 8px;
+        }
+
+        .signature-table .signature-grid tr.signature-grid-next td {
+            padding-top: 20px;
+        }
+
+        .signature-table .signature-grid .signature-line {
+            width: 90%;
+        }
+
         /* ===== Persyaratan (terms) ===== */
         .terms-title {
             font-size: 13px;
@@ -591,6 +611,19 @@
         );
         $customerSignatoryName = trim((string) ($contract->customerSigning1->name ?? ''));
         $customerSignatoryPosition = trim((string) ($contract->customerSigning1->position ?? ''));
+        // Penandatangan customer 2-4 yang diisi (satu orang satu kotak), di samping/bawah customer 1.
+        $extraCustomerSignatories = collect($contract->customerSignatories())
+            ->filter(fn ($signatory) => $signatory['slot'] > 1)
+            ->values();
+        $customerSignatureCells = collect([[
+            'role' => 'customer',
+            'name' => $customerSignatoryName,
+            'position' => $customerSignatoryPosition,
+        ]])->concat($extraCustomerSignatories->map(fn ($signatory) => [
+            'role' => $signatory['role'],
+            'name' => $signatory['name'],
+            'position' => (string) $signatory['position'],
+        ]))->chunk(2);
 
         /* ===== Footer "Paraf" box markup (reused on every page) ===== */
         $parafBox = '
@@ -622,7 +655,8 @@
 
         // Page 2: letterhead + intro + payment-info + signature date + signature table.
         // Fixed-height content, no row-count dependency.
-        $page2ContentHeight = 497;
+        // Baris kedua grid penandatangan customer (customer 3/4) menambah ±110px.
+        $page2ContentHeight = 497 + (max(0, $customerSignatureCells->count() - 1) * 110);
         $page2SpacerHeight = max(0, 850 - $page2ContentHeight);
 
         // Page 5: letterhead + doc-title + info block + room table.
@@ -824,9 +858,28 @@
                 <div class="signature-position">( {{ $companySignatoryPosition ?: '-' }} )</div>
             </td>
             <td>
-                <!--SIG:customer--><div class="signature-line"></div><!--/SIG:customer-->
-                <div class="signature-name">{{ $customerSignatoryName ?: '-' }}</div>
-                <div class="signature-position">( {{ $customerSignatoryPosition ?: '-' }} )</div>
+                @if ($extraCustomerSignatories->isEmpty())
+                    <!--SIG:customer--><div class="signature-line"></div><!--/SIG:customer-->
+                    <div class="signature-name">{{ $customerSignatoryName ?: '-' }}</div>
+                    <div class="signature-position">( {{ $customerSignatoryPosition ?: '-' }} )</div>
+                @else
+                    <table class="signature-grid">
+                        @foreach ($customerSignatureCells as $rowIndex => $cells)
+                            <tr class="{{ $loop->first ? '' : 'signature-grid-next' }}">
+                                @foreach ($cells as $cell)
+                                    <td>
+                                        {!! '<!--SIG:'.$cell['role'].'-->' !!}<div class="signature-line"></div>{!! '<!--/SIG:'.$cell['role'].'-->' !!}
+                                        <div class="signature-name">{{ $cell['name'] ?: '-' }}</div>
+                                        <div class="signature-position">( {{ $cell['position'] ?: '-' }} )</div>
+                                    </td>
+                                @endforeach
+                                @if ($cells->count() < 2)
+                                    <td></td>
+                                @endif
+                            </tr>
+                        @endforeach
+                    </table>
+                @endif
             </td>
         </tr>
     </table>

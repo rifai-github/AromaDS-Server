@@ -80,9 +80,38 @@ class ContractSignatureRequest extends Model
         return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
+    /**
+     * Peran penandatangan customer per slot kontrak (customer_signing_1..4_id). Slot 1 tetap
+     * 'customer' supaya batch lama (sebelum 3 Des 2026, hanya 1 customer) tetap terbaca.
+     */
+    public static function customerRole(int $slot): string
+    {
+        return $slot <= 1 ? self::ROLE_CUSTOMER : self::ROLE_CUSTOMER.'_'.$slot;
+    }
+
+    public static function isCustomerRole(?string $role): bool
+    {
+        return $role === self::ROLE_CUSTOMER || (is_string($role) && str_starts_with($role, self::ROLE_CUSTOMER.'_'));
+    }
+
+    public function customerSlot(): ?int
+    {
+        if (! self::isCustomerRole($this->signer_role)) {
+            return null;
+        }
+
+        return $this->signer_role === self::ROLE_CUSTOMER ? 1 : (int) substr($this->signer_role, strlen(self::ROLE_CUSTOMER) + 1);
+    }
+
     public function roleLabel(): string
     {
-        return $this->signer_role === self::ROLE_INTERNAL ? 'Pihak Pink' : 'Pihak Customer';
+        if ($this->signer_role === self::ROLE_INTERNAL) {
+            return 'Pihak Pink';
+        }
+
+        $slot = $this->customerSlot();
+
+        return $slot && $slot > 1 ? 'Pihak Customer (Penandatangan '.$slot.')' : 'Pihak Customer';
     }
 
     public function publicUrl(): string

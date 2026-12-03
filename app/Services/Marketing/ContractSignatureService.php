@@ -18,9 +18,9 @@ use RuntimeException;
  * Digital Sign kontrak (MOM 19 Nov 2026 p4 no 8, jawaban klien 23 Nov 2026).
  *
  * Alur: kontrak di-post → admin membuat link → penandatangan Pink (internal signing di kontrak)
- * dan customer (customer signing 1) membuka link publik tanpa login, menggoreskan tanda tangan
- * → setelah keduanya tanda tangan, PDF final berisi tanda tangan + lembar jejak audit siap
- * diunduh Finance untuk e-Materai (manual, di luar sistem).
+ * dan customer (customer signing 1-4 yang diisi, satu link per orang; 3 Des 2026) membuka link,
+ * menggoreskan tanda tangan → setelah semua tanda tangan, PDF final berisi tanda tangan + lembar
+ * jejak audit siap diunduh Finance untuk e-Materai (manual, di luar sistem).
  *
  * Aturan klien:
  * - Tanda tangan digoreskan di layar, TIDAK tersertifikasi (sama dengan Catalyst).
@@ -62,6 +62,8 @@ class ContractSignatureService
             ->where('batch', $batch)
             ->active()
             ->orderByRaw("CASE WHEN signer_role = 'internal' THEN 0 ELSE 1 END")
+            ->orderBy('signer_role')
+            ->orderBy('id')
             ->get();
     }
 
@@ -86,38 +88,43 @@ class ContractSignatureService
      */
     public function signers(Contract $contract): array
     {
-        $contract->loadMissing(['internalSigning', 'customerSigning1']);
+        $contract->loadMissing(['internalSigning']);
 
         $internalName = trim((string) ($contract->signatory_name ?: ($contract->internalSigning->name ?? '')));
         $internalPosition = trim((string) ($contract->signatory_position ?: ($contract->internalSigning->position_name ?? '')));
-        $customerName = trim((string) ($contract->customerSigning1->name ?? ''));
-        $customerPosition = trim((string) ($contract->customerSigning1->position ?? ''));
+        // Customer Signing 1-4 yang diisi, satu link per orang (3 Des 2026). Slot 1 tetap wajib.
+        $customerSignatories = $contract->customerSignatories();
 
         $missing = [];
         if ($internalName === '') {
             $missing[] = 'penandatangan Pihak Pink (Internal Signing)';
         }
-        if ($customerName === '') {
+        if (($customerSignatories[0]['slot'] ?? null) !== 1) {
             $missing[] = 'penandatangan Pihak Customer (Customer Signing 1)';
         }
         if ($missing !== []) {
             throw new RuntimeException('Kontrak belum punya '.implode(' dan ', $missing).'. Lengkapi dulu di data kontrak.');
         }
 
-        return [
+        $signers = [
             ContractSignatureRequest::ROLE_INTERNAL => [
                 'name' => $internalName,
                 'position' => $internalPosition !== '' ? $internalPosition : null,
                 'user_id' => $contract->internal_signing_id ? (int) $contract->internal_signing_id : null,
                 'contact_id' => null,
             ],
-            ContractSignatureRequest::ROLE_CUSTOMER => [
-                'name' => $customerName,
-                'position' => $customerPosition !== '' ? $customerPosition : null,
-                'user_id' => null,
-                'contact_id' => $contract->customer_signing_1_id ? (int) $contract->customer_signing_1_id : null,
-            ],
         ];
+
+        foreach ($customerSignatories as $signatory) {
+            $signers[$signatory['role']] = [
+                'name' => $signatory['name'],
+                'position' => $signatory['position'],
+                'user_id' => null,
+                'contact_id' => $signatory['contact_id'],
+            ];
+        }
+
+        return $signers;
     }
 
     /**
@@ -340,6 +347,9 @@ class ContractSignatureService
             'contractRooms.room.building',
             'contractRentals.masterRental',
             'customerSigning1',
+            'customerSigning2',
+            'customerSigning3',
+            'customerSigning4',
             'internalSigning',
         ]);
 

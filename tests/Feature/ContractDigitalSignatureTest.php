@@ -26,6 +26,9 @@ class ContractDigitalSignatureTest extends TestCase
         .'<!--SIG:customer--><div class="signature-line"></div><!--/SIG:customer-->'
         .'</body></html>';
 
+    /** Penanda tambahan untuk penandatangan customer 2-4 (diisi per test). */
+    public static string $extraMarkers = '';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -44,6 +47,9 @@ class ContractDigitalSignatureTest extends TestCase
             $t->string('signatory_position')->nullable();
             $t->unsignedBigInteger('internal_signing_id')->nullable();
             $t->unsignedBigInteger('customer_signing_1_id')->nullable();
+            $t->unsignedBigInteger('customer_signing_2_id')->nullable();
+            $t->unsignedBigInteger('customer_signing_3_id')->nullable();
+            $t->unsignedBigInteger('customer_signing_4_id')->nullable();
             $t->timestamps();
             $t->softDeletes();
         });
@@ -109,13 +115,14 @@ class ContractDigitalSignatureTest extends TestCase
             Schema::dropIfExists($table);
         }
         Carbon::setTestNow();
+        self::$extraMarkers = '';
 
         parent::tearDown();
     }
 
     public static function markedHtml(): string
     {
-        return self::MARKED_HTML;
+        return str_replace('</body>', self::$extraMarkers.'</body>', self::MARKED_HTML);
     }
 
     /** User belum disimpan: cukup untuk Auth::check()/Auth::id() di halaman tanda tangan. */
@@ -326,6 +333,65 @@ class ContractDigitalSignatureTest extends TestCase
 
         $this->assertNull($rows[0]->fresh()->signed_at);
         $this->get(route('contract-signatures.public.show', 'token-tidak-ada'))->assertNotFound();
+    }
+
+    public function test_every_filled_customer_signatory_gets_its_own_link_and_signature(): void
+    {
+        // Customer Signing 2 = orang yang sama dengan 1 (satu orang satu tanda tangan), 3 & 4 berbeda.
+        DB::table('customer_contacts')->insert([
+            ['id' => 6, 'name' => 'Budi Santoso', 'position' => 'Finance'],
+            ['id' => 7, 'name' => 'Citra Lestari', 'position' => 'Director'],
+        ]);
+        DB::table('contracts')->where('id', 1)->update([
+            'customer_signing_2_id' => 5,
+            'customer_signing_3_id' => 6,
+            'customer_signing_4_id' => 7,
+        ]);
+        foreach (['customer_3', 'customer_4'] as $role) {
+            self::$extraMarkers .= '<!--SIG:'.$role.'--><div class="signature-line"></div><!--/SIG:'.$role.'-->';
+        }
+
+        $rows = $this->service()->createBatch(Contract::find(1), 28);
+
+        $this->assertSame(['internal', 'customer', 'customer_3', 'customer_4'], $rows->pluck('signer_role')->all());
+        $this->assertSame(['Furton', 'Anika Camar', 'Budi Santoso', 'Citra Lestari'], $rows->pluck('signer_name')->all());
+        $this->assertSame([null, 5, 6, 7], $rows->pluck('signer_contact_id')->all());
+        $this->assertSame(4, $rows->pluck('token')->unique()->count());
+        $this->assertSame(
+            ['Pihak Pink', 'Pihak Customer', 'Pihak Customer (Penandatangan 3)', 'Pihak Customer (Penandatangan 4)'],
+            $this->service()->activeBatch(Contract::find(1))->map->roleLabel()->all()
+        );
+
+        // Link customer tambahan juga publik.
+        $this->get(route('contract-signatures.public.show', $rows[2]->token))
+            ->assertOk()->assertSee('Budi Santoso')->assertSee('Tanda Tangani Kontrak');
+
+        $this->postJson(route('contract-signatures.public.sign', $rows[1]->token), $this->signPayload())->assertOk();
+        $this->postJson(route('contract-signatures.public.sign', $rows[2]->token), $this->signPayload())->assertOk();
+        $this->actingAs($this->pinkUser());
+        $this->postJson(route('contract-signatures.public.sign', $rows[0]->token), $this->signPayload())->assertOk();
+        $this->assertNull($rows[0]->fresh()->final_document_path, 'Final menunggu penandatangan customer 4.');
+
+        $this->postJson(route('contract-signatures.public.sign', $rows[3]->token), $this->signPayload(['signed_name' => 'Citra']))->assertOk();
+
+        $final = $rows[3]->fresh()->final_document_path;
+        $this->assertNotNull($final);
+        $html = Storage::disk('local')->get($final);
+        $this->assertSame(4, substr_count($html, 'data:image/png;base64,'));
+        $this->assertStringNotContainsString('<!--SIG:', $html);
+        $this->assertStringContainsString('Pihak Customer (Penandatangan 4)', $html);
+        Storage::disk('local')->assertExists(dirname($rows[0]->document_path).'/signature-customer_3.png');
+    }
+
+    public function test_agreement_sign_report_needs_every_customer_signatory(): void
+    {
+        $method = new \ReflectionMethod(\App\Reports\AgreementSignReport::class, 'allCustomersSigned');
+        $report = (new \ReflectionClass(\App\Reports\AgreementSignReport::class))->newInstanceWithoutConstructor();
+
+        $this->assertTrue($method->invoke($report, ['internal' => false, 'customer' => true]), 'Batch lama: 1 customer');
+        $this->assertFalse($method->invoke($report, ['internal' => true, 'customer' => true, 'customer_3' => false]));
+        $this->assertTrue($method->invoke($report, ['internal' => false, 'customer' => true, 'customer_3' => true, 'customer_4' => true]));
+        $this->assertFalse($method->invoke($report, ['internal' => true]));
     }
 
     public function test_links_require_a_posted_contract_with_both_signers(): void

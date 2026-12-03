@@ -1966,7 +1966,7 @@
                             @if($signatureRows->isEmpty())
                                 <p class="text-muted mb-0" style="font-size: 0.9rem;">
                                     @if($signatureIsPosted)
-                                        Belum ada link tanda tangan. Klik <b>Buat Link Tanda Tangan</b>, lalu kirim link ke penandatangan Pihak Pink dan Pihak Customer yang dipilih di kontrak.
+                                        Belum ada link tanda tangan. Klik <b>Buat Link Tanda Tangan</b>, lalu kirim link ke penandatangan Pihak Pink dan setiap Penandatangan Customer (1-4) yang dipilih di kontrak. Satu orang satu link.
                                     @else
                                         Link tanda tangan bisa dibuat setelah kontrak di-post (Active).
                                     @endif

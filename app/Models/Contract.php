@@ -323,6 +323,46 @@ class Contract extends Model
         return $this->belongsTo(\App\Models\CustomerContact::class, 'customer_signing_4_id');
     }
     
+    /**
+     * Penandatangan customer (slot 1-4) yang terisi, urut slot; orang yang sama di dua slot
+     * hanya muncul sekali (satu orang satu tanda tangan). Dipakai PDF kontrak & Digital Sign.
+     *
+     * @return array<int, array{slot: int, role: string, name: string, position: ?string, contact_id: ?int}>
+     */
+    public function customerSignatories(): array
+    {
+        $signatories = [];
+        $seenContactIds = [];
+
+        foreach ([1, 2, 3, 4] as $slot) {
+            // Akses lazy: FK kosong tidak memicu query.
+            $contact = $this->{'customerSigning'.$slot};
+            $name = trim((string) ($contact->name ?? ''));
+            if (! $contact || $name === '') {
+                continue;
+            }
+
+            $contactId = $contact->getKey() ? (int) $contact->getKey() : null;
+            if ($contactId !== null && in_array($contactId, $seenContactIds, true)) {
+                continue;
+            }
+            if ($contactId !== null) {
+                $seenContactIds[] = $contactId;
+            }
+
+            $position = trim((string) ($contact->position ?? ''));
+            $signatories[] = [
+                'slot' => $slot,
+                'role' => ContractSignatureRequest::customerRole($slot),
+                'name' => $name,
+                'position' => $position !== '' ? $position : null,
+                'contact_id' => $contactId,
+            ];
+        }
+
+        return $signatories;
+    }
+
     // Internal Signing Relationship
     public function internalSigning()
     {

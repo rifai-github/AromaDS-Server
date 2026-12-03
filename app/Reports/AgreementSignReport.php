@@ -96,7 +96,8 @@ class AgreementSignReport extends BusinessReport
                 'contract_number' => $contract->contract_number,
                 'contract_type' => $isRenewal ? 'Renewal' : 'New',
                 'customer' => $contract->customer_name ?: '-',
-                'sign_customer' => $this->yesNo(! empty($signed[ContractSignatureRequest::ROLE_CUSTOMER])),
+                // Semua penandatangan customer (1-4) harus sudah tanda tangan.
+                'sign_customer' => $this->yesNo($this->allCustomersSigned($signed)),
                 'sign_psi' => $this->yesNo(! empty($signed[ContractSignatureRequest::ROLE_INTERNAL])),
                 'contract_balik' => $this->yesNo((bool) $balik->get($contract->id)?->uploaded),
             ];
@@ -117,6 +118,14 @@ class AgreementSignReport extends BusinessReport
 
             return true;
         })->values();
+    }
+
+    /** @param  array<string, bool>  $signed */
+    private function allCustomersSigned(array $signed): bool
+    {
+        $customer = array_filter($signed, fn ($role) => ContractSignatureRequest::isCustomerRole((string) $role), ARRAY_FILTER_USE_KEY);
+
+        return $customer !== [] && ! in_array(false, $customer, true);
     }
 
     /**
