@@ -745,9 +745,20 @@
     /* Grid Layout for Modal */
     .form-row {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        /* Tim 3 Des 2026: 1fr ikut lebar isi, jadi nama kontrak panjang di Select2 menjepit
+           kolom Rooms jadi ~130px (terpotong). minmax(0, 1fr) = dua kolom selalu sama lebar. */
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 20px;
         margin-bottom: 20px;
+    }
+
+    .form-row .form-group {
+        min-width: 0;
+    }
+
+    .form-row .select2-container {
+        width: 100% !important;
+        max-width: 100%;
     }
 
     .form-row.single {

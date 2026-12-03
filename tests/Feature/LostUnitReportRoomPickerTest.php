@@ -20,7 +20,7 @@ class LostUnitReportRoomPickerTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['contract_rentals', 'contract_rooms', 'master_rooms', 'buildings', 'unit_on_walls'] as $table) {
+        foreach (['contract_rentals', 'contract_rooms', 'master_rooms', 'buildings', 'unit_on_walls', 'job_advices', 'job_schedules', 'job_schedule_rooms'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -51,6 +51,30 @@ class LostUnitReportRoomPickerTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('job_advices', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('contract_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('job_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_advice_id')->nullable();
+            $table->unsignedBigInteger('room_id')->nullable();
+            $table->string('type')->nullable();
+            $table->string('status')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('job_schedule_rooms', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_schedule_id');
+            $table->unsignedBigInteger('room_id')->nullable();
+            $table->string('status')->default('pending');
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
         DB::table('buildings')->insert(['id' => 1, 'building_name' => 'Gedung A']);
         DB::table('master_rooms')->insert([
             ['id' => 10, 'building_id' => 1, 'room_name' => 'LOBBY', 'deleted_at' => null],
@@ -79,5 +103,47 @@ class LostUnitReportRoomPickerTest extends TestCase
         $this->assertSame([10, 11], array_column($payload['data'], 'id'),
             'Ruangan kontrak tampil walau tanpa Unit On Wall; duplikat & ruangan terhapus dibuang');
         $this->assertStringStartsWith('LOBBY', $payload['data'][0]['name']);
+    }
+
+    private function contract(int $id): Contract
+    {
+        $contract = new Contract;
+        $contract->id = $id;
+        $contract->exists = true;
+
+        return $contract;
+    }
+
+    private function removeJob(int $id, int $contractId, int $roomId, string $status): void
+    {
+        DB::table('job_advices')->insertOrIgnore(['id' => $contractId, 'contract_id' => $contractId]);
+        DB::table('job_schedules')->insert(['id' => $id, 'job_advice_id' => $contractId, 'type' => 'remove', 'status' => $status]);
+        DB::table('job_schedule_rooms')->insert(['job_schedule_id' => $id, 'room_id' => $roomId]);
+    }
+
+    /**
+     * Tim 3 Des 2026 (MARS-CA/26-11/0001): kontrak 5 ruangan dengan 1 job Remove yang belum
+     * dikerjakan hilang dari daftar kontrak Lost Unit. Hanya Remove yang SELESAI yang menyaring,
+     * per ruangan; kontrak hilang hanya bila semua ruangannya sudah di-Remove.
+     */
+    public function test_only_finished_remove_jobs_hide_rooms_and_contracts(): void
+    {
+        $controller = new LostUnitReportController;
+        $filter = new \ReflectionMethod($controller, 'withoutFullyRemovedContracts');
+        $contracts = fn () => collect([$this->contract(5), $this->contract(6)]);
+
+        // Remove belum dikerjakan: kontrak & ruangan tetap ada.
+        $this->removeJob(1, 5, 11, 'new_job');
+        $this->assertSame([5, 6], $filter->invoke($controller, $contracts())->pluck('id')->all());
+        $this->assertSame([10, 11], array_column($controller->getRoomsByContract($this->contract(5))->getData(true)['data'], 'id'));
+
+        // Remove TOILET selesai: TOILET hilang dari pilihan ruangan, kontrak tetap ada (LOBBY).
+        DB::table('job_schedules')->where('id', 1)->update(['status' => 'done_job']);
+        $this->assertSame([5, 6], $filter->invoke($controller, $contracts())->pluck('id')->all());
+        $this->assertSame([10], array_column($controller->getRoomsByContract($this->contract(5))->getData(true)['data'], 'id'));
+
+        // Semua ruangan kontrak 6 sudah di-Remove: kontrak 6 tidak tampil.
+        $this->removeJob(2, 6, 10, 'done_job');
+        $this->assertSame([5], $filter->invoke($controller, $contracts())->pluck('id')->all());
     }
 }

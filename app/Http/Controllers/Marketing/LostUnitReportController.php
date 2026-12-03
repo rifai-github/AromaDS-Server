@@ -180,7 +180,7 @@ class LostUnitReportController extends Controller
         // 1. Hierarchy Access (Branch/Personal)
         // 2. Active Status
         // 3. Has BA Date (Job started)
-        // 4. No Remove Job (Not returned)
+        // 4. Belum semua ruangannya selesai di-Remove (lihat withoutFullyRemovedContracts)
         
         $user = Auth::user();
         
@@ -200,14 +200,8 @@ class LostUnitReportController extends Controller
             $q->whereNotNull('ba_date');
         });
         
-        // Filter: Must NOT have Remove Job (Unit not returned)
-        $query->whereDoesntHave('jobSchedules', function($q) {
-            $q->whereIn('job_schedules.type', ['remove', 'remove_free']);
-            // Optional: Check status of remove job? Usually existence is enough warrant to hide from Lost Unit
-        });
-        
-        $contracts = $query->get();
-        
+        $contracts = $this->withoutFullyRemovedContracts($query->get());
+
         // Return JSON for AJAX requests
         if ($request->ajax() || $request->expectsJson()) {
             return response()->json([
@@ -1289,17 +1283,70 @@ class LostUnitReportController extends Controller
     /**
      * Get rooms by contract
      */
+    private const REMOVE_JOB_TYPES = ['remove', 'remove_free'];
+
+    private const DONE_JOB_STATUSES = ['done_job', 'completed', 'selesai'];
+
+    /**
+     * Tim 3 Des 2026 (MARS-CA/26-11/0001): dulu kontrak hilang dari daftar begitu punya job
+     * Remove apa pun, padahal job Remove-nya baru untuk 1 dari 5 ruangan dan belum dikerjakan.
+     * Kini kontrak hanya disembunyikan bila SEMUA ruangannya sudah selesai di-Remove.
+     */
+    private function withoutFullyRemovedContracts(\Illuminate\Support\Collection $contracts): \Illuminate\Support\Collection
+    {
+        $contractIdsWithDoneRemove = JobAdvice::query()
+            ->whereIn('contract_id', $contracts->pluck('id'))
+            ->whereHas('jobSchedules', fn ($q) => $q->whereIn('type', self::REMOVE_JOB_TYPES)->whereIn('status', self::DONE_JOB_STATUSES))
+            ->pluck('contract_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique();
+        if ($contractIdsWithDoneRemove->isEmpty()) {
+            return $contracts;
+        }
+
+        return $contracts->reject(function ($contract) use ($contractIdsWithDoneRemove) {
+            if (! $contractIdsWithDoneRemove->contains((int) $contract->id)) {
+                return false;
+            }
+            $roomIds = ContractRoom::where('contract_id', $contract->id)->pluck('room_id')->filter()->map(fn ($id) => (int) $id)->unique();
+
+            return $roomIds->isNotEmpty() && $roomIds->diff($this->removedRoomIds($contract))->isEmpty();
+        })->values();
+    }
+
+    /** Master room id kontrak ini yang job Remove-nya sudah selesai (unit sudah ditarik). */
+    private function removedRoomIds(Contract $contract): \Illuminate\Support\Collection
+    {
+        $jobs = \App\Models\JobSchedule::query()
+            ->whereHas('jobAdvice', fn ($q) => $q->where('contract_id', $contract->id))
+            ->whereIn('type', self::REMOVE_JOB_TYPES)
+            ->whereIn('status', self::DONE_JOB_STATUSES)
+            ->with('jobScheduleRooms:id,job_schedule_id,room_id,status')
+            ->get(['id', 'room_id']);
+
+        return $jobs->flatMap(function ($job) {
+            $rooms = $job->jobScheduleRooms
+                ->reject(fn ($room) => $room->status === 'cancelled')
+                ->pluck('room_id');
+
+            return $rooms->isNotEmpty() ? $rooms : collect([$job->room_id]);
+        })->filter()->map(fn ($id) => (int) $id)->unique()->values();
+    }
+
     public function getRoomsByContract(Contract $contract)
     {
         // Ruangan kontrak. Dulu disyaratkan punya Unit On Wall aktif, tapi kontrak migrasi Catalyst
         // tidak punya Unit On Wall (prod 3 Des 2026: 6 baris untuk 3.197 kontrak di dropdown),
         // jadi Room & Rental tidak pernah muncul. Syarat "sudah terpasang" sudah dijaga di level
-        // kontrak (harus ada BA date, belum ada job Remove); retireLostUnits() tetap hanya
+        // kontrak (harus ada BA date) dan ruangan yang Remove-nya selesai dibuang; retireLostUnits() tetap hanya
         // menyentuh Unit On Wall yang memang ada.
+        // Tim 3 Des 2026: ruangan yang job Remove-nya sudah selesai tidak bisa dilaporkan hilang.
+        $removedRoomIds = $this->removedRoomIds($contract);
         $rooms = ContractRoom::with(['room.building'])
             ->where('contract_id', $contract->id)
             ->whereHas('room')
             ->get()
+            ->reject(fn ($contractRoom) => $removedRoomIds->contains((int) $contractRoom->room_id))
             ->map(function ($contractRoom) {
                 $roomName = $contractRoom->room->room_name ?? $contractRoom->room_name ?? 'Unknown Room';
                 $buildingName = $contractRoom->room->building->building_name ?? null;
