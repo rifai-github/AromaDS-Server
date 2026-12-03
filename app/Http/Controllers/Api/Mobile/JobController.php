@@ -5829,6 +5829,11 @@ class JobController extends Controller
                 // That is exactly how SBY-EXT/26-08/0008 completed with no invoice.
                 app(\App\Services\Operational\ExtraJobInvoiceService::class)
                     ->handleCompletedJob($job->fresh(), $jobAdvice);
+
+                // Tim 3 Des 2026: job Remove dari Ganti Rental selesai -> terapkan perubahan bila job
+                // Ganti Rental-nya juga sudah selesai. 'remove' tidak ada di $installTypes di atas.
+                app(\App\Services\Operational\ChangeRentalCompletionService::class)
+                    ->handleCompletedJob($job->fresh(), $jobAdvice);
             }
         } catch (\Exception $e) {
             \Log::error("submitSignature: ❌ Failed to trigger auto-create Unit On Wall for job {$job->job_number}: " . $e->getMessage());
@@ -6905,6 +6910,11 @@ class JobController extends Controller
                 // gated on $installTypes - a list 'extra' is not on. handleCompletedJob() does
                 // its own status and type checks, so it is a no-op for anything else.
                 app(\App\Services\Operational\ExtraJobInvoiceService::class)
+                    ->handleCompletedJob($job->fresh(), $jobAdvice);
+
+                // Tim 3 Des 2026: job Remove dari Ganti Rental selesai -> terapkan perubahan bila job
+                // Ganti Rental-nya juga sudah selesai. No-op untuk job lain.
+                app(\App\Services\Operational\ChangeRentalCompletionService::class)
                     ->handleCompletedJob($job->fresh(), $jobAdvice);
 
                 // Auto-update last_service_date for service jobs

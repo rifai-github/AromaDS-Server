@@ -798,6 +798,11 @@
                                                     SUSPEND{{ $suspensionBadge['since'] ? ' sejak '.\Illuminate\Support\Carbon::parse($suspensionBadge['since'])->format('d M Y') : '' }}{{ $suspensionBadge['rooms'] ? ' ('.$suspensionBadge['rooms'].')' : '' }}
                                                 </span>
                                             @endif
+                                            @if(!empty($changeRentalHoldBadge))
+                                                <span class="status-badge" style="background:#fef3c7;color:#92400e;" title="Menunggu job Ganti Rental &amp; Remove dari {{ $changeRentalHoldBadge['job_advices'] }} selesai">
+                                                    HOLD GANTI RENTAL{{ $changeRentalHoldBadge['rooms'] ? ' ('.$changeRentalHoldBadge['rooms'].')' : '' }}
+                                                </span>
+                                            @endif
                                         </div>
                                     </div>
                                     <div class="info-field">

@@ -669,11 +669,22 @@ class JobScheduleController extends Controller
         // room terbuka yang dihitung, supaya halaman daftar tidak menambah query per baris.
         $suspensionBadges = $this->suspensionBadgesFor(collect($jobSchedules->items()));
 
+        // Tim 3 Des 2026: badge HOLD Ganti Rental. Hold aktif dibaca sekali; tanpa hold, nol query per baris.
+        $changeRentalHoldBadges = [];
+        $changeRentalHolds = app(\App\Services\Operational\ChangeRentalHoldService::class);
+        if ($changeRentalHolds->activeHolds()->isNotEmpty()) {
+            foreach ($jobSchedules->items() as $holdJob) {
+                if ($badge = $changeRentalHolds->jobHoldBadge($holdJob)) {
+                    $changeRentalHoldBadges[$holdJob->id] = $badge;
+                }
+            }
+        }
+
         return view('operational.job-schedules.index', compact(
             'jobSchedules', 'technicians', 'teams', 'viewMode',
             'canSuspend', 'canDPF', 'canUnpostBA', 'canUnpostIssue',
             'canUnassignTeam', 'canMaterialAssign', 'canUnassignMaterial',
-            'canPrint', 'canAssignTeam', 'suspensionBadges'
+            'canPrint', 'canAssignTeam', 'suspensionBadges', 'changeRentalHoldBadges'
         ));
     }
 
@@ -881,12 +892,15 @@ class JobScheduleController extends Controller
         }
 
         $suspensions = app(\App\Services\Operational\ContractRoomSuspensionService::class);
+        $changeRentalHolds = app(\App\Services\Operational\ChangeRentalHoldService::class);
         $rooms = \App\Models\JobScheduleRoom::with(['jobSchedule.jobAdvice'])
             ->whereIn('id', $roomIds)
             ->get()
             ->filter(fn ($room) => $room->jobSchedule)
             // QA 23 Nov: ruangan yang di-SUSPEND dari kontrak tidak ikut Material Assign.
-            ->reject(fn ($room) => $suspensions->isJobScheduleRoomSuspended($room, $room->jobSchedule));
+            ->reject(fn ($room) => $suspensions->isJobScheduleRoomSuspended($room, $room->jobSchedule))
+            // Tim 3 Des 2026: ruangan yang di-HOLD karena Ganti Rental juga tidak.
+            ->reject(fn ($room) => $changeRentalHolds->isJobScheduleRoomHeld($room, $room->jobSchedule));
 
         if ($rooms->isEmpty()) {
             return;
@@ -2189,7 +2203,7 @@ class JobScheduleController extends Controller
                 'status' => 'success',
                 'message' => "Berhasil memproses {$successCount} job. "
                     . ($skippedNoMaterialFlowCount > 0 ? "({$skippedNoMaterialFlowCount} job tanpa alur material dilewati karena tidak perlu material assign) " : "")
-                    . ($skippedSuspendedCount > 0 ? "({$skippedSuspendedCount} job dilewati karena ruangannya di-SUSPEND dari kontrak) " : "")
+                    . ($skippedSuspendedCount > 0 ? "({$skippedSuspendedCount} job dilewati karena ruangannya di-SUSPEND dari kontrak atau di-HOLD karena Ganti Rental) " : "")
                     . (($skippedCount - $skippedNoMaterialFlowCount - $skippedSuspendedCount) > 0 ? "(" . ($skippedCount - $skippedNoMaterialFlowCount - $skippedSuspendedCount) . " job dilewati karena status tidak sesuai) " : "")
                     . $noMaterialMessage,
                 'success' => true
@@ -3382,10 +3396,12 @@ class JobScheduleController extends Controller
         }
 
         $suspensionBadge = app(\App\Services\Operational\ContractRoomSuspensionService::class)->jobSuspensionBadge($jobSchedule);
+        $changeRentalHoldBadge = app(\App\Services\Operational\ChangeRentalHoldService::class)->jobHoldBadge($jobSchedule);
 
         return view('operational.job-schedules.show', compact(
             'jobSchedule',
             'suspensionBadge',
+            'changeRentalHoldBadge',
             'jobScheduleQuotationFallback',
             'materialIssues',
             'materialIssueItems',

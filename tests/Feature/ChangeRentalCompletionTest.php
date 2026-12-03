@@ -9,6 +9,7 @@ use App\Models\JobSchedule;
 use App\Models\JobScheduleRoom;
 use App\Services\DocumentNumberService;
 use App\Services\Operational\ChangeRentalCompletionService;
+use App\Services\Operational\ChangeRentalHoldService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -168,6 +169,15 @@ class ChangeRentalCompletionTest extends TestCase
             $table->softDeletes();
         });
 
+        Schema::create('job_schedule_room_rentals', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('job_schedule_room_id')->nullable();
+            $table->foreignId('job_advice_room_id')->nullable();
+            $table->boolean('is_primary')->default(false);
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
         Schema::create('unit_on_walls', function (Blueprint $table) {
             $table->id();
             $table->foreignId('customer_id')->nullable();
@@ -277,12 +287,17 @@ class ChangeRentalCompletionTest extends TestCase
                 'schedule_date' => $date,
             ]);
 
-            JobScheduleRoom::create([
+            $serviceRoom = JobScheduleRoom::create([
                 'job_schedule_id' => $serviceJob->id,
                 'job_advice_room_id' => $oldRoom->id,
                 'room_id' => 13,
                 'room_name' => 'Ruang Test Ganti Rental',
                 'status' => JobScheduleRoom::STATUS_PENDING,
+            ]);
+            DB::table('job_schedule_room_rentals')->insert([
+                'job_schedule_room_id' => $serviceRoom->id,
+                'job_advice_room_id' => $oldRoom->id,
+                'is_primary' => true,
             ]);
 
             $pendingServiceJobs[$period] = $serviceJob;
@@ -347,6 +362,30 @@ class ChangeRentalCompletionTest extends TestCase
         return app(ChangeRentalCompletionService::class);
     }
 
+    /**
+     * Rental (master_rental id => qty) yang masih dibawa job ini, lewat job_schedule_room_rentals.
+     *
+     * @return array<int, int>
+     */
+    private function activeRentals(JobSchedule $job): array
+    {
+        $roomIds = JobScheduleRoom::where('job_schedule_id', $job->id)->pluck('id');
+        $jaRoomIds = DB::table('job_schedule_room_rentals')
+            ->whereIn('job_schedule_room_id', $roomIds)
+            ->whereNull('deleted_at')
+            ->pluck('job_advice_room_id');
+
+        return JobAdviceRoom::whereIn('id', $jaRoomIds)->get()
+            ->mapWithKeys(fn ($room) => [(int) $room->rental_product_id => (int) $room->quantity])
+            ->sortKeys()
+            ->all();
+    }
+
+    private function holds(): ChangeRentalHoldService
+    {
+        return new ChangeRentalHoldService;
+    }
+
     public function test_completed_change_rental_moves_the_contract_onto_the_new_rental(): void
     {
         $scenario = $this->makeScenario();
@@ -367,18 +406,15 @@ class ChangeRentalCompletionTest extends TestCase
 
         $this->service()->handleCompletedJob($scenario['changeJob']);
 
-        $oldRoom = $scenario['oldRoom']->fresh();
+        // Tim 3 Des 2026: rental lama di periode yang belum jalan di-cancel dan diganti baris
+        // rental baru; baris JA lama tetap rental lama (riwayat).
+        $this->assertSame(10, (int) $scenario['oldRoom']->fresh()->rental_product_id);
 
-        $this->assertSame(4, (int) $oldRoom->rental_product_id);
-        $this->assertSame('Rental 1x 1bln', $oldRoom->rental_name);
-
-        // Both pending periods read their rental through this row, so both follow the change.
         foreach ($scenario['pendingServiceJobs'] as $serviceJob) {
+            $this->assertSame([4 => 1], $this->activeRentals($serviceJob));
+
             $scheduleRoom = JobScheduleRoom::where('job_schedule_id', $serviceJob->id)->first();
-            $this->assertSame(
-                4,
-                (int) JobAdviceRoom::find($scheduleRoom->job_advice_room_id)->rental_product_id
-            );
+            $this->assertSame(4, (int) JobAdviceRoom::find($scheduleRoom->job_advice_room_id)->rental_product_id, 'baris ruangan menunjuk rental baru');
         }
     }
 
@@ -473,23 +509,10 @@ class ChangeRentalCompletionTest extends TestCase
 
         $this->service()->handleCompletedJob($scenario['changeJob']);
 
-        $oldRoom = $scenario['oldRoom']->fresh();
-
-        // The old row keeps its rental, only its quantity drops.
-        $this->assertSame(10, (int) $oldRoom->rental_product_id);
-        $this->assertSame(1, (int) $oldRoom->quantity);
-
         foreach ($scenario['pendingServiceJobs'] as $serviceJob) {
-            $rentalIds = JobScheduleRoom::where('job_schedule_id', $serviceJob->id)
-                ->get()
-                ->map(fn ($scheduleRoom) => (int) JobAdviceRoom::find($scheduleRoom->job_advice_room_id)->rental_product_id)
-                ->sort()
-                ->values()
-                ->all();
-
             $this->assertSame(
-                [4, 10],
-                $rentalIds,
+                [4 => 1, 10 => 1],
+                $this->activeRentals($serviceJob),
                 'Every remaining service period must cover the unit that stayed AND the one that changed.'
             );
         }
@@ -573,16 +596,176 @@ class ChangeRentalCompletionTest extends TestCase
         // Belum selesai: kontrak belum pindah.
         $this->assertSame(10, (int) $scenario['contractRental']->fresh()->master_rental_id);
 
+        // Tim 3 Des 2026: CU menggantikan periode service berikutnya yang belum jalan (periode 3).
+        $period3 = $scenario['pendingServiceJobs'][3];
+        $period4 = $scenario['pendingServiceJobs'][4];
+        $this->assertStringContainsString('[change-rental-replaces:13:'.$period3->id.']', (string) $scenario['changeJob']->fresh()->internal_notes);
+
+        // CU selesai, RV belum: kontrak belum pindah, ruangan tetap di-HOLD.
         $scenario['changeJob']->update(['status' => 'done_job']);
         $this->service()->handleCompletedJob($scenario['changeJob']->fresh());
+        $this->assertSame(10, (int) $scenario['contractRental']->fresh()->master_rental_id, 'menunggu job Remove selesai');
+        $this->assertNotNull($this->holds()->jobBlockReason($period4->fresh()));
 
-        $this->assertSame(4, (int) $scenario['contractRental']->fresh()->master_rental_id, 'kontrak pindah saat job Change Rental selesai');
-        $this->assertSame(4, (int) $scenario['oldRoom']->fresh()->rental_product_id, 'periode service ikut pindah');
+        // RV selesai: perubahan diterapkan.
+        $removeJob->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($removeJob->fresh());
+
+        $this->assertSame(4, (int) $scenario['contractRental']->fresh()->master_rental_id, 'kontrak pindah setelah job Ganti Rental & Remove selesai');
         $this->assertSame(1, JobSchedule::where('type', 'remove')->count(), 'Remove job yang sudah ada dipakai, bukan dibuat lagi');
         $this->assertStringContainsString('[change-rental-applied:', (string) $removeJob->fresh()->internal_notes);
 
+        $this->assertSame('cancelled', $period3->fresh()->status, 'periode 3 digantikan job Ganti Rental');
+        $this->assertSame([], $this->activeRentals($period3));
+        $this->assertSame('scheduled', $period4->fresh()->status);
+        $this->assertSame([4 => 1], $this->activeRentals($period4), 'periode 4 memakai rental baru');
+        $this->assertNull($this->holds()->jobBlockReason($period4->fresh()), 'hold lepas');
+
         $this->service()->handleCompletedJob($scenario['changeJob']->fresh());
+        $this->service()->handleCompletedJob($removeJob->fresh());
         $this->assertSame(1, JobSchedule::where('type', 'remove')->count(), 'tetap idempotent');
+        $this->assertSame([4 => 1], $this->activeRentals($period4), 'tetap idempotent');
+    }
+
+    /**
+     * Tim 3 Des 2026 aturan 1: rental sama, cuma qty yang berubah (2 → 1). Dulu dianggap "tidak
+     * ada perubahan". Kini RV menarik SEMUA unit lama dan CU memasang qty baru.
+     */
+    public function test_quantity_only_change_removes_every_old_unit_and_keeps_the_rental(): void
+    {
+        $scenario = $this->makeScenario();
+        $scenario['contractRental']->update(['quantity' => 2, 'qty_free' => 1, 'unit_price' => 100, 'total_price' => 200]);
+        $scenario['oldRoom']->update(['quantity' => 2, 'qty_free' => 1]);
+        $scenario['newRoom']->update([
+            'contract_rental_id' => $scenario['contractRental']->id,
+            'rental_product_id' => 10,
+            'rental_name' => 'Rental07 - 1 x 1 Bulan',
+            'quantity' => 1,
+            'qty_free' => 0,
+        ]);
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+
+        $this->assertCount(1, $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh()));
+
+        $removeJob = JobSchedule::where('type', 'remove')->first();
+        $removeRoom = JobAdviceRoom::find(JobScheduleRoom::where('job_schedule_id', $removeJob->id)->value('job_advice_room_id'));
+        $this->assertSame(10, (int) $removeRoom->rental_product_id);
+        $this->assertSame(2, (int) $removeRoom->quantity, 'semua unit berbayar lama ditarik');
+        $this->assertSame(1, (int) $removeRoom->qty_free, 'unit free lama juga ditarik');
+
+        $scenario['changeJob']->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($scenario['changeJob']->fresh());
+        $removeJob->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($removeJob->fresh());
+
+        $line = $scenario['contractRental']->fresh();
+        $this->assertSame(10, (int) $line->master_rental_id);
+        $this->assertSame(1, (int) $line->quantity);
+        $this->assertSame(0, (int) $line->qty_free);
+        $this->assertSame(100.0, (float) $line->total_price);
+        $this->assertSame(1, ContractRental::count());
+
+        $this->assertSame('cancelled', $scenario['pendingServiceJobs'][3]->fresh()->status);
+        $this->assertSame([10 => 1], $this->activeRentals($scenario['pendingServiceJobs'][4]), 'periode 4 memakai qty baru');
+    }
+
+    public function test_unchanged_quantity_and_rental_raises_no_remove_job(): void
+    {
+        $scenario = $this->makeScenario();
+        $scenario['newRoom']->update([
+            'contract_rental_id' => $scenario['contractRental']->id,
+            'rental_product_id' => 10,
+            'quantity' => 1,
+            'qty_free' => 0,
+        ]);
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+
+        $this->assertSame([], $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh()));
+        $this->assertNull($this->holds()->jobBlockReason($scenario['pendingServiceJobs'][3]->fresh()));
+    }
+
+    /**
+     * Ruangan dengan 2 rental: yang satu diganti, yang satu ikut di JA tanpa diubah. Dulu baris
+     * yang tidak diubah dipasangkan dengan "rental lain di ruangan ini" dan menimpanya.
+     */
+    public function test_untouched_rental_in_a_two_rental_room_is_never_paired_with_the_other_one(): void
+    {
+        $scenario = $this->makeScenario();
+        DB::table('master_rentals')->insert(['id' => 11, 'rental_name' => 'Rental Baru', 'rental_type' => 'unit_refill', 'monthly_price' => 0]);
+
+        // Rental kedua di ruangan yang sama (dibawa pivot job service yang sama).
+        $secondLine = ContractRental::create([
+            'contract_id' => 5, 'master_rental_id' => 4, 'room_id' => 13, 'quantity' => 1, 'unit_price' => 1000000, 'total_price' => 1000000,
+        ]);
+        $secondOldRoom = JobAdviceRoom::create([
+            'job_advice_id' => $scenario['oldRoom']->job_advice_id,
+            'contract_room_id' => 18,
+            'contract_rental_id' => $secondLine->id,
+            'rental_product_id' => 4,
+            'room_name' => 'Ruang Test Ganti Rental',
+            'rental_name' => 'Rental 1x 1bln',
+            'quantity' => 1,
+        ]);
+        foreach ($scenario['pendingServiceJobs'] as $serviceJob) {
+            DB::table('job_schedule_room_rentals')->insert([
+                'job_schedule_room_id' => JobScheduleRoom::where('job_schedule_id', $serviceJob->id)->value('id'),
+                'job_advice_room_id' => $secondOldRoom->id,
+                'is_primary' => false,
+            ]);
+        }
+
+        // JA: rental 10 → 11, rental 4 ikut tanpa diubah.
+        $scenario['newRoom']->update([
+            'contract_rental_id' => $scenario['contractRental']->id,
+            'rental_product_id' => 11,
+            'rental_name' => 'Rental Baru',
+        ]);
+        $untouched = JobAdviceRoom::create([
+            'job_advice_id' => $scenario['changeAdvice']->id,
+            'contract_room_id' => 18,
+            'contract_rental_id' => $secondLine->id,
+            'rental_product_id' => 4,
+            'room_name' => 'Ruang Test Ganti Rental',
+            'rental_name' => 'Rental 1x 1bln',
+            'quantity' => 1,
+        ]);
+        DB::table('job_schedule_room_rentals')->insert([
+            ['job_schedule_room_id' => JobScheduleRoom::where('job_schedule_id', $scenario['changeJob']->id)->value('id'), 'job_advice_room_id' => $scenario['newRoom']->id, 'is_primary' => true],
+            ['job_schedule_room_id' => JobScheduleRoom::where('job_schedule_id', $scenario['changeJob']->id)->value('id'), 'job_advice_room_id' => $untouched->id, 'is_primary' => false],
+        ]);
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+
+        $created = $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh());
+        $this->assertCount(1, $created, 'hanya rental yang berubah yang ditarik');
+        $removeRoom = JobAdviceRoom::find(JobScheduleRoom::where('job_schedule_id', $created[0]->id)->value('job_advice_room_id'));
+        $this->assertSame(10, (int) $removeRoom->rental_product_id);
+
+        $scenario['changeJob']->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($scenario['changeJob']->fresh());
+        $created[0]->update(['status' => 'done_job']);
+        $this->service()->handleCompletedJob($created[0]->fresh());
+
+        $this->assertSame(11, (int) $scenario['contractRental']->fresh()->master_rental_id);
+        $this->assertSame(4, (int) $secondLine->fresh()->master_rental_id, 'rental yang tidak diubah tetap');
+
+        // Periode 3 digantikan CU (kedua rental dikerjakan di kunjungan CU); periode 4: 11 + 4.
+        $this->assertSame('cancelled', $scenario['pendingServiceJobs'][3]->fresh()->status);
+        $this->assertSame([4 => 1, 11 => 1], $this->activeRentals($scenario['pendingServiceJobs'][4]));
+    }
+
+    public function test_hold_covers_other_jobs_of_the_room_but_not_the_change_jobs_themselves(): void
+    {
+        $scenario = $this->makeScenario();
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+        $this->assertNull($this->holds()->jobBlockReason($scenario['pendingServiceJobs'][4]->fresh()), 'belum di-post: tidak hold');
+
+        $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh());
+
+        $holds = $this->holds();
+        $this->assertStringContainsString('HOLD', (string) $holds->jobBlockReason($scenario['pendingServiceJobs'][4]->fresh()));
+        $this->assertTrue($holds->jobHoldBadge($scenario['pendingServiceJobs'][4]->fresh())['all_rooms']);
+        $this->assertNull($holds->jobBlockReason($scenario['changeJob']->fresh()), 'job Ganti Rental tetap jalan');
+        $this->assertNull($holds->jobBlockReason(JobSchedule::where('type', 'remove')->first()), 'job Remove tetap jalan');
     }
 
     public function test_change_unit_job_advice_gets_no_early_remove_job(): void

@@ -7,33 +7,39 @@ use App\Models\JobAdvice;
 use App\Models\JobAdviceRoom;
 use App\Models\JobSchedule;
 use App\Models\JobScheduleRoom;
+use App\Models\JobScheduleRoomRental;
 use App\Models\MasterRental;
 use App\Models\UnitOnWall;
 use App\Models\User;
 use App\Services\DocumentNumberService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 /**
- * Applies the contract-side effects of a completed Change Rental (Ganti Rental) job.
+ * Applies the contract-side effects of a Change Rental (Ganti Rental) Job Advice.
  *
- * A Change Rental Job Advice only ever wrote the new rental onto its OWN
- * job_advice_rooms row (JobAdviceController::updateRoomRental). Finishing the field
- * job therefore left the contract, the remaining service periods and the old unit
- * untouched: the contract still billed the old rental, service period 3..N still
- * pulled the old rental's BOM, and the replaced unit stayed "on the wall" forever
- * because nothing ever asked for it back.
+ * Alur (aturan tim 3 Des 2026):
+ *   1. JA di-post: job Ganti Rental (CU) terbit, dan per rental yang berubah langsung terbit
+ *      job Remove (RV) untuk unit lama. Rental yang sama tapi qty-nya berubah (2 → 1) juga
+ *      dianggap berubah: RV menarik SEMUA unit lama, CU memasang qty baru.
+ *      Saat itu juga dicatat periode service berikutnya yang belum jalan: CU MENGGANTIKAN
+ *      periode itu (bukan kunjungan tambahan).
+ *   2. Selama CU atau RV belum selesai, semua job lain di ruangan itu di-HOLD
+ *      (ChangeRentalHoldService: Material Assign & pengerjaan dikunci).
+ *   3. Setelah CU DAN RV selesai: kontrak pindah ke rental/qty baru, rental lama di job service
+ *      ruangan itu yang belum jalan di-cancel, dan diganti rental baru. Periode yang digantikan
+ *      CU hanya di-cancel. Hold lepas sendiri.
  *
- * On completion this service:
- *   1. moves the contract_rentals row for that room onto the new rental,
- *   2. moves the not-yet-executed service periods onto the new rental,
- *   3. auto-creates a Remove (RV) job that returns the replaced unit to stock.
+ * Job service berisi banyak ruangan; rental per ruangan ada di job_schedule_room_rentals.
+ * Karena itu yang di-cancel/diganti adalah rental-nya di ruangan itu, bukan seluruh job; job
+ * baru ikut cancel bila tak ada ruangan/rental yang tersisa.
  *
  * NOTE on job types: a "Change Rental" Job Advice (type `change_rental`) generates a
- * JobSchedule whose type is normalised to `change` (JobAdviceController), which is the
- * SAME schedule type a "Change Unit" JA produces. Only the Job Advice type separates
- * them, so every gate here is keyed on the JA type — a Change Unit swaps the physical
- * device while keeping the rental, and must never reach this code.
+ * JobSchedule whose type is normalised to `change`, the SAME schedule type a "Change Unit"
+ * JA produces. Only the Job Advice type separates them, so every gate here is keyed on the
+ * JA type — a Change Unit swaps the physical device while keeping the rental.
  */
 class ChangeRentalCompletionService
 {
@@ -44,6 +50,21 @@ class ChangeRentalCompletionService
     private const SERVICE_SCHEDULE_TYPES = ['service', 'servis', 'service_first', 'service_routine'];
 
     private const OPEN_SCHEDULE_STATUSES_EXCLUDED = ['done_job', 'completed', 'selesai', 'cancelled', 'undone'];
+
+    /** Job yang sudah jalan di lapangan (atau terkunci) tidak diubah rental-nya. */
+    private const STARTED_SCHEDULE_STATUSES = [
+        'done_job', 'completed', 'selesai', 'cancelled', 'undone',
+        'in_progress', 'barang_diambil', 'teknisi_tiba_dilokasi', 'teknisi_sedang_pengerjaan',
+        'teknisi_selesai_pengerjaan', 'meninggalkan_lokasi', 'suspend', 'dpf', 'force_majeure',
+    ];
+
+    public const KIND_NONE = 'none';
+
+    public const KIND_QUANTITY = 'quantity';
+
+    public const KIND_RENTAL = 'rental';
+
+    private ?bool $pivotAvailable = null;
 
     public function __construct(private DocumentNumberService $documentNumberService) {}
 
@@ -68,15 +89,9 @@ class ChangeRentalCompletionService
     }
 
     /**
-     * Entry point: safe to call for ANY completed job — it no-ops unless the job is a
-     * completed Change Rental job, and it is idempotent per changed room.
-     */
-    /**
      * Tim 30 Nov 2026: Remove job rental lama dibuat BERSAMAAN dengan job Change Rental saat Job
-     * Advice di-post (dulu baru dibuat setelah job Change Rental selesai), supaya teknisi bisa
-     * mencabut rental lama lalu memasang rental baru dalam satu kunjungan. Perubahan kontrak dan
-     * periode service tetap terjadi saat job Change Rental selesai (handleCompletedJob), yang
-     * memakai Remove job ini alih-alih membuat yang kedua.
+     * Advice di-post, supaya teknisi bisa mencabut rental lama lalu memasang rental baru dalam
+     * satu kunjungan. Tim 3 Des 2026: sekaligus mencatat periode service yang digantikan CU.
      *
      * @return list<JobSchedule> Remove job yang dibuat
      */
@@ -92,27 +107,20 @@ class ChangeRentalCompletionService
         }
 
         $created = [];
-        $scheduleRooms = JobScheduleRoom::where('job_schedule_id', $changeJob->id)
-            ->whereNotNull('job_advice_room_id')
-            ->get();
+        $changedRoomIds = [];
 
-        foreach ($scheduleRooms as $scheduleRoom) {
-            $newJaRoom = JobAdviceRoom::with(['rentalProduct', 'contractRoom'])->find($scheduleRoom->job_advice_room_id);
-            $newRental = $newJaRoom?->rentalProduct;
-            if (! $newJaRoom || ! $newRental || $this->existingRemoveJob($newJaRoom)) {
-                continue;
-            }
-
-            $roomId = $newJaRoom->contractRoom?->room_id ?? $newJaRoom->room_id ?? $scheduleRoom->room_id;
-            if (! $roomId) {
+        foreach ($this->changeJobRooms($changeJob) as [$newJaRoom, $roomId]) {
+            $newRental = $newJaRoom->rentalProduct;
+            if (! $newRental || ! $roomId || $this->existingRemoveJob($newJaRoom)) {
                 continue;
             }
 
             try {
                 $removeJob = DB::transaction(function () use ($changeJob, $jobAdvice, $newJaRoom, $newRental, $roomId) {
-                    [$replacedJaRoom, , , $oldRental] = $this->resolveReplacedRental($jobAdvice, $newJaRoom, (int) $roomId, (int) $newRental->id);
+                    [$replacedJaRoom, , $contractRental, $oldRental] = $this->resolveReplacedRental($jobAdvice, $newJaRoom, $roomId, (int) $newRental->id);
+                    $kind = $this->changeKind($newJaRoom, $newRental, $contractRental, $oldRental);
 
-                    if (! $oldRental || (int) $oldRental->id === (int) $newRental->id) {
+                    if ($kind === self::KIND_NONE || ! $oldRental) {
                         return null;
                     }
 
@@ -122,9 +130,10 @@ class ChangeRentalCompletionService
                         $newJaRoom,
                         $replacedJaRoom,
                         $oldRental,
-                        (int) $roomId,
+                        $roomId,
                         max(1, (int) ($newJaRoom->quantity ?: 1)),
-                        true
+                        true,
+                        $kind === self::KIND_QUANTITY ? $contractRental : null
                     );
                 });
             } catch (\Throwable $e) {
@@ -135,25 +144,40 @@ class ChangeRentalCompletionService
 
             if ($removeJob) {
                 $created[] = $removeJob;
+                $changedRoomIds[$roomId] = true;
+            }
+        }
+
+        foreach (array_keys($changedRoomIds) as $roomId) {
+            try {
+                $this->recordReplacedServicePeriod($changeJob, $jobAdvice, (int) $roomId);
+            } catch (\Throwable $e) {
+                Log::error("Change Rental job {$changeJob->job_number}: gagal mencatat periode service yang digantikan untuk room {$roomId}: ".$e->getMessage());
             }
         }
 
         return $created;
     }
 
+    /**
+     * Entry point: safe to call for ANY completed job. It no-ops unless the job is a completed
+     * Change Rental job or the Remove job of one, and it is idempotent per changed rental.
+     */
     public function handleCompletedJob(?JobSchedule $job, $jobAdvice = null): void
     {
         if (! $job) {
             return;
         }
 
-        $jobAdvice = $jobAdvice ?: $job->jobAdvice;
-
-        if (! self::isChangeRentalJob($job, $jobAdvice)) {
+        if (! in_array(strtolower(trim((string) $job->status)), self::COMPLETED_STATUSES, true)) {
             return;
         }
 
-        if (! in_array(strtolower(trim((string) $job->status)), self::COMPLETED_STATUSES, true)) {
+        $jobAdvice = $jobAdvice ?: $job->jobAdvice;
+
+        if (! self::isChangeRentalJob($job, $jobAdvice)) {
+            $this->handleCompletedRemoveJob($job);
+
             return;
         }
 
@@ -163,34 +187,116 @@ class ChangeRentalCompletionService
             return;
         }
 
-        $changedRooms = JobScheduleRoom::where('job_schedule_id', $job->id)
-            ->where('status', JobScheduleRoom::STATUS_COMPLETED)
-            ->whereNotNull('job_advice_room_id')
-            ->get();
-
-        if ($changedRooms->isEmpty()) {
-            return;
-        }
-
-        foreach ($changedRooms as $scheduleRoom) {
-            $newJaRoom = JobAdviceRoom::with(['rentalProduct', 'contractRoom'])->find($scheduleRoom->job_advice_room_id);
-
-            if (! $newJaRoom) {
-                continue;
-            }
-
-            try {
-                DB::transaction(fn () => $this->applyForRoom($job, $jobAdvice, $newJaRoom, $scheduleRoom));
-            } catch (\Throwable $e) {
-                // Never let this break the technician's completion flow — the job itself is
-                // already done; a failed rental swap is repairable, a rolled back completion
-                // is not.
-                Log::error("Change Rental job {$job->job_number}: failed to apply rental change for JA room {$newJaRoom->id}: ".$e->getMessage());
-            }
+        foreach ($this->changeJobRooms($job, true) as [$newJaRoom, $roomId]) {
+            $this->applySafely($job, $jobAdvice, $newJaRoom, $roomId);
         }
     }
 
-    private function applyForRoom(JobSchedule $job, JobAdvice $jobAdvice, JobAdviceRoom $newJaRoom, JobScheduleRoom $scheduleRoom): void
+    /**
+     * Job Remove hasil Ganti Rental selesai: bila job Ganti Rental-nya sudah selesai juga,
+     * perubahan kontrak & job service diterapkan sekarang.
+     */
+    private function handleCompletedRemoveJob(JobSchedule $removeJob): void
+    {
+        if (! in_array(strtolower(trim((string) $removeJob->type)), ['remove', 'removal'], true)) {
+            return;
+        }
+
+        if (! preg_match('/\[change-rental-pre:(\d+)\]/', (string) $removeJob->internal_notes, $match)) {
+            return;
+        }
+
+        $newJaRoom = JobAdviceRoom::with(['rentalProduct', 'contractRoom', 'jobAdvice'])->find((int) $match[1]);
+        $changeAdvice = $newJaRoom?->jobAdvice;
+        if (! $newJaRoom || ! $changeAdvice?->contract_id) {
+            return;
+        }
+
+        $changeJob = $this->changeJobFor($newJaRoom, $changeAdvice);
+        if (! $changeJob || ! in_array(strtolower(trim((string) $changeJob->status)), self::COMPLETED_STATUSES, true)) {
+            return;
+        }
+
+        $roomId = $removeJob->room_id ?: ($newJaRoom->contractRoom?->room_id ?? $newJaRoom->room_id);
+        if ($roomId) {
+            $this->applySafely($changeJob, $changeAdvice, $newJaRoom, (int) $roomId);
+        }
+    }
+
+    private function applySafely(JobSchedule $job, JobAdvice $jobAdvice, JobAdviceRoom $newJaRoom, int $roomId): void
+    {
+        try {
+            DB::transaction(fn () => $this->applyForRoom($job, $jobAdvice, $newJaRoom, $roomId));
+        } catch (\Throwable $e) {
+            // Never let this break the technician's completion flow — the job itself is
+            // already done; a failed rental swap is repairable, a rolled back completion is not.
+            Log::error("Change Rental job {$job->job_number}: failed to apply rental change for JA room {$newJaRoom->id}: ".$e->getMessage());
+        }
+    }
+
+    /**
+     * JA rooms carried by a Change Rental job, with the physical room each belongs to. A room
+     * row can carry several rentals through job_schedule_room_rentals.
+     *
+     * @return list<array{0: JobAdviceRoom, 1: int}>
+     */
+    private function changeJobRooms(JobSchedule $changeJob, bool $completedOnly = false): array
+    {
+        $scheduleRooms = JobScheduleRoom::where('job_schedule_id', $changeJob->id)
+            ->when($completedOnly, fn ($query) => $query->where('status', JobScheduleRoom::STATUS_COMPLETED))
+            ->get();
+
+        $pivot = $this->pivotAvailable()
+            ? JobScheduleRoomRental::whereIn('job_schedule_room_id', $scheduleRooms->pluck('id'))->get()->groupBy('job_schedule_room_id')
+            : collect();
+
+        $result = [];
+        $seen = [];
+        foreach ($scheduleRooms as $scheduleRoom) {
+            $jaRoomIds = collect([$scheduleRoom->job_advice_room_id])
+                ->merge(($pivot[$scheduleRoom->id] ?? collect())->pluck('job_advice_room_id'))
+                ->filter()
+                ->map(fn ($id) => (int) $id)
+                ->unique();
+
+            foreach ($jaRoomIds as $jaRoomId) {
+                if (isset($seen[$jaRoomId])) {
+                    continue;
+                }
+                $seen[$jaRoomId] = true;
+
+                $jaRoom = JobAdviceRoom::with(['rentalProduct', 'contractRoom'])->find($jaRoomId);
+                if (! $jaRoom || (int) $jaRoom->job_advice_id !== (int) $changeJob->job_advice_id) {
+                    continue;
+                }
+
+                $roomId = $jaRoom->contractRoom?->room_id ?? $jaRoom->room_id ?? $scheduleRoom->room_id;
+                if ($roomId) {
+                    $result[] = [$jaRoom, (int) $roomId];
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    private function changeJobFor(JobAdviceRoom $newJaRoom, JobAdvice $changeAdvice): ?JobSchedule
+    {
+        $scheduleIds = JobScheduleRoom::where('job_advice_room_id', $newJaRoom->id)->pluck('job_schedule_id');
+        if ($this->pivotAvailable()) {
+            $scheduleIds = $scheduleIds->merge(
+                JobScheduleRoom::whereIn('id', JobScheduleRoomRental::where('job_advice_room_id', $newJaRoom->id)->pluck('job_schedule_room_id'))
+                    ->pluck('job_schedule_id')
+            );
+        }
+
+        return JobSchedule::whereIn('id', $scheduleIds->unique())
+            ->where('job_advice_id', $changeAdvice->id)
+            ->get()
+            ->first(fn ($job) => self::isChangeRentalJob($job, $changeAdvice));
+    }
+
+    private function applyForRoom(JobSchedule $job, JobAdvice $jobAdvice, JobAdviceRoom $newJaRoom, int $roomId): void
     {
         $newRental = $newJaRoom->rentalProduct;
 
@@ -200,90 +306,132 @@ class ChangeRentalCompletionService
             return;
         }
 
-        $roomId = $newJaRoom->contractRoom?->room_id
-            ?? $newJaRoom->room_id
-            ?? $scheduleRoom->room_id;
-
-        if (! $roomId) {
-            Log::warning("Change Rental job {$job->job_number}: cannot resolve the physical room for JA room {$newJaRoom->id}. Skipping.");
-
-            return;
-        }
-
         if ($this->alreadyApplied($newJaRoom)) {
             return;
         }
 
-        [$replacedJaRoom, $replacedUnit, $contractRental, $oldRental] = $this->resolveReplacedRental($jobAdvice, $newJaRoom, (int) $roomId, (int) $newRental->id);
+        [$replacedJaRoom, , $contractRental, $oldRental] = $this->resolveReplacedRental($jobAdvice, $newJaRoom, $roomId, (int) $newRental->id);
+        $kind = $this->changeKind($newJaRoom, $newRental, $contractRental, $oldRental);
 
-        if ($oldRental && (int) $oldRental->id === (int) $newRental->id) {
-            Log::info("Change Rental job {$job->job_number}: JA room {$newJaRoom->id} already sits on rental {$newRental->id}. Nothing to change.");
+        if ($kind === self::KIND_NONE) {
+            // Rental ini tidak berubah tapi ikut dikerjakan di kunjungan CU (install + service),
+            // jadi di periode yang digantikan CU ia tidak perlu dikunjungi lagi.
+            $this->replaceOpenServices($job, $jobAdvice, $roomId, $contractRental, $oldRental, [], true);
 
             return;
         }
 
-        // How much of the line is actually moving. A room can hold several units of the
-        // same rental and the customer may swap only some of them: QA 6 Sep 2026 changed
-        // ONE of the two units in "Ruang Ganti Rental Qty 2" and lost the other, because
-        // every step below treated the change as replacing the whole line.
-        $changedQuantity = max(1, (int) ($newJaRoom->quantity ?: 1));
-        $lineQuantity = (int) ($contractRental?->quantity ?: $replacedJaRoom?->quantity ?: 0);
-        $remainingQuantity = $lineQuantity > $changedQuantity ? $lineQuantity - $changedQuantity : 0;
-
-        $newContractRental = $this->syncContractRental(
-            $jobAdvice,
-            (int) $roomId,
-            $contractRental,
-            $newRental,
-            $newJaRoom,
-            $changedQuantity,
-            $remainingQuantity
-        );
-
-        // Tim 30 Nov 2026: Remove job biasanya sudah dibuat saat Job Advice di-post.
+        // Tim 3 Des 2026: dengan Remove job yang dibuat saat post, perubahan baru diterapkan
+        // setelah job Ganti Rental DAN job Remove-nya selesai; sampai itu ruangan di-HOLD.
         $removeJob = $this->existingRemoveJob($newJaRoom);
+        if ($removeJob && $this->isPreCreated($removeJob, $newJaRoom)
+            && ! in_array(strtolower(trim((string) $removeJob->status)), self::COMPLETED_STATUSES, true)) {
+            Log::info("Change Rental job {$job->job_number}: JA room {$newJaRoom->id} waits for Remove job {$removeJob->job_number} before the contract changes.");
+
+            return;
+        }
+
+        $oldRentalId = $oldRental?->id;
+
+        if ($kind === self::KIND_QUANTITY) {
+            // Rental sama, hanya qty yang berubah (contoh 2 → 1): semua unit lama ditarik RV,
+            // CU memasang qty baru; baris kontraknya cukup ganti qty.
+            $quantity = max(0, (float) ($newJaRoom->quantity ?? 0));
+            $qtyFree = max(0, (float) ($newJaRoom->qty_free ?? 0));
+            $contractRental->update([
+                'quantity' => $quantity,
+                'qty_free' => $qtyFree,
+                'total_price' => (float) ($contractRental->unit_price ?? 0) * $quantity,
+                'updated_by' => $this->actorId(),
+            ]);
+            $lines = [$contractRental->fresh()];
+        } else {
+            // How much of the line is actually moving. A room can hold several units of the
+            // same rental and the customer may swap only some of them (QA 6 Sep 2026).
+            $changedQuantity = max(1, (int) ($newJaRoom->quantity ?: 1));
+            $lineQuantity = (int) ($contractRental?->quantity ?: $replacedJaRoom?->quantity ?: 0);
+            $remainingQuantity = $lineQuantity > $changedQuantity ? $lineQuantity - $changedQuantity : 0;
+
+            $newContractRental = $this->syncContractRental(
+                $jobAdvice,
+                $roomId,
+                $contractRental,
+                $newRental,
+                $newJaRoom,
+                $changedQuantity,
+                $remainingQuantity
+            );
+
+            $lines = array_values(array_filter([
+                $newContractRental,
+                $remainingQuantity > 0 ? $contractRental?->fresh() : null,
+            ]));
+        }
+
         if ($removeJob) {
             $this->markRemoveJobApplied($removeJob, $newJaRoom);
         } elseif ($oldRental) {
+            // JA lama (sebelum 30 Nov) belum punya Remove job: buat sekarang.
             $removeJob = $this->createRemoveJobForReplacedRental(
                 $job,
                 $jobAdvice,
                 $newJaRoom,
                 $replacedJaRoom,
                 $oldRental,
-                (int) $roomId,
-                $changedQuantity
+                $roomId,
+                max(1, (int) ($newJaRoom->quantity ?: 1)),
+                false,
+                $kind === self::KIND_QUANTITY ? $contractRental : null
             );
         } else {
             Log::warning("Change Rental job {$job->job_number}: could not identify the replaced rental for room {$roomId}. No Remove job created.");
         }
 
-        // Done last: it overwrites the rental the steps above read from.
-        $this->moveRemainingServicesToNewRental(
-            $jobAdvice,
-            (int) $roomId,
-            $newJaRoom,
-            $newRental,
+        // Done last: matches the old rental by id captured before the contract moved.
+        $this->replaceOpenServices(
             $job,
-            $changedQuantity,
-            $remainingQuantity,
-            $newContractRental
+            $jobAdvice,
+            $roomId,
+            $contractRental,
+            $oldRentalId ? MasterRental::find($oldRentalId) : null,
+            $lines
         );
 
         Log::info(sprintf(
-            'Change Rental job %s: room %d moved from rental %s to rental %s%s.',
+            'Change Rental job %s: room %d %s rental %s to %s%s.',
             $job->job_number,
             $roomId,
+            $kind === self::KIND_QUANTITY ? 'changed the quantity of' : 'moved from',
             $oldRental?->rental_name ?? '(unknown)',
-            $newRental->rental_name,
-            $removeJob ? ", Remove job {$removeJob->job_number} created" : ''
+            $kind === self::KIND_QUANTITY ? (float) $newJaRoom->quantity.' unit(s)' : $newRental->rental_name,
+            $removeJob ? ", Remove job {$removeJob->job_number}" : ''
         ));
+    }
+
+    /**
+     * none: rental & qty sama dengan kontrak (ruangan ikut di JA tapi tak diubah),
+     * quantity: rental sama, qty berubah, rental: rental lain.
+     */
+    private function changeKind(JobAdviceRoom $newJaRoom, MasterRental $newRental, ?ContractRental $contractRental, ?MasterRental $oldRental): string
+    {
+        if (! $oldRental || (int) $oldRental->id !== (int) $newRental->id) {
+            return self::KIND_RENTAL;
+        }
+
+        if (! $contractRental) {
+            return self::KIND_NONE;
+        }
+
+        $sameQuantity = abs((float) $contractRental->quantity - (float) $newJaRoom->quantity) < 0.0001
+            && abs((float) ($contractRental->qty_free ?? 0) - (float) ($newJaRoom->qty_free ?? 0)) < 0.0001;
+
+        return $sameQuantity ? self::KIND_NONE : self::KIND_QUANTITY;
     }
 
     /**
      * The Remove job carries a marker tying it back to the Change Rental JA room, so a
      * re-completion (undone → done again, offline replay, sibling propagation) never
-     * creates a second RV for the same swap.
+     * applies the same change twice.
      */
     private function alreadyApplied(JobAdviceRoom $newJaRoom): bool
     {
@@ -293,11 +441,14 @@ class ChangeRentalCompletionService
         }
 
         // Remove job yang dibuat saat post (Tim 30 Nov 2026) belum berarti kontrak sudah pindah;
-        // baru dianggap diterapkan setelah ditandai oleh handleCompletedJob.
-        $notes = (string) $removeJob->internal_notes;
+        // baru dianggap diterapkan setelah ditandai.
+        return ! $this->isPreCreated($removeJob, $newJaRoom)
+            || str_contains((string) $removeJob->internal_notes, $this->appliedMarker($newJaRoom));
+    }
 
-        return ! str_contains($notes, $this->preCreatedMarker($newJaRoom))
-            || str_contains($notes, $this->appliedMarker($newJaRoom));
+    private function isPreCreated(JobSchedule $removeJob, JobAdviceRoom $newJaRoom): bool
+    {
+        return str_contains((string) $removeJob->internal_notes, $this->preCreatedMarker($newJaRoom));
     }
 
     private function existingRemoveJob(JobAdviceRoom $newJaRoom): ?JobSchedule
@@ -335,12 +486,95 @@ class ChangeRentalCompletionService
     }
 
     /**
+     * Tim 3 Des 2026: "Ketika CU di-approve, catat bahwa CU ini menggantikan periode SERVICE
+     * berikutnya". Periode itu = job service ruangan ini yang paling awal dan belum jalan. Job
+     * service pertama (service_first) tidak diganti: dari situlah periode berikutnya dibuat.
+     */
+    private function recordReplacedServicePeriod(JobSchedule $changeJob, JobAdvice $jobAdvice, int $roomId): void
+    {
+        $changeJob->refresh();
+        if (str_contains((string) $changeJob->internal_notes, $this->replacesMarkerPrefix($roomId))) {
+            return;
+        }
+
+        $candidates = $this->openServiceScheduleRooms($jobAdvice, $roomId, self::STARTED_SCHEDULE_STATUSES)
+            ->map->jobSchedule
+            ->filter()
+            ->unique('id')
+            ->reject(fn ($job) => strtolower((string) $job->type) === 'service_first');
+
+        if ($candidates->isEmpty()) {
+            return;
+        }
+
+        $dateOf = fn ($job) => ($date = $job->reschedule_date ?? $job->schedule_date)
+            ? \Illuminate\Support\Carbon::parse($date)->toDateString()
+            : '9999-12-31';
+
+        // Periode lama yang lewat tanggal tapi tak pernah dikerjakan bukan "periode berikutnya":
+        // mulai dari bulan job Ganti Rental (fallback: yang paling awal).
+        $anchor = \Illuminate\Support\Carbon::parse($changeJob->schedule_date ?? $jobAdvice->expected_date ?? now())->startOfMonth()->toDateString();
+        $upcoming = $candidates->filter(fn ($job) => $dateOf($job) >= $anchor);
+        if ($upcoming->isNotEmpty()) {
+            $candidates = $upcoming;
+        }
+
+        $firstDate = $candidates->map($dateOf)->sort()->first();
+        $replaced = $candidates->filter(fn ($job) => $dateOf($job) === $firstDate)->values();
+
+        $label = $replaced->map(fn ($job) => trim(($job->period ? 'periode '.$job->period.' ' : '').'('.($job->job_number ?: '#'.$job->id).')'))->implode(', ');
+
+        $changeJob->forceFill([
+            'internal_notes' => trim($changeJob->internal_notes.' Menggantikan service '.$label.'. '
+                .$this->replacesMarkerPrefix($roomId).$replaced->pluck('id')->implode(',').']'),
+        ])->save();
+    }
+
+    private function replacesMarkerPrefix(int $roomId): string
+    {
+        return "[change-rental-replaces:{$roomId}:";
+    }
+
+    /** @return list<int> */
+    private function replacedServiceJobIds(JobSchedule $changeJob, int $roomId): array
+    {
+        $prefix = preg_quote($this->replacesMarkerPrefix($roomId), '/');
+        if (! preg_match('/'.$prefix.'([\d,]+)\]/', (string) $changeJob->fresh()?->internal_notes, $match)) {
+            return [];
+        }
+
+        return array_values(array_filter(array_map('intval', explode(',', $match[1]))));
+    }
+
+    /**
      * Rental lama yang digantikan di ruangan ini.
+     *
+     * Baris JA Change Rental membawa contract_rental_id baris kontrak asalnya (ditambah lewat
+     * "Add Rooms"), jadi itulah sumber pasangan yang pasti. Dulu pasangannya ditebak dari
+     * "rental lain di ruangan ini", sehingga di ruangan dengan 2 rental, baris yang TIDAK diubah
+     * bisa dipasangkan dengan rental lain dan menimpanya.
      *
      * @return array{0: ?JobAdviceRoom, 1: ?UnitOnWall, 2: ?ContractRental, 3: ?MasterRental}
      */
     private function resolveReplacedRental(JobAdvice $jobAdvice, JobAdviceRoom $newJaRoom, int $roomId, int $newRentalId): array
     {
+        $sourceLine = $this->sourceContractRental($jobAdvice, $newJaRoom, $roomId);
+        if ($sourceLine) {
+            $oldRental = $sourceLine->masterRental;
+            $replacedJaRoom = $this->openServiceJobAdviceRooms($jobAdvice, $roomId)
+                ->reject(fn ($room) => (int) $room->id === (int) $newJaRoom->id)
+                ->sortByDesc('id')
+                ->first(fn ($room) => $this->jobAdviceRoomMatchesLine($room, (int) $sourceLine->id, $oldRental));
+            $replacedUnit = UnitOnWall::where('room_id', $roomId)
+                ->where('contract_id', $jobAdvice->contract_id)
+                ->whereIn('status', ['active', 'installed', 'on_wall', 'on wall', 'onwall'])
+                ->where('rental_id', $sourceLine->master_rental_id)
+                ->orderByDesc('id')
+                ->first();
+
+            return [$replacedJaRoom, $replacedUnit, $sourceLine, $oldRental];
+        }
+
         $replacedJaRoom = $this->resolveReplacedJobAdviceRoom($jobAdvice, $newJaRoom, $roomId, $newRentalId);
         $replacedUnit = $this->resolveReplacedUnitOnWall($jobAdvice, $roomId, $newRentalId);
         $contractRental = $this->resolveContractRental($jobAdvice, $roomId, $replacedJaRoom, $replacedUnit);
@@ -352,21 +586,53 @@ class ChangeRentalCompletionService
         return [$replacedJaRoom, $replacedUnit, $contractRental, $oldRental];
     }
 
+    private function sourceContractRental(JobAdvice $jobAdvice, JobAdviceRoom $newJaRoom, int $roomId): ?ContractRental
+    {
+        if (! $newJaRoom->contract_rental_id) {
+            // Baris dari form Create JA tidak membawa contract_rental_id. Pasangannya pasti bila
+            // ruangan itu hanya punya satu baris kontrak, atau ada baris dengan rental yang sama
+            // (rental tak diubah / hanya qty). Disimpan supaya langkah berikutnya memakai yang sama.
+            $lines = ContractRental::with('masterRental')
+                ->where('contract_id', $jobAdvice->contract_id)
+                ->where('room_id', $roomId)
+                ->get();
+            $line = $lines->count() === 1
+                ? $lines->first()
+                : $lines->where('master_rental_id', $newJaRoom->rental_product_id)->sortBy('id')->first();
+
+            if ($line) {
+                $newJaRoom->forceFill(['contract_rental_id' => $line->id])->save();
+            }
+
+            return $line;
+        }
+
+        $line = ContractRental::with('masterRental')->find($newJaRoom->contract_rental_id);
+        if (! $line || (int) $line->contract_id !== (int) $jobAdvice->contract_id) {
+            return null;
+        }
+
+        return ! $line->room_id || (int) $line->room_id === $roomId ? $line : null;
+    }
+
+    private function jobAdviceRoomMatchesLine(JobAdviceRoom $room, ?int $lineId, ?MasterRental $oldRental): bool
+    {
+        if ($lineId && $room->contract_rental_id) {
+            return (int) $room->contract_rental_id === $lineId;
+        }
+
+        return $oldRental && (int) $room->rental_product_id === (int) $oldRental->id;
+    }
+
     /**
-     * The job_advice_rooms row that still carries the OLD rental for this physical room —
-     * i.e. the one the remaining service periods hang off. Resolved from the open service
-     * schedules first (that is exactly the data we must move), then from the unit that is
-     * physically on the wall.
+     * The job_advice_rooms row that still carries the OLD rental for this physical room (legacy
+     * path for JA rows without contract_rental_id).
      */
     private function resolveReplacedJobAdviceRoom(JobAdvice $jobAdvice, JobAdviceRoom $newJaRoom, int $roomId, int $newRentalId): ?JobAdviceRoom
     {
-        $candidateIds = $this->openServiceJobAdviceRoomIds($jobAdvice, $roomId);
-
-        $fromServices = JobAdviceRoom::with('rentalProduct')
-            ->whereIn('id', $candidateIds)
-            ->where('id', '!=', $newJaRoom->id)
-            ->where('rental_product_id', '!=', $newRentalId)
-            ->orderByDesc('id')
+        $fromServices = $this->openServiceJobAdviceRooms($jobAdvice, $roomId)
+            ->reject(fn ($room) => (int) $room->id === (int) $newJaRoom->id || (int) $room->rental_product_id === $newRentalId)
+            ->sortByDesc('id')
             ->first();
 
         if ($fromServices) {
@@ -416,24 +682,50 @@ class ChangeRentalCompletionService
     }
 
     /**
-     * job_advice_rooms ids feeding every service period of this room that has NOT run yet,
-     * across every Job Advice of the contract.
+     * job_advice_rooms feeding every service period of this room that has NOT run yet, across
+     * every Job Advice of the contract (row pointer + job_schedule_room_rentals).
+     *
+     * @return Collection<int, JobAdviceRoom>
      */
-    private function openServiceJobAdviceRoomIds(JobAdvice $jobAdvice, int $roomId): array
+    private function openServiceJobAdviceRooms(JobAdvice $jobAdvice, int $roomId): Collection
+    {
+        $ids = collect();
+        foreach ($this->openServiceScheduleRooms($jobAdvice, $roomId) as $scheduleRoom) {
+            $ids = $ids->merge($this->rentalLinkIds($scheduleRoom));
+        }
+
+        return JobAdviceRoom::with('rentalProduct')->whereIn('id', $ids->unique())->get();
+    }
+
+    /**
+     * job_schedule_rooms of every service period of this room that has not run yet.
+     *
+     * @return Collection<int, JobScheduleRoom>
+     */
+    private function openServiceScheduleRooms(JobAdvice $jobAdvice, int $roomId, array $excludedStatuses = self::OPEN_SCHEDULE_STATUSES_EXCLUDED): Collection
     {
         $contractJobAdviceIds = JobAdvice::where('contract_id', $jobAdvice->contract_id)->pluck('id');
 
-        return JobScheduleRoom::where('room_id', $roomId)
-            ->whereNotNull('job_advice_room_id')
-            ->whereHas('jobSchedule', function ($query) use ($contractJobAdviceIds) {
+        return JobScheduleRoom::with('jobSchedule')
+            ->where('room_id', $roomId)
+            ->where(fn ($query) => $query->whereNull('status')->orWhere('status', '!=', JobScheduleRoom::STATUS_CANCELLED))
+            ->whereHas('jobSchedule', function ($query) use ($contractJobAdviceIds, $excludedStatuses) {
                 $query->whereIn('job_advice_id', $contractJobAdviceIds)
                     ->whereIn(DB::raw('LOWER(type)'), self::SERVICE_SCHEDULE_TYPES)
-                    ->whereNotIn(DB::raw('LOWER(status)'), self::OPEN_SCHEDULE_STATUSES_EXCLUDED);
+                    ->whereNotIn(DB::raw('LOWER(status)'), $excludedStatuses);
             })
-            ->pluck('job_advice_room_id')
-            ->unique()
-            ->values()
-            ->all();
+            ->orderBy('job_schedule_id')
+            ->get();
+    }
+
+    /** @return Collection<int, int> job_advice_rooms.id dibawa baris ruangan ini */
+    private function rentalLinkIds(JobScheduleRoom $scheduleRoom): Collection
+    {
+        $ids = $this->pivotAvailable()
+            ? JobScheduleRoomRental::where('job_schedule_room_id', $scheduleRoom->id)->pluck('job_advice_room_id')
+            : collect();
+
+        return $ids->push($scheduleRoom->job_advice_room_id)->filter()->map(fn ($id) => (int) $id)->unique()->values();
     }
 
     private function resolveContractRental(JobAdvice $jobAdvice, int $roomId, ?JobAdviceRoom $replacedJaRoom, ?UnitOnWall $replacedUnit): ?ContractRental
@@ -467,8 +759,7 @@ class ChangeRentalCompletionService
      * snapshot in invoice_rental_details.
      *
      * When only part of a multi-unit line moves, the old row is kept at the remaining
-     * quantity and the new rental gets a row of its own instead - otherwise the units that
-     * were never touched stop being billed and disappear from every later service.
+     * quantity and the new rental gets a row of its own instead.
      *
      * @return ContractRental|null the row the NEW rental now lives on
      */
@@ -534,168 +825,201 @@ class ChangeRentalCompletionService
     }
 
     /**
-     * Move every service period that has not run yet onto the new rental, so material
-     * assign and the CSR document both follow the change.
-     */
-    private function moveRemainingServicesToNewRental(
-        JobAdvice $jobAdvice,
-        int $roomId,
-        JobAdviceRoom $newJaRoom,
-        MasterRental $newRental,
-        JobSchedule $job,
-        int $changedQuantity = 1,
-        int $remainingQuantity = 0,
-        ?ContractRental $newContractRental = null
-    ): void {
-        $jaRoomIds = collect($this->openServiceJobAdviceRoomIds($jobAdvice, $roomId))
-            ->reject(fn ($id) => (int) $id === (int) $newJaRoom->id)
-            ->values();
-
-        if ($jaRoomIds->isEmpty()) {
-            return;
-        }
-
-        $rooms = JobAdviceRoom::whereIn('id', $jaRoomIds)
-            ->where('rental_product_id', '!=', $newRental->id)
-            ->get();
-
-        if ($rooms->isEmpty()) {
-            return;
-        }
-
-        if ($remainingQuantity > 0) {
-            $this->splitRemainingServicesForPartialChange(
-                $jobAdvice,
-                $roomId,
-                $rooms,
-                $newRental,
-                $job,
-                $changedQuantity,
-                $remainingQuantity,
-                $newContractRental
-            );
-
-            return;
-        }
-
-        foreach ($rooms as $room) {
-            $room->update([
-                'rental_product_id' => $newRental->id,
-                'rental_name' => $newRental->rental_name,
-                'quantity' => (int) ($newJaRoom->quantity ?: $room->quantity ?: 1),
-                'qty_free' => (int) ($newJaRoom->qty_free ?? $room->qty_free ?? 0),
-                'updated_by' => $this->actorId(),
-            ]);
-        }
-    }
-
-    /**
-     * Only some of the room's units moved, so the later service periods must carry BOTH
-     * rentals: the old one at its reduced quantity, and a sibling row for the new one.
+     * Tim 3 Des 2026: rental lama di job service ruangan ini yang BELUM jalan di-cancel, lalu
+     * diganti rental baru (baris kontrak $lines). Di periode yang digantikan CU, rental lama
+     * hanya di-cancel. Job yang sudah jalan tidak disentuh.
      *
-     * The sibling is modelled exactly like a room that was sold with two rentals from the
-     * start - one job_advice_rooms row per rental, one job_schedule_rooms row per service
-     * period - which is the shape the mobile card list, material assign and the BA already
-     * understand. service_job_schedule_id names the latest period by convention; ownership
-     * of a period is decided by its job_schedule_rooms row, not by that pointer.
+     * Baris rental lama di job_advice_rooms dibiarkan apa adanya (riwayat job yang di-cancel
+     * tetap menunjukkan rental lama); rental baru mendapat baris job_advice_rooms sendiri di
+     * JA yang sama, ditautkan ke job lewat job_schedule_room_rentals.
+     *
+     * @param  list<ContractRental>  $lines
      */
-    private function splitRemainingServicesForPartialChange(
+    private function replaceOpenServices(
+        JobSchedule $changeJob,
         JobAdvice $jobAdvice,
         int $roomId,
-        $oldRooms,
-        MasterRental $newRental,
-        JobSchedule $job,
-        int $changedQuantity,
-        int $remainingQuantity,
-        ?ContractRental $newContractRental
+        ?ContractRental $sourceLine,
+        ?MasterRental $oldRental,
+        array $lines,
+        bool $replacedPeriodOnly = false
     ): void {
-        foreach ($oldRooms as $room) {
-            $room->update([
-                'quantity' => $remainingQuantity,
-                'updated_by' => $this->actorId(),
-            ]);
-        }
-
-        $scheduleRooms = $this->openServiceScheduleRooms($jobAdvice, $roomId);
-
-        if ($scheduleRooms->isEmpty()) {
+        if (! $sourceLine && ! $oldRental) {
             return;
         }
 
-        $template = $oldRooms->first();
+        $replacedJobIds = $this->replacedServiceJobIds($changeJob, $roomId);
+        if ($replacedPeriodOnly && $replacedJobIds === []) {
+            return;
+        }
 
-        $siblingRoom = JobAdviceRoom::create([
-            'job_advice_id' => $template->job_advice_id,
-            'contract_room_id' => $template->contract_room_id,
-            'contract_rental_id' => $newContractRental?->id,
-            'rental_product_id' => $newRental->id,
-            'room_name' => $template->room_name,
-            'rental_name' => $newRental->rental_name,
-            'quantity' => $changedQuantity,
-            'qty_free' => 0,
-            'status' => JobAdviceRoom::STATUS_SCHEDULED,
-            'service_job_schedule_id' => (int) $scheduleRooms->max('job_schedule_id'),
-            'notes' => "Rental baru dari Change Rental {$job->job_number}.",
-            'created_by' => $this->actorId(),
-            'updated_by' => $this->actorId(),
-        ]);
+        $sourceLineId = $sourceLine?->id;
+        $newRooms = [];
+        $touchedJobIds = [];
+        $reason = 'Ganti Rental '.($changeJob->job_number ?: $jobAdvice->job_advice_number);
 
-        foreach ($scheduleRooms->groupBy('job_schedule_id') as $scheduleId => $rows) {
-            $existing = JobScheduleRoom::where('job_schedule_id', $scheduleId)
-                ->where('job_advice_room_id', $siblingRoom->id)
-                ->exists();
-
-            if ($existing) {
+        foreach ($this->openServiceScheduleRooms($jobAdvice, $roomId, self::STARTED_SCHEDULE_STATUSES) as $scheduleRoom) {
+            $isReplacedPeriod = in_array((int) $scheduleRoom->job_schedule_id, $replacedJobIds, true);
+            if ($replacedPeriodOnly && ! $isReplacedPeriod) {
                 continue;
             }
 
-            JobScheduleRoom::create([
-                'job_schedule_id' => $scheduleId,
-                'job_advice_room_id' => $siblingRoom->id,
-                'room_name' => $template->room_name,
-                'room_id' => $roomId,
-                'status' => JobScheduleRoom::STATUS_PENDING,
-                'created_by' => $this->actorId(),
-                'updated_by' => $this->actorId(),
-            ]);
+            $links = JobAdviceRoom::whereIn('id', $this->rentalLinkIds($scheduleRoom))->get();
+            $matched = $links->filter(fn ($room) => $this->jobAdviceRoomMatchesLine($room, $sourceLineId ? (int) $sourceLineId : null, $oldRental));
+
+            if ($matched->isEmpty()) {
+                continue;
+            }
+
+            $template = $matched->first();
+            $replacements = collect();
+            if (! $isReplacedPeriod) {
+                foreach ($lines as $line) {
+                    $key = $template->job_advice_id.':'.$line->id;
+                    $newRooms[$key] ??= $this->jobAdviceRoomForLine($template, $line, $changeJob);
+                    $replacements->push($newRooms[$key]);
+                }
+            }
+
+            $this->swapRentalLinks($scheduleRoom, $links, $matched, $replacements, $isReplacedPeriod
+                ? "Digantikan {$reason}."
+                : "Rental diganti lewat {$reason}.");
+            $touchedJobIds[(int) $scheduleRoom->job_schedule_id] = $isReplacedPeriod;
         }
 
-        Log::info(sprintf(
-            'Change Rental job %s: room %d split - %d unit(s) stay on the old rental, %d moved to %s (JA room %d).',
-            $job->job_number,
-            $roomId,
-            $remainingQuantity,
-            $changedQuantity,
-            $newRental->rental_name,
-            $siblingRoom->id
-        ));
+        foreach ($touchedJobIds as $jobId => $isReplacedPeriod) {
+            $this->cancelJobWithoutRooms((int) $jobId, $isReplacedPeriod ? "Digantikan {$reason}." : "Semua rental diganti lewat {$reason}.");
+        }
+
+        foreach ($newRooms as $room) {
+            $latest = $this->pivotAvailable()
+                ? JobScheduleRoomRental::where('job_schedule_room_rentals.job_advice_room_id', $room->id)
+                    ->join('job_schedule_rooms', 'job_schedule_rooms.id', '=', 'job_schedule_room_rentals.job_schedule_room_id')
+                    ->whereNull('job_schedule_rooms.deleted_at')
+                    ->max('job_schedule_rooms.job_schedule_id')
+                : JobScheduleRoom::where('job_advice_room_id', $room->id)->max('job_schedule_id');
+            if ($latest) {
+                $room->forceFill(['service_job_schedule_id' => (int) $latest])->save();
+            }
+        }
     }
 
     /**
-     * The job_schedule_rooms rows of every service period of this room that has not run yet.
+     * Baris job_advice_rooms baru untuk rental hasil perubahan, di JA yang sama dengan baris
+     * rental lama (supaya job service tetap milik JA/kontrak yang sama).
      */
-    private function openServiceScheduleRooms(JobAdvice $jobAdvice, int $roomId)
+    private function jobAdviceRoomForLine(JobAdviceRoom $template, ContractRental $line, JobSchedule $changeJob): JobAdviceRoom
     {
-        $contractJobAdviceIds = JobAdvice::where('contract_id', $jobAdvice->contract_id)->pluck('id');
+        $rental = MasterRental::find($line->master_rental_id);
 
-        return JobScheduleRoom::where('room_id', $roomId)
-            ->whereNotNull('job_advice_room_id')
-            ->whereHas('jobSchedule', function ($query) use ($contractJobAdviceIds) {
-                $query->whereIn('job_advice_id', $contractJobAdviceIds)
-                    ->whereIn(DB::raw('LOWER(type)'), self::SERVICE_SCHEDULE_TYPES)
-                    ->whereNotIn(DB::raw('LOWER(status)'), self::OPEN_SCHEDULE_STATUSES_EXCLUDED);
-            })
-            ->get();
+        $room = $template->replicate();
+        $room->fill([
+            'contract_rental_id' => $line->id,
+            'rental_product_id' => $line->master_rental_id,
+            'rental_name' => $rental?->rental_name ?? $template->rental_name,
+            'quantity' => (int) round((float) $line->quantity),
+            'qty_free' => (float) ($line->qty_free ?? 0),
+            'status' => JobAdviceRoom::STATUS_SCHEDULED,
+            'notes' => 'Rental dari Ganti Rental '.($changeJob->job_number ?: $changeJob->jobAdvice?->job_advice_number ?: '#'.$changeJob->id).'.',
+            'created_by' => $this->actorId(),
+            'updated_by' => $this->actorId(),
+        ]);
+        $room->save();
+
+        return $room;
+    }
+
+    /**
+     * @param  Collection<int, JobAdviceRoom>  $links  rental yang sekarang dibawa baris ini
+     * @param  Collection<int, JobAdviceRoom>  $removed
+     * @param  Collection<int, JobAdviceRoom>  $added
+     */
+    private function swapRentalLinks(JobScheduleRoom $scheduleRoom, Collection $links, Collection $removed, Collection $added, string $note): void
+    {
+        $removedIds = $removed->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $remaining = $links->reject(fn ($room) => in_array((int) $room->id, $removedIds, true))
+            ->merge($added)
+            ->unique('id')
+            ->values();
+
+        if ($this->pivotAvailable()) {
+            JobScheduleRoomRental::where('job_schedule_room_id', $scheduleRoom->id)
+                ->whereIn('job_advice_room_id', $removedIds)
+                ->get()
+                ->each->delete();
+        }
+
+        if ($remaining->isEmpty()) {
+            $scheduleRoom->forceFill([
+                'status' => JobScheduleRoom::STATUS_CANCELLED,
+                'notes' => trim(($scheduleRoom->notes ? $scheduleRoom->notes.' ' : '').$note),
+                'updated_by' => $this->actorId(),
+            ])->save();
+            $scheduleRoom->delete();
+
+            return;
+        }
+
+        $primaryId = in_array((int) $scheduleRoom->job_advice_room_id, $removedIds, true) || ! $scheduleRoom->job_advice_room_id
+            ? (int) $remaining->first()->id
+            : (int) $scheduleRoom->job_advice_room_id;
+
+        if ($this->pivotAvailable()) {
+            foreach ($remaining as $room) {
+                JobScheduleRoomRental::updateOrCreate(
+                    ['job_schedule_room_id' => $scheduleRoom->id, 'job_advice_room_id' => $room->id],
+                    ['is_primary' => (int) $room->id === $primaryId]
+                );
+            }
+        } else {
+            // Tanpa tabel pivot: satu baris ruangan per rental tambahan.
+            foreach ($added->reject(fn ($room) => (int) $room->id === $primaryId) as $room) {
+                JobScheduleRoom::firstOrCreate(
+                    ['job_schedule_id' => $scheduleRoom->job_schedule_id, 'job_advice_room_id' => $room->id],
+                    [
+                        'room_name' => $scheduleRoom->room_name,
+                        'room_id' => $scheduleRoom->room_id,
+                        'status' => JobScheduleRoom::STATUS_PENDING,
+                        'created_by' => $this->actorId(),
+                        'updated_by' => $this->actorId(),
+                    ]
+                );
+            }
+        }
+
+        $scheduleRoom->forceFill([
+            'job_advice_room_id' => $primaryId,
+            'notes' => trim(($scheduleRoom->notes ? $scheduleRoom->notes.' ' : '').$note),
+            'updated_by' => $this->actorId(),
+        ])->save();
+    }
+
+    private function cancelJobWithoutRooms(int $jobId, string $note): void
+    {
+        if (JobScheduleRoom::where('job_schedule_id', $jobId)->exists()) {
+            return;
+        }
+
+        $job = JobSchedule::find($jobId);
+        if (! $job || strtolower((string) $job->status) === 'cancelled') {
+            return;
+        }
+
+        $job->forceFill([
+            'status' => 'cancelled',
+            'internal_notes' => trim($job->internal_notes.' '.$note),
+            'updated_by' => $this->actorId(),
+        ])->save();
     }
 
     /**
      * Create the RV job that takes the replaced unit off the wall and back into stock.
      *
      * The replaced rental is frozen onto a dedicated job_advice_rooms row instead of being
-     * read from the room's live row, because that live row is about to become the NEW
-     * rental — and JobScheduleController::autoRemoveUnitOnWall() picks which unit to pull
-     * by `unit_on_walls.rental_id = jobAdviceRoom.rentalProduct->id`. Without the frozen
-     * row the RV would hunt for the new unit and leave the old one on the wall.
+     * read from the room's live row, because JobScheduleController::autoRemoveUnitOnWall()
+     * picks which unit to pull by `unit_on_walls.rental_id = jobAdviceRoom.rentalProduct->id`.
+     *
+     * $wholeLine (qty-only change): every unit of the old line comes off the wall.
      */
     private function createRemoveJobForReplacedRental(
         JobSchedule $changeJob,
@@ -705,7 +1029,8 @@ class ChangeRentalCompletionService
         MasterRental $oldRental,
         int $roomId,
         int $changedQuantity = 1,
-        bool $preCreated = false
+        bool $preCreated = false,
+        ?ContractRental $wholeLine = null
     ): ?JobSchedule {
         $scheduleDate = $changeJob->schedule_date ?? now()->toDateString();
 
@@ -740,8 +1065,9 @@ class ChangeRentalCompletionService
             'material_checked' => true,
             'material_checked_at' => now(),
             'internal_notes' => sprintf(
-                'Auto-created Remove job for rental "%s" replaced by Change Rental %s (JA %s). %s%s',
+                'Auto-created Remove job for rental "%s" %s by Change Rental %s (JA %s). %s%s',
                 $oldRental->rental_name,
+                $wholeLine ? 'quantity change' : 'replaced',
                 $changeJob->job_number,
                 $jobAdvice->job_advice_number,
                 $this->changeMarker($newJaRoom),
@@ -754,20 +1080,19 @@ class ChangeRentalCompletionService
         $removalJaRoom = JobAdviceRoom::create([
             'job_advice_id' => $jobAdvice->id,
             'contract_room_id' => $newJaRoom->contract_room_id,
-            'contract_rental_id' => $replacedJaRoom?->contract_rental_id,
+            'contract_rental_id' => $wholeLine?->id ?? $replacedJaRoom?->contract_rental_id,
             'rental_product_id' => $oldRental->id,
             'room_name' => $newJaRoom->room_name,
             'rental_name' => $oldRental->rental_name,
-            // Only the units that were actually swapped come off the wall. Taking the whole
-            // line's quantity pulled BOTH units of a qty-2 room when one was replaced
-            // (QA 6 Sep 2026, SBY-RV/26-09/0006 emptied "Ruang Ganti Rental Qty 2").
-            'quantity' => max(1, min($changedQuantity, (int) ($replacedJaRoom?->quantity ?: $changedQuantity))),
-            'qty_free' => (int) ($replacedJaRoom?->qty_free ?? 0),
+            // Only the units that were actually swapped come off the wall (QA 6 Sep 2026,
+            // SBY-RV/26-09/0006). A qty-only change pulls the whole old line (Tim 3 Des 2026).
+            'quantity' => $wholeLine
+                ? max(1, (int) round((float) $wholeLine->quantity))
+                : max(1, min($changedQuantity, (int) ($replacedJaRoom?->quantity ?: $changedQuantity))),
+            'qty_free' => $wholeLine ? (float) ($wholeLine->qty_free ?? 0) : (int) ($replacedJaRoom?->qty_free ?? 0),
             'status' => JobAdviceRoom::STATUS_SCHEDULED,
             // All three pointers deliberately name the Remove job: this row exists only to
-            // hand the replaced rental to that job. JobController::jobAdviceRoomBelongsToJobSchedule()
-            // treats a NULL pointer as "belongs to every job of this JA", which would leak the
-            // replaced rental back into the Change job's own room list and documents.
+            // hand the replaced rental to that job (a NULL pointer means "every job of this JA").
             'install_job_schedule_id' => $removeJob->id,
             'service_job_schedule_id' => $removeJob->id,
             'remove_job_schedule_id' => $removeJob->id,
@@ -776,7 +1101,7 @@ class ChangeRentalCompletionService
             'updated_by' => $this->actorId(),
         ]);
 
-        JobScheduleRoom::create([
+        $scheduleRoom = JobScheduleRoom::create([
             'job_schedule_id' => $removeJob->id,
             'job_advice_room_id' => $removalJaRoom->id,
             'room_name' => $newJaRoom->room_name,
@@ -786,7 +1111,20 @@ class ChangeRentalCompletionService
             'updated_by' => $this->actorId(),
         ]);
 
+        if ($this->pivotAvailable()) {
+            JobScheduleRoomRental::create([
+                'job_schedule_room_id' => $scheduleRoom->id,
+                'job_advice_room_id' => $removalJaRoom->id,
+                'is_primary' => true,
+            ]);
+        }
+
         return $removeJob;
+    }
+
+    private function pivotAvailable(): bool
+    {
+        return $this->pivotAvailable ??= Schema::hasTable('job_schedule_room_rentals');
     }
 
     private function actorId(): ?int

@@ -298,6 +298,12 @@ class ContractRoomSuspensionService
      */
     public function jobBlockReason(?JobSchedule $job, bool $requireAll = true): ?string
     {
+        // Tim 3 Des 2026: room yang sedang Ganti Rental di-HOLD dengan aturan yang sama
+        // (lewat gate ini supaya semua aksi web & APK yang sudah menolak suspend ikut menolak).
+        if ($job && ($holdReason = app(ChangeRentalHoldService::class)->jobBlockReason($job, $requireAll))) {
+            return $holdReason;
+        }
+
         if (! $job || ! $this->available()) {
             return null;
         }

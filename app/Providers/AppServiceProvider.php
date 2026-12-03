@@ -20,6 +20,10 @@ class AppServiceProvider extends ServiceProvider
         // each repeated aroma label once instead of once per room.
         $this->app->singleton(\App\Services\Marketing\AromaProductResolver::class);
 
+        // Tim 3 Des 2026: daftar room yang di-HOLD karena Ganti Rental dihitung sekali per request
+        // (dipakai per baris di daftar Job Schedule dan di tiap gate Material Assign).
+        $this->app->scoped(\App\Services\Operational\ChangeRentalHoldService::class);
+
         // currency_symbol()/currency_code(). Dimuat di sini juga (selain composer "files") supaya
         // deploy tanpa `composer dump-autoload` tetap jalan.
         require_once app_path('Helpers/CurrencyHelper.php');

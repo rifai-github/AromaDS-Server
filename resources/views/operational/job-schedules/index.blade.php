@@ -1249,6 +1249,7 @@
                                 data-type="{{ $job->type }}"
                                 data-display-type="{{ $job->display_type ?? ($job->type ? ucfirst($job->type) : '-') }}"
                                 data-skips-material="{{ $job->skips_material_assignment ? '1' : '0' }}"
+                                data-change-rental-hold="{{ isset(($changeRentalHoldBadges ?? [])[$job->id]) ? ((($changeRentalHoldBadges ?? [])[$job->id]['all_rooms'] ?? false) ? 'all' : 'some') : '' }}"
                                 onchange="updateProposeTeamButton()"
                                 onclick="event.stopPropagation()"
                                 {{ $isDisabled ? 'disabled' : '' }}>
@@ -1303,6 +1304,14 @@
                                 <div class="mt-1">
                                     <span class="status-badge" style="background:#fee2e2;color:#991b1b;" title="Room {{ $rowSuspension['rooms'] }} di-suspend di kontrak">
                                         SUSPEND{{ $rowSuspension['since'] ? ' sejak '.\Illuminate\Support\Carbon::parse($rowSuspension['since'])->format('d M Y') : '' }}
+                                    </span>
+                                </div>
+                            @endif
+                            @php $rowHold = ($changeRentalHoldBadges ?? [])[$job->id] ?? null; @endphp
+                            @if($rowHold)
+                                <div class="mt-1">
+                                    <span class="status-badge" style="background:#fef3c7;color:#92400e;" title="Room {{ $rowHold['rooms'] }} menunggu job Ganti Rental &amp; Remove dari {{ $rowHold['job_advices'] }} selesai">
+                                        HOLD GANTI RENTAL{{ $rowHold['all_rooms'] ? '' : ' ('.$rowHold['rooms'].')' }}
                                     </span>
                                 </div>
                             @endif
@@ -3460,6 +3469,20 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
 
         const selectedJobTypes = getSelectedJobTypes();
         const hasSelectedMateriallessJob = selectedJobTypes.some(item => skipsMaterialAssignment(item.type, item.displayType, item.skipsMaterial));
+
+        // Tim 3 Des 2026: job yang seluruh room-nya di-HOLD karena Ganti Rental tidak bisa di-Material Assign.
+        const heldJobCount = Array.from(document.querySelectorAll('.row-checkbox:checked'))
+            .filter(cb => cb.getAttribute('data-change-rental-hold') === 'all').length;
+        if (actionType === 'material_assign' && heldJobCount > 0) {
+            Swal.fire({
+                title: 'Job Di-HOLD',
+                text: 'Ada job yang room-nya sedang di-HOLD karena Ganti Rental. Material Assign bisa dilakukan setelah job Ganti Rental dan job Remove-nya selesai (Done Job).',
+                icon: 'warning',
+                confirmButtonColor: '#214589'
+            });
+            actionSelect.value = "";
+            return;
+        }
 
         if (['material_assign', 'unpost_issue', 'unassign_material'].includes(actionType) && hasSelectedMateriallessJob) {
             const actionLabels = {
