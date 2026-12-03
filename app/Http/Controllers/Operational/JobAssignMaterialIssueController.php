@@ -1641,8 +1641,13 @@ class JobAssignMaterialIssueController extends Controller
                     // Get aromaProduct from quotation room (priority over master rental).
                     // resolveAromaProduct(), not the FK: aroma_product_id is empty on nearly
                     // every room and only the `aroma_variant` label is stored.
+                    // Aroma Switching: aroma ikut periode mulai (AromaChange::scheduledAromaProductFor).
                     if ($quotationRoom) {
-                        $aromaProduct = $quotationRoom->resolveAromaProduct();
+                        $aromaProduct = $quotationRoom->resolveAromaProductForSchedule(
+                            $jobAssignMaterialIssue->jobAssignSchedule?->jobSchedule,
+                            $jobAdvice->contract_id ?? null,
+                            $jaRoom->contractRoom?->room_id
+                        );
 
                         if ($aromaProduct) {
                             \Log::info("📋 Aroma dari Quotation ditemukan untuk room '{$jaRoom->room_name}': {$aromaProduct->name} (ID: {$aromaProduct->id})");
@@ -1938,8 +1943,13 @@ class JobAssignMaterialIssueController extends Controller
                     
                     // Get aromaProduct from quotation room (priority over master rental).
                     // See resolveAromaProduct(): the aroma_product_id FK is usually null.
+                    // Aroma Switching: aroma ikut periode mulai (AromaChange::scheduledAromaProductFor).
                     if ($quotationRoom) {
-                        $aromaProduct = $quotationRoom->resolveAromaProduct();
+                        $aromaProduct = $quotationRoom->resolveAromaProductForSchedule(
+                            $jobAssignMaterialIssue->jobAssignSchedule?->jobSchedule,
+                            $jobAdvice->contract_id ?? null,
+                            $jaRoom->contractRoom?->room_id
+                        );
                     }
 
                     if ($aromaProduct) {
@@ -4847,8 +4857,17 @@ class JobAssignMaterialIssueController extends Controller
                 
                 // Use customized product from quotation if available
                 // MOM12 FIX: Allow substitution even if useFormData is true, AS LONG AS the user didn't manually pick a different product
-                if (!$userManuallyChangedProduct && $isAromaType && $quotationRoom && $quotationRoom->aroma_product_id) {
-                    $quotationProduct = \App\Models\MasterProduct::with(['productType', 'productCategory', 'packagingSize'])
+                // Aroma Switching (3 Des 2026): aroma menurut periode mulai menang atas aroma
+                // terakhir yang tersimpan di ruangan.
+                $scheduledAromaProduct = (!$userManuallyChangedProduct && $isAromaType && $quotationRoom)
+                    ? \App\Models\AromaChange::scheduledAromaProductFor(
+                        $jobAdvice->contract_id ?? null,
+                        $jaRoom->contractRoom?->room_id ?? $quotationRoom->room_id,
+                        $jobAssignMaterialIssue->jobAssignSchedule?->jobSchedule?->schedule_date
+                    )
+                    : null;
+                if (!$userManuallyChangedProduct && $isAromaType && $quotationRoom && ($scheduledAromaProduct || $quotationRoom->aroma_product_id)) {
+                    $quotationProduct = $scheduledAromaProduct ?: \App\Models\MasterProduct::with(['productType', 'productCategory', 'packagingSize'])
                         ->find($quotationRoom->aroma_product_id);
                     $customProduct = $this->resolveQuotationAromaProductForDetail($detail, $quotationProduct, $product);
                     if ($customProduct) {

@@ -1180,7 +1180,12 @@ class JobAssignScheduleController extends Controller
                     // reading the FK alone silently issues the rental BOM's default aroma
                     // instead of the scent the room was sold with.
                     if ($quotationRoom) {
-                        $aromaProduct = $quotationRoom->resolveAromaProduct();
+                        // Aroma Switching: aroma ikut periode mulai (AromaChange::scheduledAromaProductFor).
+                        $aromaProduct = $quotationRoom->resolveAromaProductForSchedule(
+                            $jobAssignSchedule->jobSchedule,
+                            null,
+                            $jaRoom->contractRoom?->room_id
+                        );
                     }
 
                     if ($aromaProduct) {
@@ -1750,7 +1755,12 @@ class JobAssignScheduleController extends Controller
                     
                     if ($quotationRoom) {
                         // See resolveAromaProduct(): the aroma_product_id FK is usually null.
-                        $aromaProduct = $quotationRoom->resolveAromaProduct();
+                        // Aroma Switching: aroma ikut periode mulai (AromaChange::scheduledAromaProductFor).
+                        $aromaProduct = $quotationRoom->resolveAromaProductForSchedule(
+                            $jobAssignSchedule->jobSchedule,
+                            null,
+                            $jaRoom->contractRoom?->room_id
+                        );
                     }
                 }
 

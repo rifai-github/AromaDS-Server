@@ -63,6 +63,29 @@ class QuotationRoom extends Model
             ->resolveFromVariantText($this->aroma_variant);
     }
 
+    /**
+     * Aroma ruangan ini untuk SATU jadwal: riwayat Aroma Switching (periode mulai) menang atas
+     * aroma terakhir yang tersimpan di ruangan. Lihat AromaChange::scheduledAromaProductFor.
+     *
+     * @param  \App\Models\JobSchedule|null  $jobSchedule
+     */
+    public function resolveAromaProductForSchedule($jobSchedule, ?int $contractId = null, ?int $roomId = null): ?MasterProduct
+    {
+        if ($jobSchedule) {
+            $scheduled = AromaChange::scheduledAromaProductFor(
+                $contractId ?? $jobSchedule->jobAdvice?->contract_id,
+                $roomId ?? $this->room_id,
+                $jobSchedule->schedule_date
+            );
+
+            if ($scheduled) {
+                return $scheduled;
+            }
+        }
+
+        return $this->resolveAromaProduct();
+    }
+
     public function quotationRentals()
     {
         return $this->hasMany(QuotationRental::class);

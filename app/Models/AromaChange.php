@@ -142,6 +142,71 @@ class AromaChange extends Model
         });
     }
 
+    /**
+     * Aroma yang berlaku untuk satu jadwal service, menurut riwayat Aroma Switching.
+     *
+     * Pak Hengky 3 Des 2026 ("ganti aroma tiap 2 bulan, beda-beda aroma, mulai periode
+     * tertentu"): applyChange() langsung menulis aroma terakhir ke QuotationRoom, sumber semua
+     * pembentukan material. Akibatnya periode mulai diabaikan — jadwal sebelum periode mulai
+     * ikut aroma baru, dan beberapa pergantian yang diantre (P3 A, P5 B, P7 C) semuanya
+     * jatuh ke aroma yang terakhir di-apply.
+     *
+     * Aturan di sini: dari Aroma Switching yang sudah diterapkan (completed) untuk kontrak +
+     * ruangan ini, pakai yang periode mulainya (tanggal jadwal efektif; tanpa jadwal efektif =
+     * tanggal diterapkan) paling akhir tapi <= tanggal jadwal. Jadwal sebelum pergantian pertama
+     * memakai aroma lama pergantian pertama. Null = tak ada riwayat, pakai aroma ruangan.
+     */
+    public static function scheduledAromaProductFor(?int $contractId, ?int $roomId, $scheduleDate): ?MasterProduct
+    {
+        if (! $contractId || ! $roomId || ! $scheduleDate || ! Schema::hasTable('aroma_changes')) {
+            return null;
+        }
+
+        $date = \Illuminate\Support\Carbon::parse($scheduleDate)->toDateString();
+
+        $changes = static::query()
+            ->leftJoin('job_schedules as effective_schedule', 'effective_schedule.id', '=', 'aroma_changes.effective_schedule_id')
+            ->where('aroma_changes.contract_id', $contractId)
+            ->where('aroma_changes.room_id', $roomId)
+            ->where('aroma_changes.status', self::STATUS_COMPLETED)
+            ->get([
+                'aroma_changes.id',
+                'aroma_changes.previous_product_id',
+                'aroma_changes.new_product_id',
+                'aroma_changes.new_product_type_id',
+                'aroma_changes.applied_at',
+                'aroma_changes.created_at',
+                'effective_schedule.schedule_date as effective_date',
+            ])
+            ->map(function (self $change) {
+                $from = $change->effective_date ?: ($change->applied_at ?: $change->created_at);
+                $change->setAttribute('effective_from', $from ? \Illuminate\Support\Carbon::parse($from)->toDateString() : null);
+
+                return $change;
+            })
+            ->filter(fn (self $change) => $change->effective_from !== null)
+            ->sortBy(fn (self $change) => sprintf(
+                '%s|%s|%010d',
+                $change->effective_from,
+                optional($change->applied_at)->format('Y-m-d H:i:s') ?? '',
+                $change->id
+            ))
+            ->values();
+
+        if ($changes->isEmpty()) {
+            return null;
+        }
+
+        $active = $changes->filter(fn (self $change) => $change->effective_from <= $date)->last();
+        $productId = $active
+            ? ($active->new_product_id ?: $active->new_product_type_id)
+            : $changes->first()->previous_product_id;
+
+        return $productId
+            ? MasterProduct::with(['productType', 'productCategory', 'packagingSize'])->find($productId)
+            : null;
+    }
+
     // Relationships
     public function contract()
     {

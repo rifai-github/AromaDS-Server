@@ -11903,7 +11903,12 @@ class JobScheduleController extends Controller
                         ->first();
 
                     if ($matchingQuotationRoom) {
-                        $aromaProduct = $matchingQuotationRoom->resolveAromaProduct();
+                        // Aroma Switching: aroma ikut periode mulai (AromaChange::scheduledAromaProductFor).
+                        $aromaProduct = $matchingQuotationRoom->resolveAromaProductForSchedule(
+                            $jobAssignSchedule->jobSchedule ?? null,
+                            $contract->id,
+                            $jobAdviceRoom->contractRoom->room_id
+                        );
                         $sourceType = $aromaProduct ? 'ContractRoom->QuotationRoom->AromaProduct' : null;
                     }
                 }
@@ -11912,7 +11917,11 @@ class JobScheduleController extends Controller
             // Not an elseif: a JA room can carry both links, and the contract-side lookup
             // fails whenever the contract's quotation has no matching room_id.
             if (!$aromaProduct && $jobAdviceRoom->quotationRoom) {
-                $aromaProduct = $jobAdviceRoom->quotationRoom->resolveAromaProduct();
+                $aromaProduct = $jobAdviceRoom->quotationRoom->resolveAromaProductForSchedule(
+                    $jobAssignSchedule->jobSchedule ?? null,
+                    null,
+                    $jobAdviceRoom->contractRoom?->room_id
+                );
                 $sourceType = $aromaProduct ? 'QuotationRoom->AromaProduct' : null;
             }
 
