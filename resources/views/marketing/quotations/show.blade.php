@@ -671,16 +671,20 @@
                                                     }
                                                 }
 
-                                                // The line's own rental outranks anything carried over from the
-                                                // source contract: on a renewal the line is what was actually
-                                                // quoted, the contract is only where it started. A contract alias
-                                                // still wins, but only the alias of the matched rental.
+                                                // Aturan klien 3 Des 2026: kolom Rental di detail SQ (UI) selalu
+                                                // nama rental ASLI. Alias hanya untuk print out (lihat
+                                                // MasterRental::printLabel) dan ditampilkan kecil sebagai info.
+                                                // Rental baris sendiri tetap mengalahkan rental bawaan kontrak.
                                                 $displayRentalName = collect([
-                                                    $detail->rental_alias,
-                                                    $contractRental?->rental_alias,
                                                     $detail->masterRental?->rental_name,
                                                     $contractRoomRental?->rental_name,
+                                                    $detail->rental_alias,
+                                                    $contractRental?->rental_alias,
                                                 ])->first(fn ($name) => filled($name)) ?? '-';
+                                                $displayRentalAlias = collect([$detail->rental_alias, $contractRental?->rental_alias])
+                                                    ->map(fn ($name) => trim((string) $name))
+                                                    ->first(fn ($name) => $name !== '' && $name !== $displayRentalName
+                                                        && strcasecmp($name, (string) ($detail->masterRental?->rental_code ?? '')) !== 0);
                                             @endphp
                                             <td>{{ $index + 1 }}</td>
                                             <td>
@@ -794,7 +798,7 @@
                                                     <span class="text-muted">-</span>
                                                 @endif
                                             </td>
-                                            <td>{{ $displayRentalName }}</td>
+                                            <td>{{ $displayRentalName }}@if($displayRentalAlias)<br><small class="text-muted">Alias: {{ $displayRentalAlias }}</small>@endif</td>
                                             @if($quotation->quotation_type === 'renewal')
                                             <td>{{ ($detail->old_contract_number ?: $quotation->existingContract?->contract_number) ?: '-' }}</td>
                                             @endif

@@ -619,6 +619,39 @@ if (file_exists($sealPath)) {
         $rentalGroups = $invoice->invoiceRentalDetails->groupBy(fn($d) => trim((string) ($d->building_name ?? '')));
         $displayedRentalNames = $invoice->invoiceRentalDetails->pluck('rental_name')->filter()->toArray();
 
+        /* ===== Kolom Item (aturan klien 3 Des 2026, Pak Hengky) =====
+         * Kontrak basis harga per RUANGAN: Item dicetak pakai rental alias dari kontrak (rental
+         * yang sama, diutamakan ruangan yang sama). Basis per RENTAL / kosong: nama rental asli
+         * seperti sebelumnya. Lihat MasterRental::printLabel. */
+        $invoiceContract = $invoice->resolvedContract();
+        $invoicePriceBasis = strtolower(trim((string) ($invoiceContract
+            ? ($invoiceContract->price_basis ?: ($invoiceContract->quotation->price_basis ?? ''))
+            : '')));
+        $invoiceContractRentals = $invoicePriceBasis === 'room' && $invoiceContract
+            ? $invoiceContract->contractRentals()->with(['masterRental:id,rental_code,rental_name', 'room:id,room_name'])->get()
+            : collect();
+        $invoiceItemLabelOf = function ($rental) use ($invoicePriceBasis, $invoiceContractRentals) {
+            $originalName = $rental->rental_name ?? ($rental->masterRental->rental_name ?? null);
+            if ($invoicePriceBasis !== 'room') {
+                return $originalName ?: '-';
+            }
+
+            $roomName = mb_strtolower(trim((string) ($rental->room_name ?: ($rental->jobSchedule->room->room_name ?? ''))));
+            $candidates = $invoiceContractRentals
+                ->where('master_rental_id', $rental->master_rental_id)
+                ->filter(fn ($contractRental) => filled($contractRental->rental_alias));
+            $match = $candidates->first(fn ($contractRental) => $roomName !== ''
+                    && mb_strtolower(trim((string) ($contractRental->room->room_name ?? ''))) === $roomName)
+                ?? $candidates->first();
+
+            return \App\Models\MasterRental::printLabel(
+                $match?->rental_alias,
+                $originalName,
+                $rental->masterRental->rental_code ?? null,
+                'room',
+            );
+        };
+
         /* ===== Bottom-pin spacer height =====
          * Pushes totals/payment/footer to the bottom of the page on short invoices.
          * Estimated from row counts since DomPDF v3.1.2 ignores `height` on <table>/<div>
@@ -734,7 +767,7 @@ if (file_exists($sealPath)) {
                 @foreach ($rentals as $rental)
                     <tr>
                         <td>{{ $rental->job_no ?: '-' }}</td>
-                        <td>{{ $rental->rental_name ?? ($rental->masterRental->rental_name ?? '-') }}</td>
+                        <td>{{ $invoiceItemLabelOf($rental) }}</td>
                         <td>{{ $rental->room_name ?: $rental->jobSchedule->room->room_name ?? '-' }}</td>
                         <td class="center">{{ number_format($rental->quantity, 0) }}</td>
                         <td class="right">{{ number_format($rental->unit_price, 0) }}</td>

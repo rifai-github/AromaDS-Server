@@ -145,6 +145,31 @@ class MasterRental extends Model
         return $options;
     }
 
+    /**
+     * Nama rental di DOKUMEN CETAK (print out SQ, kontrak, invoice) — aturan klien 3 Des 2026
+     * (Pak Hengky): alias gunanya menyembunyikan nama rental asli (rahasia perusahaan).
+     * - Basis harga 'room'   -> rental alias (fallback nama rental asli bila alias kosong).
+     * - Basis harga 'rental' -> nama rental asli.
+     * Di layar (UI / detail SQ) selalu nama rental asli; helper ini hanya untuk cetakan.
+     * Alias yang isinya sama dengan kode rental (warisan import Catalyst) dianggap kosong.
+     */
+    public static function printLabel(?string $alias, ?string $rentalName, ?string $rentalCode, ?string $priceBasis): string
+    {
+        $alias = trim((string) $alias);
+        $rentalName = trim((string) $rentalName);
+        $rentalCode = trim((string) $rentalCode);
+
+        if ($alias !== '' && $rentalCode !== '' && strcasecmp($alias, $rentalCode) === 0) {
+            $alias = '';
+        }
+
+        if (strtolower(trim((string) $priceBasis)) === 'rental') {
+            return $rentalName !== '' ? $rentalName : ($alias !== '' ? $alias : '-');
+        }
+
+        return $alias !== '' ? $alias : ($rentalName !== '' ? $rentalName : '-');
+    }
+
     public function scopeByCategory($query, $category)
     {
         return $query->where('category', $category);

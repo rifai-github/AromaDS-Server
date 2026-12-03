@@ -4841,7 +4841,7 @@ $(document).ready(function() {
                 const productId = config.find('select[name*="product_id"]').val();
                 const productName = config.find('select[name*="product_id"] option:selected').text();
                 const rentalAlias = config.find('[name*="rental_alias"]').val() || '';
-                const displayName = rentalAlias || productName; // Use rental alias if exists, otherwise rental name
+                const displayName = productName; // Klien 3 Des 2026: UI selalu nama rental asli; alias hanya di print out
                 const quantity = config.find('input[name*="quantity"]').val() || '1';
                 const qtyFree = config.find('input[name*="qty_free"]').val() || '0';
                 const price = config.find('input[name*="price"]').val() || '0';
@@ -4880,7 +4880,7 @@ $(document).ready(function() {
                                 <tr>
                                     <td>
                                         ${roomLabel ? `<strong>${roomLabel}</strong><br><small>${displayName}</small>` : `<strong>${displayName}</strong>`}
-                                        ${rentalAlias ? `<br><small class="text-muted">(${productName})</small>` : ''}
+                                        ${rentalAlias && rentalAlias !== productName ? `<br><small class="text-muted">Alias: ${rentalAlias}</small>` : ''}
                                         ${aromaText}
                                         ${remark ? `<br><small class="text-info">Remark: ${remark}</small>` : ''}
                                     </td>
@@ -4901,7 +4901,7 @@ $(document).ready(function() {
                     const productId = config.productId || '';
                     const productName = config.productName || 'Product';
                     const rentalAlias = config.rentalAlias || '';
-                    const displayName = rentalAlias || productName;
+                    const displayName = productName;
                     const quantity = config.quantity || '1';
                     const qtyFree = config.qtyFree || config.qty_free || '0';
                     const price = config.price || '0';
@@ -4937,7 +4937,7 @@ $(document).ready(function() {
                                     <tr>
                                         <td>
                                             ${roomLabel ? `<strong>${roomLabel}</strong><br><small>${displayName}</small>` : `<strong>${displayName}</strong>`}
-                                            ${rentalAlias ? `<br><small class="text-muted">(${productName})</small>` : ''}
+                                            ${rentalAlias && rentalAlias !== productName ? `<br><small class="text-muted">Alias: ${rentalAlias}</small>` : ''}
                                             ${aromaText}
                                             ${remark ? `<br><small class="text-info">Remark: ${remark}</small>` : ''}
                                         </td>

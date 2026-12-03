@@ -486,16 +486,16 @@ $qrFooterSrc = $qrPng($companyWebsite !== '' ? $companyWebsite : 'https://www.ad
          * MOM 18 Nov 2026 p3c: "category" master rental salah tarik data (isinya
          * "Rental" untuk semua rental hasil Excel) dan diganti Rental Alias. Alias
          * baris sudah terisi default dari alias master rental di step 4; bila user
-         * mengosongkannya yang tampil nama rental asli, bukan category. */
-        $itemLabelOf = function ($detail) {
-            $rawAlias = trim((string) ($detail->rental_alias ?? ''));
-            $rentalCode = trim((string) ($detail->masterRental->rental_code ?? ''));
-            $aliasIsRentalCode = $rawAlias !== '' && $rentalCode !== ''
-                && strcasecmp($rawAlias, $rentalCode) === 0;
-
-            return ($aliasIsRentalCode ? '' : $rawAlias)
-                ?: ($detail->masterRental->rental_name ?? '-');
-        };
+         * mengosongkannya yang tampil nama rental asli, bukan category.
+         *
+         * Aturan klien 3 Des 2026 (MARS-SQ/26-12/0004): alias hanya dipakai bila basis harga
+         * per RUANGAN; basis per RENTAL mencetak nama rental asli. Lihat MasterRental::printLabel. */
+        $itemLabelOf = fn ($detail) => \App\Models\MasterRental::printLabel(
+            $detail->rental_alias,
+            $detail->masterRental->rental_name ?? null,
+            $detail->masterRental->rental_code ?? null,
+            $quotation->price_basis ?? null,
+        );
 
         /* ===== Basis Harga (jawaban klien 26 Nov 2026) =====
          * 'room'   = satu baris per ruangan dengan kolom Room (layout lama).

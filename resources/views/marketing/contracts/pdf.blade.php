@@ -590,9 +590,18 @@
         // hanya rental pertama, jadi LOBBY ADS dengan 2 rental kehilangan 462.000), halaman 1
         // total per gedung, halaman ruangan satu baris per ruangan.
         $roomTotal = fn ($contractRoom) => (float) ($rentalsByRoom->get($contractRoom->room_id) ?? collect())->sum('total_price');
-        $roomRentalLabel = function ($contractRoom) use ($rentalsByRoom) {
+        // Aturan klien 3 Des 2026: alias hanya dicetak bila basis harga per ruangan; basis per
+        // rental mencetak nama rental asli (MasterRental::printLabel).
+        $contractPriceBasis = $contract->price_basis ?: ($contract->quotation->price_basis ?? null);
+        $roomRentalLabel = function ($contractRoom) use ($rentalsByRoom, $contractPriceBasis) {
             return ($rentalsByRoom->get($contractRoom->room_id) ?? collect())
-                ->map(fn ($rental) => trim((string) ($rental->rental_alias ?: ($rental->masterRental->rental_name ?? ''))))
+                ->map(fn ($rental) => \App\Models\MasterRental::printLabel(
+                    $rental->rental_alias,
+                    $rental->masterRental->rental_name ?? null,
+                    $rental->masterRental->rental_code ?? null,
+                    $contractPriceBasis,
+                ))
+                ->reject(fn ($label) => $label === '-')
                 ->filter()->unique()->implode(' + ') ?: '-';
         };
         $roomLocationLabel = function ($contractRoom) {
