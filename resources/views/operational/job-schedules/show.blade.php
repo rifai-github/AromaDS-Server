@@ -795,7 +795,7 @@
                                             </span>
                                             @if(!empty($suspensionBadge))
                                                 <span class="status-badge" style="background:#fee2e2;color:#991b1b;" title="Room di-suspend di kontrak; unsuspend dari tab Room &amp; Rental kontrak">
-                                                    SUSPEND{{ $suspensionBadge['since'] ? ' sejak '.\Illuminate\Support\Carbon::parse($suspensionBadge['since'])->format('d M Y') : '' }}{{ $suspensionBadge['rooms'] ? ' ('.$suspensionBadge['rooms'].')' : '' }}
+                                                    SUSPEND{{ $suspensionBadge['since'] ? ' sejak '.\App\Services\Operational\ContractRoomSuspensionService::formatDate($suspensionBadge['since']) : '' }}{{ $suspensionBadge['rooms'] ? ' ('.$suspensionBadge['rooms'].')' : '' }}
                                                 </span>
                                             @endif
                                             @if(!empty($changeRentalHoldBadge))

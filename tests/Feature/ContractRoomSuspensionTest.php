@@ -284,7 +284,7 @@ class ContractRoomSuspensionTest extends TestCase
         $row = DB::table('contract_room_suspensions')->sole();
         $this->assertSame('2027-03-25', substr((string) $row->unsuspend_date, 0, 10));
         $this->assertSame(8, (int) $row->unsuspended_by);
-        $this->assertSame('15/12/2026 - 24/03/2027', \App\Models\ContractRoomSuspension::findOrFail($row->id)->periodLabel());
+        $this->assertSame('15 Desember 2026 - 24 Maret 2027', \App\Models\ContractRoomSuspension::findOrFail($row->id)->periodLabel());
 
         // Setelah 25 Mar lewat, job di periode suspend tetap terkunci (tidak ikut terbuka).
         Carbon::setTestNow('2027-04-01 09:00:00');
@@ -311,13 +311,76 @@ class ContractRoomSuspensionTest extends TestCase
         $this->assertSame(1, $this->service()->unsuspend($contract, [11], 8, '2027-01-15'));
         $this->assertSame(['2026-12-15'], $this->lockedDates($jobs));
 
-        // Unsuspend sebelum tanggal suspend = suspend batal seluruhnya.
+        // Unsuspend PADA tanggal suspend = suspend batal seluruhnya.
         $this->service()->suspend($contract, [12], '2027-01-01', 7);
-        $this->service()->unsuspend($contract, [12], 8, '2026-11-22');
+        $this->service()->unsuspend($contract, [12], 8, '2027-01-01');
         $row = DB::table('contract_room_suspensions')->where('contract_room_id', 12)->sole();
         $this->assertSame('2027-01-01', substr((string) $row->unsuspend_date, 0, 10));
         $this->assertSame('dibatalkan', \App\Models\ContractRoomSuspension::findOrFail($row->id)->periodLabel());
         $this->assertSame(0, \App\Models\ContractRoomSuspension::query()->where('contract_room_id', 12)->locksAnyJob()->count());
+    }
+
+    /**
+     * Tim 4 Des 2026 (uji Pak Hengky, ADS-AG/26-08/0145): suspend 10 Jan 2027 lalu unsuspend
+     * 4 Des 2026 dulu diterima dan tercatat 10 Jan. Sekarang ditolak dan tidak ada yang berubah.
+     */
+    public function test_unsuspend_before_the_suspend_date_is_rejected(): void
+    {
+        $contract = Contract::findOrFail(1);
+        $this->service()->suspend($contract, [11, 12], '2027-01-10', 7);
+        // Meeting boleh, Lobby tidak: satu yang salah membatalkan semuanya.
+        DB::table('contract_room_suspensions')->where('contract_room_id', 12)->update(['suspend_date' => '2026-12-01']);
+
+        try {
+            $this->service()->unsuspend($contract, [11, 12], 8, '2026-12-04');
+            $this->fail('Unsuspend sebelum tanggal suspend harus ditolak');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('4 Desember 2026', $e->getMessage());
+            $this->assertStringContainsString('10 Januari 2027', $e->getMessage());
+            $this->assertStringContainsString('Lobby', $e->getMessage());
+        }
+
+        $this->assertSame(2, DB::table('contract_room_suspensions')->whereNull('unsuspend_date')->whereNull('unsuspended_at')->count());
+        $this->assertSame(0, DB::table('audit_logs')->where('action', 'contract_room_unsuspended')->count());
+    }
+
+    public function test_suspend_dates_are_formatted_in_indonesian(): void
+    {
+        $this->assertSame('1 Januari 2027', ContractRoomSuspensionService::formatDate('2027-01-01'));
+        $this->assertSame('24 Maret 2027', ContractRoomSuspensionService::formatDate(Carbon::parse('2027-03-24')));
+        $this->assertSame('-', ContractRoomSuspensionService::formatDate(null));
+    }
+
+    public function test_material_assign_skips_rooms_suspended_on_the_job_date(): void
+    {
+        DB::table('job_schedules')->where('id', 1)->update(['schedule_date' => '2027-02-01']);
+        $this->service()->suspend(Contract::findOrFail(1), [11], '2027-01-10', 7);
+
+        $roomIds = DB::table('job_schedule_rooms')->where('job_schedule_id', 1)->orderBy('id')->pluck('id', 'room_id');
+        $controller = app(\App\Http\Controllers\Operational\JobScheduleController::class);
+        $locked = (new \ReflectionMethod($controller, 'lockedMaterialAssignRoomIds'))->invoke($controller, $roomIds->values()->all());
+        $this->assertSame([(int) $roomIds[101]], $locked, 'Hanya Lobby (di-suspend) yang dikunci, Meeting tetap diproses');
+
+        $rows = (new \ReflectionMethod($controller, 'annotateRoomLocks'))->invoke($controller, [
+            ['id' => (int) $roomIds[101]],
+            ['id' => (int) $roomIds[102]],
+        ]);
+        $this->assertTrue($rows[0]['is_suspended']);
+        $this->assertFalse($rows[1]['is_suspended']);
+    }
+
+    public function test_purge_command_removes_test_suspensions_only_with_apply(): void
+    {
+        $contract = Contract::findOrFail(1);
+        $this->service()->suspend($contract, [11, 12], '2027-01-10', 7, 'test');
+        $this->service()->unsuspend($contract, [11], 8, '2027-01-31');
+
+        $this->artisan('contract-rooms:purge-test-suspensions', ['contract' => 'JKT-CA/26-11/0001'])->assertSuccessful();
+        $this->assertSame(2, DB::table('contract_room_suspensions')->count(), 'dry-run tidak menghapus');
+
+        $this->artisan('contract-rooms:purge-test-suspensions', ['contract' => 'JKT-CA/26-11/0001', '--apply' => true])->assertSuccessful();
+        $this->assertSame(0, DB::table('contract_room_suspensions')->count());
+        $this->assertSame(0, DB::table('audit_logs')->where('model_type', \App\Models\ContractRoomSuspension::class)->count());
     }
 
     public function test_suspending_again_after_a_closed_period_starts_a_new_period(): void

@@ -3798,7 +3798,7 @@ class ContractController extends Controller
         return response()->json([
             'success' => true,
             'message' => $count
-                ? "{$count} room di-suspend mulai ".\Illuminate\Support\Carbon::parse($validated['suspend_date'])->format('d/m/Y').'.'
+                ? "{$count} room di-suspend mulai ".\App\Services\Operational\ContractRoomSuspensionService::formatDate($validated['suspend_date']).'.'
                 : 'Room yang dipilih sudah dalam status suspend.',
             'count' => $count,
         ]);
@@ -3822,7 +3822,7 @@ class ContractController extends Controller
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
-        $label = \Illuminate\Support\Carbon::parse($unsuspendDate)->format('d/m/Y');
+        $label = \App\Services\Operational\ContractRoomSuspensionService::formatDate($unsuspendDate);
 
         return response()->json([
             'success' => true,

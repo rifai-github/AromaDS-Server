@@ -1303,7 +1303,7 @@
                             @if($rowSuspension)
                                 <div class="mt-1">
                                     <span class="status-badge" style="background:#fee2e2;color:#991b1b;" title="Room {{ $rowSuspension['rooms'] }} di-suspend di kontrak">
-                                        SUSPEND{{ $rowSuspension['since'] ? ' sejak '.\Illuminate\Support\Carbon::parse($rowSuspension['since'])->format('d M Y') : '' }}
+                                        SUSPEND{{ $rowSuspension['since'] ? ' sejak '.\App\Services\Operational\ContractRoomSuspensionService::formatDate($rowSuspension['since']) : '' }}
                                     </span>
                                 </div>
                             @endif
@@ -3880,7 +3880,9 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
                                     // revert in that case. Guessing from job_status disabled the
                                     // checkbox and made that room impossible to (re)process.
                                     const alreadyHasMaterial = item.has_material === true;
-                                    const isDisabled = item.status === 'already_assigned' || isDone || alreadyHasMaterial;
+                                    // Tim 4 Des 2026: room yang di-SUSPEND / HOLD Ganti Rental abu-abu & tidak bisa dipilih.
+                                    const isLockedRoom = item.is_suspended === true || item.is_held === true;
+                                    const isDisabled = item.status === 'already_assigned' || isDone || alreadyHasMaterial || isLockedRoom;
                                     const isSelectedInTable = selectedRoomIdsFromTable.length === 0 || selectedRoomIdsFromTable.includes(item.id.toString());
                                     detailsHtml += `
                                         <tr class="hover:bg-gray-50 ${isDisabled ? 'opacity-50 bg-gray-50' : ''}">
@@ -3894,7 +3896,11 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
                                                 ${item.job_number}
                                                 ${isDone ? '<span class="text-red-500 text-[10px] font-bold ml-1">(DONE)</span>' : ''}
                                             </td>
-                                            <td class="px-3 py-2">${item.room_name}</td>
+                                            <td class="px-3 py-2">
+                                                ${item.room_name}
+                                                ${item.is_suspended === true ? '<span class="text-[10px] font-bold ml-1" style="color:#991b1b;">(SUSPEND)</span>' : ''}
+                                                ${item.is_held === true ? '<span class="text-[10px] font-bold ml-1" style="color:#92400e;">(HOLD GANTI RENTAL)</span>' : ''}
+                                            </td>
                                             <td class="px-3 py-2 text-gray-500">${item.rental_name || '-'}</td>
                                         </tr>
                                     `;
@@ -3908,6 +3914,7 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
                                     </tbody>
                                 </table>
                             </div>
+                            ${Array.isArray(data.data) && data.data.some(item => item.is_suspended === true || item.is_held === true) ? '<div class="text-xs mt-1" style="color:#991b1b;">* Room bertanda SUSPEND / HOLD tidak bisa di-Material Assign.</div>' : ''}
                             <div class="text-xs text-gray-500 mt-1">* Hanya room yang dicentang yang akan diproses. Jika 1 room tampil lebih dari sekali, itu artinya room tersebut punya beberapa rental berbeda (lihat kolom Product).</div>
                         `;
 

@@ -102,7 +102,7 @@ class ContractRoomSuspension extends Model
     /** Periode suspend untuk tampilan, mis. "15/12/2026 - 24/03/2027" atau "sejak 15/12/2026". */
     public function periodLabel(): string
     {
-        $from = $this->suspend_date?->format('d/m/Y') ?? '-';
+        $from = \App\Services\Operational\ContractRoomSuspensionService::formatDate($this->suspend_date);
         if (! $this->unsuspend_date) {
             return $this->unsuspended_at ? $from.' (dicabut)' : 'sejak '.$from;
         }
@@ -111,6 +111,6 @@ class ContractRoomSuspension extends Model
             return 'dibatalkan';
         }
 
-        return $from.' - '.$this->unsuspend_date->copy()->subDay()->format('d/m/Y');
+        return $from.' - '.\App\Services\Operational\ContractRoomSuspensionService::formatDate($this->unsuspend_date->copy()->subDay());
     }
 }

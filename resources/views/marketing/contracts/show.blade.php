@@ -1366,6 +1366,7 @@
                                                 @if($showRoomCheckbox)
                                                     <input type="checkbox" class="suspend-room-checkbox" value="{{ $rowRoom->id }}"
                                                            data-suspended="{{ $rowSuspension ? '1' : '0' }}"
+                                                           data-suspend-date="{{ $rowSuspension?->suspend_date?->toDateString() }}"
                                                            data-room-name="{{ $rowRoom->room?->room_name ?? 'Room #'.$rowRoom->id }}"
                                                            title="Suspend berlaku per ruangan{{ $roomRentalCount > 1 ? ': '.$roomRentalCount.' baris rental ruangan ini ikut tercentang' : '' }}">
                                                 @elseif($canSuspendRooms)
@@ -1386,12 +1387,12 @@
                                                 @if($rowSuspension)
                                                     <br>
                                                     @if($rowSuspension->suspend_date && $rowSuspension->suspend_date->isFuture())
-                                                        <span class="badge bg-warning text-dark" title="Suspend terjadwal">SUSPEND mulai {{ $rowSuspension->suspend_date->format('d/m/Y') }}</span>
+                                                        <span class="badge bg-warning text-dark" title="Suspend terjadwal">SUSPEND mulai {{ \App\Services\Operational\ContractRoomSuspensionService::formatDate($rowSuspension->suspend_date) }}</span>
                                                     @else
-                                                        <span class="badge bg-danger" title="Job room ini tidak bisa dikerjakan">SUSPEND sejak {{ $rowSuspension->suspend_date?->format('d/m/Y') }}</span>
+                                                        <span class="badge bg-danger" title="Job room ini tidak bisa dikerjakan">SUSPEND sejak {{ \App\Services\Operational\ContractRoomSuspensionService::formatDate($rowSuspension->suspend_date) }}</span>
                                                     @endif
                                                     @if($rowSuspension->unsuspend_date)
-                                                        <span class="badge bg-success" title="Job mulai tanggal ini jalan lagi; job sebelumnya di periode suspend tetap suspend">Unsuspend {{ $rowSuspension->unsuspend_date->format('d/m/Y') }}</span>
+                                                        <span class="badge bg-success" title="Job mulai tanggal ini jalan lagi; job sebelumnya di periode suspend tetap suspend">Unsuspend {{ \App\Services\Operational\ContractRoomSuspensionService::formatDate($rowSuspension->unsuspend_date) }}</span>
                                                     @endif
                                                 @endif
                                             </td>
@@ -1453,13 +1454,13 @@
                                                 @foreach($roomSuspensionLogs as $suspensionLog)
                                                     <tr>
                                                         <td>{{ $suspensionLog->contractRoom?->room?->room_name ?? 'Room #'.$suspensionLog->contract_room_id }}</td>
-                                                        <td>{{ $suspensionLog->suspend_date?->format('d/m/Y') ?? '-' }}</td>
-                                                        <td>{{ $suspensionLog->unsuspend_date?->format('d/m/Y') ?? '-' }}</td>
+                                                        <td>{{ \App\Services\Operational\ContractRoomSuspensionService::formatDate($suspensionLog->suspend_date) }}</td>
+                                                        <td>{{ \App\Services\Operational\ContractRoomSuspensionService::formatDate($suspensionLog->unsuspend_date) }}</td>
                                                         <td>{{ $suspensionLog->periodLabel() }}</td>
                                                         <td>{{ $suspensionLog->suspendedBy->name ?? '-' }}</td>
-                                                        <td>{{ $suspensionLog->suspended_at?->format('d/m/Y H:i') ?? '-' }}</td>
+                                                        <td>{{ $suspensionLog->suspended_at ? \App\Services\Operational\ContractRoomSuspensionService::formatDate($suspensionLog->suspended_at).' '.$suspensionLog->suspended_at->format('H:i') : '-' }}</td>
                                                         <td>{{ $suspensionLog->unsuspendedBy->name ?? '-' }}</td>
-                                                        <td>{{ $suspensionLog->unsuspended_at?->format('d/m/Y H:i') ?? '-' }}</td>
+                                                        <td>{{ $suspensionLog->unsuspended_at ? \App\Services\Operational\ContractRoomSuspensionService::formatDate($suspensionLog->unsuspended_at).' '.$suspensionLog->unsuspended_at->format('H:i') : '-' }}</td>
                                                         <td>{{ $suspensionLog->notes ?? '-' }}</td>
                                                     </tr>
                                                 @endforeach
@@ -5314,6 +5315,34 @@ document.addEventListener('change', function (event) {
     }
 });
 
+// Tim 4 Des 2026: tanggal suspend/unsuspend tampil "1 Januari 2027".
+const SUSPEND_MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function formatSuspendDateId(ymd) {
+    const parts = String(ymd || '').split('-').map(Number);
+    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return ymd || '-';
+    return `${parts[2]} ${SUSPEND_MONTHS_ID[parts[1] - 1]} ${parts[0]}`;
+}
+
+function initSuspendDatePicker(inputId, minDate) {
+    const input = document.getElementById(inputId);
+    if (!input || typeof flatpickr === 'undefined') return;
+    try { flatpickr.localize(flatpickr.l10ns.id); } catch (e) {}
+    const picker = flatpickr(input, {
+        altInput: true,
+        altFormat: 'j F Y',
+        dateFormat: 'Y-m-d',
+        allowInput: false,
+        minDate: minDate || null,
+        defaultDate: input.value || null,
+    });
+    // altInput mewarisi class swal2-input (lebar penuh + margin) sehingga dialog melebar.
+    if (picker && picker.altInput) {
+        picker.altInput.style.width = '220px';
+        picker.altInput.style.maxWidth = 'calc(100% - 2em)';
+        picker.altInput.style.boxSizing = 'border-box';
+    }
+}
+
 function postRoomSuspension(url, payload) {
     return fetch(url, {
         method: 'POST',
@@ -5342,11 +5371,12 @@ function openSuspendRoomsDialog(contractId) {
     Swal.fire({
         title: 'Kapan Anda ingin suspend job room ini?',
         html: `<div style="text-align:left; font-size:14px; margin-bottom:8px;">Room: <strong>${names.replace(/</g, '&lt;')}</strong></div>
-               <input type="date" id="suspendRoomDate" class="swal2-input" value="${today}" style="width:auto;">
+               <input type="text" id="suspendRoomDate" class="swal2-input" value="${today}" style="width:auto;" data-no-flatpickr>
                <textarea id="suspendRoomNotes" class="swal2-textarea" placeholder="Catatan (opsional)" style="margin-top:8px;"></textarea>`,
         showCancelButton: true,
         confirmButtonText: 'Proses',
         cancelButtonText: 'Batal',
+        didOpen: () => initSuspendDatePicker('suspendRoomDate'),
         preConfirm: () => {
             const date = document.getElementById('suspendRoomDate').value;
             if (!date) {
@@ -5357,7 +5387,7 @@ function openSuspendRoomsDialog(contractId) {
         }
     }).then(first => {
         if (!first.isConfirmed) return;
-        const label = first.value.date.split('-').reverse().join('/');
+        const label = formatSuspendDateId(first.value.date);
 
         Swal.fire({
             icon: 'warning',
@@ -5387,27 +5417,36 @@ function unsuspendSelectedRooms(contractId) {
     const boxes = selectedSuspendRooms().filter(box => box.dataset.suspended === '1');
     if (!boxes.length) return;
     const names = boxes.map(box => box.dataset.roomName).join(', ');
-    const today = new Date().toISOString().slice(0, 10);
+    // Tim 4 Des 2026: tanggal unsuspend tidak boleh sebelum tanggal suspend (yang paling akhir
+    // bila beberapa room dipilih).
+    const minDate = boxes.map(box => box.dataset.suspendDate || '').filter(Boolean).sort().pop() || '';
+    let today = new Date().toISOString().slice(0, 10);
+    if (minDate && today < minDate) today = minDate;
 
     Swal.fire({
         title: 'Kapan job room ini jalan lagi?',
         html: `<div style="text-align:left; font-size:14px; margin-bottom:8px;">Room: <strong>${names.replace(/</g, '&lt;')}</strong></div>
-               <input type="date" id="unsuspendRoomDate" class="swal2-input" value="${today}" style="width:auto;">
-               <div style="text-align:left; font-size:12px; color:#6b7280; margin-top:8px;">Job mulai tanggal ini kembali jalan. Job di periode suspend (sebelum tanggal ini) tetap suspend.</div>`,
+               <input type="text" id="unsuspendRoomDate" class="swal2-input" value="${today}" style="width:auto;" data-no-flatpickr>
+               <div style="text-align:left; font-size:12px; color:#6b7280; margin-top:8px;">Job mulai tanggal ini kembali jalan. Job di periode suspend (sebelum tanggal ini) tetap suspend.${minDate ? ` Paling cepat ${formatSuspendDateId(minDate)} (tanggal suspend).` : ''}</div>`,
         showCancelButton: true,
         confirmButtonText: 'Proses',
         cancelButtonText: 'Batal',
+        didOpen: () => initSuspendDatePicker('unsuspendRoomDate', minDate),
         preConfirm: () => {
             const date = document.getElementById('unsuspendRoomDate').value;
             if (!date) {
                 Swal.showValidationMessage('Pilih tanggal unsuspend');
                 return false;
             }
+            if (minDate && date < minDate) {
+                Swal.showValidationMessage(`Tanggal unsuspend tidak boleh sebelum tanggal suspend (${formatSuspendDateId(minDate)})`);
+                return false;
+            }
             return { date };
         }
     }).then(first => {
         if (!first.isConfirmed) return;
-        const label = first.value.date.split('-').reverse().join('/');
+        const label = formatSuspendDateId(first.value.date);
 
         Swal.fire({
             icon: 'warning',

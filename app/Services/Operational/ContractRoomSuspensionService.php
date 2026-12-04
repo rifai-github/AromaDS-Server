@@ -112,10 +112,23 @@ class ContractRoomSuspensionService
                 ->open()
                 ->get();
 
+            // Tim 4 Des 2026 (uji Pak Hengky): tanggal unsuspend sebelum tanggal suspend dulu
+            // diterima lalu dicatat sama dengan tanggal suspend. Sekarang ditolak seluruhnya.
             foreach ($suspensions as $suspension) {
                 $suspendDate = $suspension->suspend_date?->toDateString();
-                // Unsuspend sebelum suspend mulai = periode kosong (suspend batal).
-                $effectiveDate = ($suspendDate && $date < $suspendDate) ? $suspendDate : $date;
+                if ($suspendDate && $date < $suspendDate) {
+                    throw new \InvalidArgumentException(sprintf(
+                        'Tanggal unsuspend (%s) tidak boleh sebelum tanggal suspend (%s)%s.',
+                        self::formatDate($date),
+                        self::formatDate($suspendDate),
+                        $suspension->contractRoom?->room?->room_name ? ' untuk room '.$suspension->contractRoom->room->room_name : ''
+                    ));
+                }
+            }
+
+            foreach ($suspensions as $suspension) {
+                $suspendDate = $suspension->suspend_date?->toDateString();
+                $effectiveDate = $date;
                 $oldUnsuspendDate = $suspension->unsuspend_date?->toDateString();
 
                 $suspension->update([
@@ -140,6 +153,18 @@ class ContractRoomSuspensionService
         $this->roomCache = [];
 
         return $released;
+    }
+
+    /**
+     * Tim 4 Des 2026: tanggal suspend/unsuspend ditampilkan "1 Januari 2027", bukan 01/01/2027.
+     */
+    public static function formatDate($date): string
+    {
+        if (! $date) {
+            return '-';
+        }
+
+        return Carbon::parse($date)->locale('id')->translatedFormat('j F Y');
     }
 
     /** Suspensi terbuka (aktif atau terjadwal) per contract_room_id untuk satu kontrak. */

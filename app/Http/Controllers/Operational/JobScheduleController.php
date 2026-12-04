@@ -1710,7 +1710,7 @@ class JobScheduleController extends Controller
 
             return response()->json([
                 'status' => 'success',
-                'message' => 'Room di-suspend di kontrak '.$contract->contract_number.' mulai '.\Illuminate\Support\Carbon::parse($suspendDate)->format('d M Y').'. Unsuspend dari tab Room & Rental kontrak.',
+                'message' => 'Room di-suspend di kontrak '.$contract->contract_number.' mulai '.\App\Services\Operational\ContractRoomSuspensionService::formatDate($suspendDate).'. Unsuspend dari tab Room & Rental kontrak.',
             ]);
         }
 
@@ -2008,6 +2008,29 @@ class JobScheduleController extends Controller
             ], 422);
         }
 
+        // Tim 4 Des 2026 (uji Pak Hengky, ADS-CSR/27-02/0001): job dilewati hanya bila SEMUA
+        // room-nya di-suspend, jadi room suspend yang ikut dicentang tetap dibuatkan material.
+        // Room SUSPEND / HOLD Ganti Rental kini dibuang dari pilihan sebelum diproses.
+        $specificRoomIds = $request->room_ids ?? [];
+        $skippedLockedRoomCount = 0;
+        if (!empty($specificRoomIds)) {
+            $lockedRoomIds = $this->lockedMaterialAssignRoomIds($specificRoomIds);
+            if (!empty($lockedRoomIds)) {
+                $skippedLockedRoomCount = count($lockedRoomIds);
+                $specificRoomIds = array_values(array_filter(
+                    $specificRoomIds,
+                    fn ($roomId) => !in_array((int) $roomId, $lockedRoomIds, true)
+                ));
+            }
+
+            if (empty($specificRoomIds)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Room yang dipilih sedang di-SUSPEND dari kontrak atau di-HOLD karena Ganti Rental, jadi tidak bisa di-Material Assign.',
+                ], 422);
+            }
+        }
+
         try {
             DB::beginTransaction();
 
@@ -2023,12 +2046,11 @@ class JobScheduleController extends Controller
             
             // Determine target Job IDs.
             $targetIds = collect();
-            $specificRoomIds = $request->room_ids ?? [];
             $strictSelection = $request->boolean('strict_selection', false);
 
-            if ($request->has('room_ids') && !empty($request->room_ids)) {
+            if (!empty($specificRoomIds)) {
                 // room_ids are JobScheduleRoom IDs - convert to Job IDs
-                $jobIdsFromRooms = \App\Models\JobScheduleRoom::whereIn('id', $request->room_ids)
+                $jobIdsFromRooms = \App\Models\JobScheduleRoom::whereIn('id', $specificRoomIds)
                     ->pluck('job_schedule_id')
                     ->unique()
                     ->toArray();
@@ -2204,6 +2226,7 @@ class JobScheduleController extends Controller
                 'message' => "Berhasil memproses {$successCount} job. "
                     . ($skippedNoMaterialFlowCount > 0 ? "({$skippedNoMaterialFlowCount} job tanpa alur material dilewati karena tidak perlu material assign) " : "")
                     . ($skippedSuspendedCount > 0 ? "({$skippedSuspendedCount} job dilewati karena ruangannya di-SUSPEND dari kontrak atau di-HOLD karena Ganti Rental) " : "")
+                    . ($skippedLockedRoomCount > 0 ? "({$skippedLockedRoomCount} room dilewati karena di-SUSPEND dari kontrak atau di-HOLD karena Ganti Rental) " : "")
                     . (($skippedCount - $skippedNoMaterialFlowCount - $skippedSuspendedCount) > 0 ? "(" . ($skippedCount - $skippedNoMaterialFlowCount - $skippedSuspendedCount) . " job dilewati karena status tidak sesuai) " : "")
                     . $noMaterialMessage,
                 'success' => true
@@ -11804,6 +11827,18 @@ class JobScheduleController extends Controller
             }
         }
 
+        // Tim 4 Des 2026: room yang di-SUSPEND (pada tanggal job) atau di-HOLD Ganti Rental tidak
+        // dibuatkan material, walau room lain di job yang sama tetap diproses.
+        if ($jobScheduleRooms->isNotEmpty()) {
+            $jobScheduleRooms = $jobScheduleRooms
+                ->reject(fn ($jobScheduleRoom) => $this->isMaterialAssignRoomLocked($jobScheduleRoom, $jobSchedule))
+                ->values();
+
+            if ($jobScheduleRooms->isEmpty()) {
+                return;
+            }
+        }
+
         // MOM FIX: Handle Legacy Jobs (No JobScheduleRooms)
         // If jobScheduleRooms is empty, but we have JobAdvice, we should try to process based on JobAdviceRooms directly?
         // Or create a Virtual Context?
@@ -12694,7 +12729,7 @@ class JobScheduleController extends Controller
 
                 return response()->json([
                     'status' => 'success',
-                    'data' => $allRooms,
+                    'data' => $this->annotateRoomLocks($allRooms),
                 ]);
             }
             
@@ -12901,7 +12936,7 @@ class JobScheduleController extends Controller
             
             return response()->json([
                 'status' => 'success',
-                'data' => $allRooms
+                'data' => $this->annotateRoomLocks($allRooms)
             ]);
             
         } catch (\Exception $e) {
@@ -12911,6 +12946,82 @@ class JobScheduleController extends Controller
                 'message' => 'Failed to check assignments: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Tim 4 Des 2026 (uji Pak Hengky): ruangan yang di-SUSPEND (atau di-HOLD Ganti Rental) pada
+     * tanggal job-nya tetap muncul di popup Material Assign dan bisa dicentang, walau server
+     * diam-diam melewatinya. Setiap baris kini membawa penanda kunci supaya popup menampilkannya
+     * abu-abu dan tidak bisa dipilih.
+     *
+     * @param  array<int, array<string, mixed>>  $rooms
+     * @return array<int, array<string, mixed>>
+     */
+    /**
+     * @param  array<int|string>  $roomIds  JobScheduleRoom ids
+     * @return list<int> ids yang di-SUSPEND / HOLD pada tanggal job-nya
+     */
+    private function lockedMaterialAssignRoomIds(array $roomIds): array
+    {
+        $ids = collect($roomIds)->filter(fn ($id) => is_numeric($id))->map(fn ($id) => (int) $id)->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        return \App\Models\JobScheduleRoom::with(['jobSchedule', 'jobAdviceRoom'])
+            ->whereIn('id', $ids->all())
+            ->get()
+            ->filter(fn ($room) => $room->jobSchedule && $this->isMaterialAssignRoomLocked($room, $room->jobSchedule))
+            ->map(fn ($room) => (int) $room->id)
+            ->values()
+            ->all();
+    }
+
+    private function isMaterialAssignRoomLocked($jobScheduleRoom, ?JobSchedule $jobSchedule): bool
+    {
+        return app(\App\Services\Operational\ContractRoomSuspensionService::class)->isJobScheduleRoomSuspended($jobScheduleRoom, $jobSchedule)
+            || app(\App\Services\Operational\ChangeRentalHoldService::class)->isJobScheduleRoomHeld($jobScheduleRoom, $jobSchedule);
+    }
+
+    private function annotateRoomLocks(array $rooms): array
+    {
+        if ($rooms === []) {
+            return $rooms;
+        }
+
+        $suspensions = app(\App\Services\Operational\ContractRoomSuspensionService::class);
+        $holds = app(\App\Services\Operational\ChangeRentalHoldService::class);
+
+        $roomIds = collect($rooms)->pluck('id')->filter(fn ($id) => is_numeric($id))->map(fn ($id) => (int) $id)->unique()->values();
+        $scheduleRooms = $roomIds->isEmpty()
+            ? collect()
+            : \App\Models\JobScheduleRoom::with(['jobSchedule', 'jobAdviceRoom'])->whereIn('id', $roomIds->all())->get()->keyBy('id');
+
+        $jobIds = collect($rooms)->pluck('id')->filter(fn ($id) => is_string($id) && str_starts_with($id, 'job_'))
+            ->map(fn ($id) => (int) substr($id, 4))->unique()->values();
+        $jobs = $jobIds->isEmpty() ? collect() : JobSchedule::whereIn('id', $jobIds->all())->get()->keyBy('id');
+
+        foreach ($rooms as &$row) {
+            $suspended = false;
+            $held = false;
+
+            if (is_numeric($row['id'] ?? null)) {
+                $scheduleRoom = $scheduleRooms->get((int) $row['id']);
+                if ($scheduleRoom && $scheduleRoom->jobSchedule) {
+                    $suspended = $suspensions->isJobScheduleRoomSuspended($scheduleRoom, $scheduleRoom->jobSchedule);
+                    $held = ! $suspended && $holds->isJobScheduleRoomHeld($scheduleRoom, $scheduleRoom->jobSchedule);
+                }
+            } elseif (is_string($row['id'] ?? null) && str_starts_with($row['id'], 'job_')) {
+                $job = $jobs->get((int) substr($row['id'], 4));
+                $suspended = $job && $suspensions->jobBlockReason($job) !== null;
+            }
+
+            $row['is_suspended'] = $suspended;
+            $row['is_held'] = $held;
+        }
+        unset($row);
+
+        return $rooms;
     }
 
     // ========================================
