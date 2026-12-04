@@ -500,8 +500,42 @@
                 
                 // Get remember me value
                 const remember = $('#remember').is(':checked');
-                
-                // Make AJAX request
+
+                sendLogin(email, password, remember, false);
+            });
+
+            // 4 Des 2026: halaman login yang dibiarkan terbuka lama (sesi habis, logout / login di
+            // tab lain, tab HP yang dipulihkan) membawa token CSRF lama sehingga server menjawab 419.
+            // Dulu itu tampil sebagai "Terjadi kesalahan" dan setiap klik ulang gagal lagi sampai
+            // halaman di-refresh. Sekarang token diambil ulang lalu login dikirim sekali lagi.
+            function resetLoginButton() {
+                $('#login-text').show();
+                $('#login-loading').hide();
+                $('#login-btn').prop('disabled', false);
+            }
+
+            function applyCsrfToken(token) {
+                $('meta[name="csrf-token"]').attr('content', token);
+                $.ajaxSetup({ headers: { 'X-CSRF-TOKEN': token } });
+            }
+
+            function refreshCsrfToken() {
+                return $.ajax({
+                    url: '{{ route("csrf-token") }}',
+                    method: 'GET',
+                    cache: false,
+                    dataType: 'json'
+                }).then(function(response, textStatus, jqXHR) {
+                    const token = (response && response.token) || jqXHR.getResponseHeader('X-CSRF-TOKEN');
+                    if (!token) {
+                        return $.Deferred().reject().promise();
+                    }
+                    applyCsrfToken(token);
+                    return token;
+                });
+            }
+
+            function sendLogin(email, password, remember, retried) {
                 $.ajax({
                     url: '{{ route("login.post") }}',
                     method: 'POST',
@@ -519,26 +553,44 @@
                         }
                     },
                     error: function(xhr) {
+                        if (xhr.status === 419 && !retried) {
+                            refreshCsrfToken()
+                                .then(function() {
+                                    sendLogin(email, password, remember, true);
+                                })
+                                .fail(function() {
+                                    $('#error-alert').text('Sesi halaman login sudah habis. Halaman dimuat ulang, silakan login lagi.').show();
+                                    resetLoginButton();
+                                    setTimeout(function() { window.location.reload(); }, 1500);
+                                });
+                            return;
+                        }
+
+                        const serverMessage = xhr.responseJSON && xhr.responseJSON.message;
                         if (xhr.status === 422) {
-                            const errors = xhr.responseJSON.errors;
+                            const errors = (xhr.responseJSON && xhr.responseJSON.errors) || {};
                             let errorMessage = '';
                             for (let field in errors) {
                                 errorMessage += errors[field][0] + '\n';
                             }
-                            $('#error-alert').text(errorMessage).show();
-                        } else if (xhr.status === 401) {
-                            $('#error-alert').text(xhr.responseJSON.message).show();
+                            $('#error-alert').text(errorMessage || serverMessage || 'Data login tidak valid.').show();
+                        } else if (xhr.status === 419) {
+                            $('#error-alert').text('Sesi halaman login sudah habis. Halaman dimuat ulang, silakan login lagi.').show();
+                            setTimeout(function() { window.location.reload(); }, 1500);
+                        } else if (xhr.status === 429) {
+                            $('#error-alert').text(serverMessage || 'Terlalu banyak percobaan login. Tunggu sebentar lalu coba lagi.').show();
+                        } else if (serverMessage && xhr.status < 500) {
+                            // 401 (password salah, akun nonaktif, jam login) dan 409 (masih login di
+                            // perangkat lain) menampilkan pesan dari server.
+                            $('#error-alert').text(serverMessage).show();
                         } else {
                             $('#error-alert').text('Terjadi kesalahan. Silakan coba lagi.').show();
                         }
-                        
-                        // Hide loading
-                        $('#login-text').show();
-                        $('#login-loading').hide();
-                        $('#login-btn').prop('disabled', false);
+
+                        resetLoginButton();
                     }
                 });
-            });
+            }
 
             // Auto-hide alerts after 5 seconds
             setTimeout(function() {
