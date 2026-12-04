@@ -66,17 +66,21 @@ class AccurateCustomerService
             'filter.no.val' => $customerNo,
         ]);
 
-        foreach ((array) ($response['d'] ?? []) as $row) {
-            if (! is_array($row) || empty($row['id'])) {
-                continue;
-            }
+        $rows = array_values(array_filter((array) ($response['d'] ?? []), fn ($row) => is_array($row) && ! empty($row['id'])));
 
+        foreach ($rows as $row) {
             // Compare ourselves: if Accurate ignored the filter we must not
             // take some other customer from the first page.
             $no = (string) ($row['customerNo'] ?? $row['no'] ?? '');
-            if (strcasecmp($no, $customerNo) === 0) {
+            if ($no !== '' && strcasecmp($no, $customerNo) === 0) {
                 return (int) $row['id'];
             }
+        }
+
+        // filter.no is documented as an exact-number filter: a single row
+        // that came back without a number field is the match.
+        if (count($rows) === 1 && ! isset($rows[0]['customerNo']) && ! isset($rows[0]['no'])) {
+            return (int) $rows[0]['id'];
         }
 
         return null;
