@@ -848,6 +848,26 @@
         grid-template-columns: 1fr;
     }
 
+    /* Tim 6 Des 2026: nama kontrak panjang dulu melebarkan kolom grid sampai Expected Date
+       terdorong keluar modal. Kolom tidak boleh melebar melebihi jatahnya; bila nama kontrak
+       terpotong, Expected Date turun ke bawah field kontrak (lihat syncReferenceRowLayout). */
+    .form-row > .form-group {
+        min-width: 0;
+    }
+
+    .form-row.reference-row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .form-row.reference-row.stacked {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 0;
+    }
+
+    .form-row.reference-row.stacked .reference-expected-group {
+        max-width: calc(50% - 10px);
+    }
+
     /* Modal Form Container */
     .modal-form-container {
         border: 2px solid #214589;
@@ -1323,7 +1343,7 @@
                             <input type="radio" name="source_type" value="contract" id="source_contract" checked onchange="toggleSourceType()">
                             <input type="radio" name="source_type" value="quotation" id="source_quotation" onchange="toggleSourceType()">
                         </div>
-                        <div class="form-row">
+                        <div class="form-row reference-row" id="reference_row">
                             <div class="form-group" id="contract_group">
                                 <label class="form-label" for="contract_id">Reference No (Contract) <span class="text-danger">*</span></label>
                                 <select class="form-select" id="contract_id" name="contract_id" disabled>
@@ -1336,7 +1356,7 @@
                                     <option value="">Select Marketing First</option>
                                 </select>
                             </div>
-                            <div class="form-group">
+                            <div class="form-group reference-expected-group">
                                 <label class="form-label" for="expected_date">Expected Date <span class="text-danger">*</span></label>
                                 <input type="date" class="form-input" id="expected_date" name="expected_date" required>
                             </div>
@@ -1670,6 +1690,26 @@ function setupJobAdviceDateGuards() {
 }
 
 let jobAdviceIsProgrammaticRemoveUpdate = false;
+
+// Tim 6 Des 2026: bila nama kontrak/quotation terpilih terpotong, Expected Date turun ke
+// bawah field referensi supaya nama lengkapnya terbaca dan tidak keluar dari modal.
+function syncReferenceRowLayout() {
+    const row = document.getElementById('reference_row');
+    if (!row) return;
+
+    row.classList.remove('stacked');
+    const rendered = [...row.querySelectorAll('.select2-selection__rendered')]
+        .filter(el => el.offsetParent !== null);
+    const truncated = rendered.some(el => el.scrollWidth > el.clientWidth + 1);
+    row.classList.toggle('stacked', truncated);
+}
+
+if (window.jQuery) {
+    jQuery(document).on('change select2:select select2:clear', '#contract_id, #quotation_id', () => {
+        setTimeout(syncReferenceRowLayout, 0);
+    });
+}
+window.addEventListener('resize', () => syncReferenceRowLayout());
 
 // Default the Create modal's Remove Date to H+3 from Expected Date for Install Free,
 // unless the user has already typed/picked their own value. Always re-queries by ID
