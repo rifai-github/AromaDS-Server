@@ -1657,7 +1657,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'Pengaturan pajak customer gagal disembunyikan. Silakan coba lagi.';
+    document.getElementById('errorMessage').textContent = message || 'Pengaturan pajak customer gagal dinonaktifkan. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }

@@ -131,12 +131,12 @@ class AccessManagementController extends Controller
 
             return response()->json([
                 'status' => 'success',
-                'message' => 'Access hidden successfully'
+                'message' => 'Data berhasil dihapus.'
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Error hiding access: ' . $e->getMessage()
+                'message' => 'Data gagal dihapus: ' . $e->getMessage()
             ], 500);
         }
     }
@@ -153,13 +153,13 @@ class AccessManagementController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Accesses hidden successfully',
+                'message' => "{$count} data berhasil dihapus.",
                 'count' => $count
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Error hiding accesses: ' . $e->getMessage()
+                'message' => 'Data gagal dihapus: ' . $e->getMessage()
             ], 500);
         }
     }

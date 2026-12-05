@@ -585,9 +585,7 @@ class ProvinceController extends Controller
             DB::commit();
 
             if ($deletedCount > 0) {
-                $message = $deletedCount === 1 
-                    ? '1 province has been successfully hidden.'
-                    : "{$deletedCount} provinces have been successfully hidden.";
+                $message = "{$deletedCount} data berhasil dihapus.";
                 
                 // Add cascade delete info if any
                 if (!empty($cascadeMessages)) {
@@ -1376,9 +1374,7 @@ class ProvinceController extends Controller
                 return response()->json([
                     'success' => true,
                     'count' => $deletedCount,
-                    'message' => $deletedCount === 1 
-                        ? '1 city has been successfully hidden.'
-                        : "{$deletedCount} cities have been successfully hidden.",
+                    'message' => "{$deletedCount} data berhasil dihapus.",
                     'errors' => $errors
                 ]);
             } else {
@@ -1432,9 +1428,7 @@ class ProvinceController extends Controller
                 return response()->json([
                     'success' => true,
                     'count' => $deletedCount,
-                    'message' => $deletedCount === 1 
-                        ? '1 district has been successfully hidden.'
-                        : "{$deletedCount} districts have been successfully hidden.",
+                    'message' => "{$deletedCount} data berhasil dihapus.",
                     'errors' => $errors
                 ]);
             } else {
@@ -1487,9 +1481,7 @@ class ProvinceController extends Controller
                 return response()->json([
                     'success' => true,
                     'count' => $deletedCount,
-                    'message' => $deletedCount === 1 
-                        ? '1 subdistrict has been successfully hidden.'
-                        : "{$deletedCount} subdistricts have been successfully hidden.",
+                    'message' => "{$deletedCount} data berhasil dihapus.",
                     'errors' => $errors
                 ]);
             } else {

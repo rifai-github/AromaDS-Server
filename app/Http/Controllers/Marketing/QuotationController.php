@@ -1027,7 +1027,7 @@ class QuotationController extends Controller
             DB::rollBack();
             return response()->json([
                 'status' => 'error',
-                'message' => 'Error hiding records: ' . $e->getMessage(),
+                'message' => 'Data gagal dibatalkan: ' . $e->getMessage(),
                 'errors' => [$e->getMessage()]
             ], 500);
         }

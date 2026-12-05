@@ -1100,17 +1100,17 @@
             </div>
             
             <!-- Title -->
-            <h2 id="deleteModalTitle" class="delete-modal-title">Hide 0 Records?</h2>
+            <h2 id="deleteModalTitle" class="delete-modal-title">Hapus Data</h2>
             
             <!-- Description -->
-            <p class="delete-modal-description">
-                These records won't show up on this page anymore, but don't worry—they'll stay safe in the database.
+            <p class="delete-modal-description" id="deleteModalDescription">
+                Apakah Anda yakin hapus 1 data ini?
             </p>
             
             <!-- Buttons -->
             <div class="delete-modal-buttons">
                 <button class="btn btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-                <button class="btn btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+                <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
             </div>
         </div>
     </div>
@@ -1151,7 +1151,7 @@
             
             <!-- Description -->
             <p class="error-modal-description">
-                We couldn't hide the records just now, but your data's still safe. Give it another shot later.
+                Data gagal dihapus. Silakan coba lagi.
             </p>
             
             <!-- Buttons -->
@@ -1605,13 +1605,14 @@ function submitEditForm() {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        alert('Please select at least one item to delete');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
     // Update modal title with count
     const count = checkboxes.length;
-    document.getElementById('deleteModalTitle').textContent = `Hide ${count} Record${count > 1 ? 's' : ''}?`;
+    document.getElementById('deleteModalTitle').textContent = 'Hapus Data';
+    document.getElementById('deleteModalDescription').textContent = `Apakah Anda yakin hapus ${count} data ini?`;
     
     // Show delete modal
     openDeleteModal();

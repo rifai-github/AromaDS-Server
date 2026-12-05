@@ -987,10 +987,10 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Are You Sure?</h3>
-        <p class="delete-modal-description" id="deleteMessage">Are you sure you want to hide the selected customer(s)? This action can be undone later.</p>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin ingin menonaktifkan customer yang dipilih?</p>
         <div class="delete-modal-buttons">
             <button type="button" class="btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button type="button" class="btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button type="button" class="btn-hide" onclick="confirmDelete()">Ya, Nonaktifkan</button>
         </div>
     </div>
 </div>
@@ -1789,7 +1789,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Hmm... Something Went Wrong</h3>
-        <p class="delete-modal-description" id="errorMessage">We couldn't hide the customer. Please try again.</p>
+        <p class="delete-modal-description" id="errorMessage">Customer gagal dinonaktifkan. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-primary" onclick="closeErrorModal()">OK, I'll Try Again</button>
         </div>
@@ -1805,7 +1805,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">All Set!</h3>
-        <p class="delete-modal-description" id="successMessage">The customer has been successfully hidden.</p>
+        <p class="delete-modal-description" id="successMessage">Customer berhasil dinonaktifkan.</p>
     </div>
 </div>
 
@@ -1830,7 +1830,7 @@ function deleteSelected() {
     // Update modal message
     const deleteMessage = document.getElementById('deleteMessage');
     if (deleteMessage) {
-        deleteMessage.textContent = `Apakah Anda yakin ingin menonaktifkan ${selectedIdsToDelete.length} customer? Tindakan ini masih bisa dibatalkan nanti.`;
+        deleteMessage.textContent = `Apakah Anda yakin ingin menonaktifkan ${selectedIdsToDelete.length} customer?`;
     }
     
     // Show delete confirmation modal

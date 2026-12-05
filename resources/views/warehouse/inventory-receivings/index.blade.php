@@ -922,11 +922,11 @@
         <div class="delete-icon">
             <!-- SVG icon -->
         </div>
-        <h3 class="delete-modal-title">Hide Inventory Receiving</h3>
-        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin ingin menyembunyikan receiving ini? Tindakan ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -936,7 +936,7 @@
     <div class="error-modal-container" onclick="event.stopPropagation()">
         <div class="error-icon"></div>
         <h3 class="error-modal-title">Ups... Terjadi Kendala</h3>
-        <p class="error-modal-description" id="errorMessage">Receiving tidak berhasil disembunyikan. Silakan coba lagi.</p>
+        <p class="error-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="error-modal-buttons">
             <button class="btn btn-error-close" onclick="closeErrorModal()">Tutup</button>
             <button class="btn btn-error-retry" onclick="retryDelete()">Coba Lagi</button>
@@ -949,7 +949,7 @@
     <div class="success-modal-container" onclick="event.stopPropagation()">
         <div class="success-icon"></div>
         <h3 class="success-modal-title">Berhasil</h3>
-        <p class="success-modal-description" id="successMessage">Receiving berhasil disembunyikan.</p>
+        <p class="success-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1298,9 +1298,7 @@ function submitForm(event, id = null) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Apakah Anda yakin ingin menyembunyikan receiving ini? Tindakan ini masih bisa dibatalkan nanti.'
-        : `Apakah Anda yakin ingin menyembunyikan ${count} receiving? Tindakan ini masih bisa dibatalkan nanti.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1339,9 +1337,7 @@ function confirmDelete() {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'Receiving berhasil disembunyikan.'
-        : `${count} receiving berhasil disembunyikan.`;
+    const message = `${count} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -1365,7 +1361,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'Receiving tidak berhasil disembunyikan. Silakan coba lagi.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -1418,7 +1414,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Perhatian', 'Silakan pilih minimal satu receiving yang ingin disembunyikan.');
+        showWarningDialog('Perhatian', 'Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     

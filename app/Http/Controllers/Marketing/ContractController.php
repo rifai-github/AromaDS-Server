@@ -989,13 +989,13 @@ class ContractController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => "Successfully hidden {$count} record(s)",
+                'message' => "{$count} data berhasil dihapus.",
                 'count' => $count,
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Error hiding records: '.$e->getMessage(),
+                'message' => 'Data gagal dihapus: '.$e->getMessage(),
             ], 500);
         }
     }

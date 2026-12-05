@@ -1276,17 +1276,17 @@
             </div>
             
             <!-- Title -->
-            <h2 id="deleteModalTitle" class="delete-modal-title">Sembunyikan 0 data?</h2>
+            <h2 id="deleteModalTitle" class="delete-modal-title">Hapus Data</h2>
             
             <!-- Description -->
             <p class="delete-modal-description">
-                Data yang dipilih tidak akan tampil lagi di halaman ini, tetapi tetap aman tersimpan di database.
+                Apakah Anda yakin hapus 1 data ini?
             </p>
             
             <!-- Buttons -->
             <div class="delete-modal-buttons">
                 <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-                <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+                <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
             </div>
         </div>
     </div>
@@ -1327,7 +1327,7 @@
             
             <!-- Description -->
             <p class="error-modal-description">
-                Data belum berhasil disembunyikan saat ini, tetapi tetap aman tersimpan. Silakan coba lagi sebentar.
+                Data gagal dihapus. Silakan coba lagi.
             </p>
             
             <!-- Buttons -->
@@ -1374,7 +1374,7 @@
             
             <!-- Description -->
             <p id="successModalDescription" class="success-modal-description">
-                0 data berhasil disembunyikan dari halaman ini dan tetap aman tersimpan di database.
+                Data berhasil dihapus.
             </p>
         </div>
     </div>
@@ -2658,13 +2658,16 @@ let lastAction = null;
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Pilih minimal satu item yang ingin disembunyikan.');
+        showWarningDialog('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
     // Update modal title with count
     const count = checkboxes.length;
-    document.getElementById('deleteModalTitle').textContent = `Sembunyikan ${count} data?`;
+    document.getElementById('deleteModalTitle').textContent = 'Hapus Data';
+    document.querySelectorAll('#deleteModalOverlay .delete-modal-description').forEach(el => {
+        el.textContent = `Apakah Anda yakin hapus ${count} data ini?`;
+    });
     
     // Show delete modal
     openDeleteModal();
@@ -2698,7 +2701,7 @@ function confirmDelete() {
     // Show loading state
     const hideButton = document.querySelector('.btn-hide');
     const originalText = hideButton.textContent;
-    hideButton.textContent = 'Menyembunyikan...';
+    hideButton.textContent = 'Menghapus...';
     hideButton.disabled = true;
     
     // Send delete request
@@ -2745,7 +2748,7 @@ function showSuccessModal(type) {
     
     if (typeof type === 'number') {
         // For delete operations
-        description.textContent = `${type} data berhasil disembunyikan dari halaman ini dan tetap aman tersimpan di database.`;
+        description.textContent = `${type} data berhasil dihapus.`;
     } else if (type === 'create') {
         title.textContent = 'Pipeline Berhasil Dibuat';
         description.textContent = 'Pipeline baru berhasil ditambahkan dan sekarang bisa dipantau progresnya.';
@@ -2826,7 +2829,7 @@ function retryDelete() {
     // Show loading state
     const hideButton = document.querySelector('.btn-hide');
     const originalText = hideButton.textContent;
-    hideButton.textContent = 'Menyembunyikan...';
+    hideButton.textContent = 'Menghapus...';
     hideButton.disabled = true;
     
     // Send delete request again
@@ -3932,11 +3935,11 @@ function submitAddBuildingForm() {
                     <path d="M14 11V17" stroke="#1e40af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
             </div>
-            <h2 id="deleteModalTitle" class="delete-modal-title">Sembunyikan data?</h2>
-            <p class="delete-modal-description">Tindakan ini akan menyembunyikan data yang dipilih dari daftar. Data tetap aman di database dan bisa dipulihkan lagi bila diperlukan.</p>
+            <h2 id="deleteModalTitle" class="delete-modal-title">Hapus Data</h2>
+            <p class="delete-modal-description">Apakah Anda yakin hapus 1 data ini?</p>
             <div class="delete-modal-buttons">
                 <button class="btn-cancel" onclick="closeDeleteModal()">Batal</button>
-                <button class="btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+                <button class="btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
             </div>
         </div>
     </div>
@@ -3956,7 +3959,7 @@ function submitAddBuildingForm() {
                 </svg>
             </div>
             <h2 class="error-modal-title">Ups... Terjadi Kendala</h2>
-            <p class="error-modal-description">Data yang dipilih belum berhasil disembunyikan saat ini. Tenang, datanya tetap aman. Silakan coba lagi.</p>
+            <p class="error-modal-description">Data gagal dihapus. Silakan coba lagi.</p>
             <div class="error-modal-buttons">
                 <button class="btn-error-close" onclick="closeErrorModal()">Tutup</button>
                 <button class="btn-error-retry" onclick="retryDelete()">Coba Lagi</button>
@@ -3977,7 +3980,7 @@ function submitAddBuildingForm() {
                 </svg>
             </div>
             <h2 class="success-modal-title">Berhasil</h2>
-            <p id="successModalDescription" class="success-modal-description">Data berhasil disembunyikan dari halaman ini dan tetap aman tersimpan di database.</p>
+            <p id="successModalDescription" class="success-modal-description">Data berhasil dihapus.</p>
             <div class="success-modal-buttons">
                 <button class="btn-success-close" onclick="closeSuccessModal(); location.reload();">Mengerti</button>
             </div>

@@ -1690,7 +1690,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Perhatian', 'Silakan pilih minimal satu quotation yang ingin disembunyikan.');
+        showWarningDialog('Perhatian', 'Pilih minimal satu data yang ingin dibatalkan.');
         return;
     }
     
@@ -3113,7 +3113,7 @@ function openDeleteModal() {
     document.getElementById('deleteModalTitle').textContent = title;
     const deleteDescription = document.querySelector('.delete-modal-description');
     if (deleteDescription) {
-        deleteDescription.textContent = 'Data ini tidak akan tampil lagi di halaman ini, tetapi tetap aman dan masih tersimpan di database.';
+        deleteDescription.textContent = `Apakah Anda yakin membatalkan ${count} data ini?`;
     }
     document.getElementById('deleteModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
@@ -3226,7 +3226,7 @@ function showErrorModal(title, message, errors = []) {
 document.addEventListener('DOMContentLoaded', function () {
     const deleteDescription = document.querySelector('.delete-modal-description');
     if (deleteDescription) {
-        deleteDescription.textContent = 'Data ini tidak akan tampil lagi di halaman ini, tetapi tetap aman dan masih tersimpan di database.';
+        deleteDescription.textContent = 'Apakah Anda yakin membatalkan data ini?';
     }
 
     const successDescription = document.getElementById('successModalDescription');
@@ -3236,7 +3236,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const errorDescription = document.querySelector('.error-modal-description');
     if (errorDescription) {
-        errorDescription.textContent = 'Permintaan Anda belum berhasil diproses saat ini, tetapi data tetap aman. Silakan coba lagi nanti.';
+        errorDescription.textContent = 'Permintaan Anda belum berhasil diproses. Silakan coba lagi.';
     }
 });
 
@@ -3370,7 +3370,7 @@ document.addEventListener('DOMContentLoaded', function() {
             
             <!-- Description -->
             <p class="delete-modal-description">
-                These records won't show up on this page anymore, but don't worry—they'll stay safe in the database.
+                Apakah Anda yakin membatalkan data ini?
             </p>
             
             <!-- Buttons -->
@@ -3451,7 +3451,7 @@ document.addEventListener('DOMContentLoaded', function() {
             
             <!-- Description -->
             <p class="error-modal-description">
-                We couldn't process your request just now, but your data's still safe. Give it another shot later.
+                Permintaan Anda belum berhasil diproses. Silakan coba lagi.
             </p>
             
             <!-- Buttons -->

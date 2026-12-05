@@ -1108,17 +1108,17 @@
             </div>
             
             <!-- Title -->
-            <h2 id="deleteModalTitle" class="delete-modal-title">Sembunyikan 0 Data?</h2>
+            <h2 id="deleteModalTitle" class="delete-modal-title">Hapus Data</h2>
             
             <!-- Description -->
-            <p class="delete-modal-description">
-                These records won't show up on this page anymore, but don't worry—they'll stay safe in the database.
+            <p class="delete-modal-description" id="deleteModalDescription">
+                Apakah Anda yakin hapus 1 data ini?
             </p>
             
             <!-- Buttons -->
             <div class="delete-modal-buttons">
                 <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-                <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+                <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
             </div>
         </div>
     </div>
@@ -1159,7 +1159,7 @@
             
             <!-- Description -->
             <p class="error-modal-description">
-                We couldn't hide the records just now, but your data's still safe. Give it another shot later.
+                Data gagal dihapus. Silakan coba lagi.
             </p>
             
             <!-- Buttons -->
@@ -2078,11 +2078,10 @@ function submitEditForm() {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Are you sure you want to hide this inventory issuing? This action can be undone later.'
-        : `Are you sure you want to hide ${count} inventory issuings? This action can be undone later.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
-    document.getElementById('deleteModalTitle').textContent = `Hide ${count} Record${count > 1 ? 's' : ''}?`;
+    document.getElementById('deleteModalTitle').textContent = 'Hapus Data';
+    document.getElementById('deleteModalDescription').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -2124,18 +2123,14 @@ function showSuccessModal(count, action = 'deleted') {
     let message = '';
     
     if (action === 'deleted') {
-        title = 'Inventory Issuing Berhasil Dihapus';
-        message = count === 1 
-            ? 'Inventory issuing berhasil dihapus.'
-            : `${count} inventory issuing berhasil dihapus.`;
+        title = 'Data Berhasil Dihapus';
+        message = `${count} data berhasil dihapus.`;
     } else if (action === 'added') {
         title = 'Inventory Issuing Berhasil Ditambahkan';
         message = 'Inventory issuing berhasil disimpan dan siap diproses lebih lanjut.<br>Data sudah tersimpan dengan aman.';
     } else if (action === 'hidden') {
-        title = 'Inventory Issuing Berhasil Disembunyikan';
-        message = count === 1 
-            ? 'Inventory issuing berhasil disembunyikan.'
-            : `${count} inventory issuing berhasil disembunyikan.`;
+        title = 'Data Berhasil Dihapus';
+        message = `${count} data berhasil dihapus.`;
     } else {
         message = count === 1 
             ? `Inventory issuing berhasil ${action}.`
@@ -2167,7 +2162,7 @@ function closeSuccessModal() {
 function showErrorModal(message) {
     const errorDescription = document.querySelector('.error-modal-description');
     if (errorDescription) {
-        errorDescription.textContent = message || 'Data belum berhasil diproses saat ini, tetapi tetap aman. Silakan coba lagi nanti.';
+        errorDescription.textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     }
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
@@ -2187,7 +2182,7 @@ function retryDelete() {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Perhatian', 'Silakan pilih minimal satu inventory issuing yang ingin disembunyikan.');
+        showWarningDialog('Perhatian', 'Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     

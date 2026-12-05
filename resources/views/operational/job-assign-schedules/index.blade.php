@@ -1021,11 +1021,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Hide Job Assignment</h3>
-        <p class="delete-modal-description" id="deleteMessage">Are you sure you want to hide this job assignment? This action can be undone later.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1039,7 +1039,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Hmm... Something Went Wrong</h3>
-        <p class="delete-modal-description" id="errorMessage">We couldn't hide the job assignment. Please try again.</p>
+        <p class="delete-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeErrorModal()">Close</button>
             <button class="btn btn-hide" onclick="retryDelete()">Try Again</button>
@@ -1056,7 +1056,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">All Set!</h3>
-        <p class="delete-modal-description" id="successMessage">The job assignment has been successfully hidden.</p>
+        <p class="delete-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1130,7 +1130,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        alert('Please select at least one job assignment to hide');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -1486,9 +1486,7 @@ function submitForm(event, id = null) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Are you sure you want to hide this job assignment? This action can be undone later.'
-        : `Are you sure you want to hide ${count} job assignments? This action can be undone later.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1533,9 +1531,7 @@ function confirmDelete() {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'The job assignment has been successfully hidden.'
-        : `${count} job assignments have been successfully hidden.`;
+    const message = `${count} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -1559,7 +1555,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'We couldn\'t hide the job assignment. Please try again.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }

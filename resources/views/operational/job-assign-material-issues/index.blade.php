@@ -1755,11 +1755,11 @@
                 <path d="M12 9V13M12 17H12.01M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="#1e40af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Hide Material Issue</h3>
-        <p class="delete-modal-description" id="deleteMessage">Are you sure you want to hide this material issue? This action can be undone later.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1773,7 +1773,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title" style="color: #ef4444;">Hmm... Something Went Wrong</h3>
-        <p class="delete-modal-description" id="errorMessage">We couldn't hide the material issue. Please try again.</p>
+        <p class="delete-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeErrorModal()">Close</button>
             <button class="btn btn-hide" onclick="retryDelete()">Try Again</button>
@@ -1790,7 +1790,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title" style="color: #10b981;">All Set!</h3>
-        <p class="delete-modal-description" id="successMessage">The material issue has been successfully hidden.</p>
+        <p class="delete-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -2955,9 +2955,7 @@ function submitForm(event, id = null) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Are you sure you want to hide this material issue? This action can be undone later.'
-        : `Are you sure you want to hide ${count} material issues? This action can be undone later.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -3042,7 +3040,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'We couldn\'t hide the material issue. Please try again.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -3663,7 +3661,7 @@ async function unissueSelected() {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Pilih minimal satu material issue yang ingin disembunyikan.');
+        showWarningDialog('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     

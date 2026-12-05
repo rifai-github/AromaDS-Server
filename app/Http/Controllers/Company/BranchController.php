@@ -422,9 +422,7 @@ class BranchController extends Controller
             return response()->json([
                 'success' => true,
                 'count' => $deletedCount,
-                'message' => $deletedCount === 1 
-                    ? '1 branch has been successfully hidden.'
-                    : "{$deletedCount} branches have been successfully hidden."
+                'message' => "{$deletedCount} data berhasil dihapus."
             ]);
         } catch (\Exception $e) {
             DB::rollback();

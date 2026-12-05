@@ -804,8 +804,8 @@
 
             <div class="controls-actions">
                 <button class="btn btn-secondary" onclick="openHideModal()">
-                    <i class="fas fa-eye-slash"></i>
-                    <span>Hide</span>
+                    <i class="fas fa-trash"></i>
+                    <span>Delete</span>
                 </button>
 
                 <button class="btn btn-outline" onclick="openTaxFileExportModal()">
@@ -1055,11 +1055,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 19.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Hide Invoice</h3>
-        <p class="delete-modal-description" id="hideMessage">Are you sure you want to hide this invoice? This action can be undone later.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="hideMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeHideModal()">Cancel</button>
-            <button class="btn btn-hide" onclick="confirmHide()">Yes, Hide</button>
+            <button class="btn btn-hide" onclick="confirmHide()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1985,14 +1985,12 @@ function openHideModal() {
     selectedIdsForHide = Array.from(checkboxes).map(checkbox => checkbox.value);
     
     if (selectedIdsForHide.length === 0) {
-        showWarningDialog('Pilih minimal satu invoice untuk disembunyikan.');
+        showWarningDialog('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
     const count = selectedIdsForHide.length;
-    const message = count === 1 
-        ? 'Are you sure you want to hide this invoice? This action can be undone later.'
-        : `Are you sure you want to hide ${count} invoices? This action can be undone later.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('hideMessage').textContent = message;
     document.getElementById('hideModalOverlay').classList.add('show');
@@ -2020,7 +2018,7 @@ function confirmHide() {
         if (result.success) {
             showSuccessModal(result.count);
         } else {
-            showErrorDialog('Gagal menyembunyikan invoice: ' + (result.message || 'Terjadi kesalahan yang tidak diketahui.'));
+            showErrorDialog('Data gagal dihapus: ' + (result.message || 'Silakan coba lagi.'));
         }
     })
     .catch(error => {
@@ -2544,9 +2542,7 @@ function getFileIcon(fileType) {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'The invoice has been successfully hidden.'
-        : `${count} invoices have been successfully hidden.`;
+    const message = typeof count === 'string' ? count : (count ? `${count} data berhasil dihapus.` : 'Data berhasil dihapus.');
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');

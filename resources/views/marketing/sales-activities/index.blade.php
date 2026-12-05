@@ -1434,11 +1434,11 @@
             </svg>
         </div>
         </div>
-        <h3 class="delete-modal-title" id="deleteModalTitle">Hide Sales Activity</h3>
-        <p class="delete-modal-description" id="deleteMessage">Are you sure you want to hide this sales activity? This action can be undone later.</p>
+        <h3 class="delete-modal-title" id="deleteModalTitle">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button class="btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1460,7 +1460,7 @@
             </div>
         </div>
         <h3 class="error-modal-title">Hmm... Something Went Wrong</h3>
-        <p class="error-modal-description" id="errorMessage">We couldn't hide the sales activity. Please try again.</p>
+        <p class="error-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="error-modal-buttons">
             <button class="btn-error-close" onclick="closeErrorModal()">Close</button>
             <button class="btn-error-retry" onclick="retryDelete()">Try Again</button>
@@ -1721,7 +1721,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        alert('Please select at least one sales activity to hide');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -2201,12 +2201,8 @@ function submitEditForm() {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const title = count === 1 
-        ? 'Hide Sales Activity?'
-        : `Hide ${count} Sales Activities?`;
-    const message = count === 1 
-        ? 'Are you sure you want to hide this sales activity? This action can be undone later.'
-        : `Are you sure you want to hide ${count} sales activities? This action can be undone later.`;
+    const title = 'Hapus Data';
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteModalTitle').textContent = title;
     document.getElementById('deleteMessage').textContent = message;
@@ -2223,7 +2219,7 @@ function confirmDelete() {
     // Show loading state
     const hideButton = document.querySelector('.btn-hide');
     const originalText = hideButton.textContent;
-    hideButton.textContent = 'Hiding...';
+    hideButton.textContent = 'Menghapus...';
     hideButton.disabled = true;
     
     closeDeleteModal();
@@ -2268,11 +2264,9 @@ function showSuccessModal(type = 'create') {
         descriptionElement.innerHTML = 'Your sales activity details are now updated successfully.<br>Everything\'s saved and ready to track.';
     } else {
         // For delete/hide operations
-        const count = arguments[1] || 1;
-        titleElement.textContent = 'Activity Hidden!';
-        descriptionElement.innerHTML = count === 1 
-            ? 'The sales activity is now hidden here. No worries—it\'s still safe and sound in the database.'
-            : `${count} sales activities are now hidden here. No worries—they're still safe and sound in the database.`;
+        const count = typeof type === 'number' ? type : (arguments[1] || 1);
+        titleElement.textContent = 'Data Berhasil Dihapus';
+        descriptionElement.innerHTML = `${count} data berhasil dihapus.`;
     }
     
     successModal.classList.add('show');
@@ -2296,7 +2290,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'We couldn\'t hide the sales activity. Please try again.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }

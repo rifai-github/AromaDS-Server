@@ -854,11 +854,11 @@ use App\Models\User;
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 19.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Sembunyikan Department</h3>
-        <p class="delete-modal-description" id="deleteMessage">Apakah kamu yakin ingin menyembunyikan department ini? Aksi ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -872,7 +872,7 @@ use App\Models\User;
             </svg>
         </div>
         <h3 class="delete-modal-title">Ups, Terjadi Kesalahan</h3>
-        <p class="delete-modal-description" id="errorMessage">Department tidak dapat disembunyikan. Silakan coba lagi.</p>
+        <p class="delete-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeErrorModal()">Tutup</button>
             <button class="btn btn-hide" onclick="retryDelete()">Coba Lagi</button>
@@ -889,7 +889,7 @@ use App\Models\User;
             </svg>
         </div>
         <h3 class="delete-modal-title">Berhasil</h3>
-        <p class="delete-modal-description" id="successMessage">Department berhasil disembunyikan.</p>
+        <p class="delete-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -936,7 +936,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        alert('Silakan pilih minimal satu department yang ingin disembunyikan');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -1280,9 +1280,7 @@ function submitForm(event, id = null) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Apakah kamu yakin ingin menyembunyikan department ini? Aksi ini masih bisa dibatalkan nanti.'
-        : `Apakah kamu yakin ingin menyembunyikan ${count} department? Aksi ini masih bisa dibatalkan nanti.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1321,9 +1319,7 @@ function confirmDelete() {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'Department berhasil disembunyikan.'
-        : `${count} department berhasil disembunyikan.`;
+    const message = `${count} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -1351,7 +1347,7 @@ function showErrorModal(message, errors = []) {
     errorMsgElement.innerHTML = ''; // Clear existing content
     
     const msgDiv = document.createElement('div');
-    msgDiv.textContent = message || 'We couldn\'t hide the department. Please try again.';
+    msgDiv.textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     errorMsgElement.appendChild(msgDiv);
     
     if (errors && Array.isArray(errors) && errors.length > 0) {

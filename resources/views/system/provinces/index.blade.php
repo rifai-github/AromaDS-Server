@@ -1087,11 +1087,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 19.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title" id="deleteModalTitle">Sembunyikan Provinsi</h3>
-        <p class="delete-modal-description" id="deleteModalDescription">Apakah kamu yakin ingin menyembunyikan provinsi ini? Tindakan ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-modal-title" id="deleteModalTitle">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteModalDescription">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons" id="deleteModalButtons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1105,7 +1105,7 @@
             </svg>
         </div>
         <h3 class="error-modal-title">Ups... Terjadi Kendala</h3>
-        <p class="error-modal-description" id="errorMessage">Provinsi belum berhasil disembunyikan. Silakan coba lagi.</p>
+        <p class="error-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="error-modal-buttons">
             <button class="btn btn-error-close" onclick="closeErrorModal()">Tutup</button>
             <button class="btn btn-error-retry" onclick="retryDelete()">Coba Lagi</button>
@@ -1122,7 +1122,7 @@
             </svg>
         </div>
         <h3 class="success-modal-title">Berhasil</h3>
-        <p class="success-modal-description" id="successMessage">Provinsi berhasil disembunyikan.</p>
+        <p class="success-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1376,19 +1376,19 @@ function openDeleteModal(provinceId = null, provinceName = null) {
         .then(data => {
             if (data.status === 'success') {
                 const info = data.data;
-                let message = `Apakah kamu yakin ingin menyembunyikan provinsi <strong>"${info.name}"</strong>?`;
+                let message = 'Apakah Anda yakin hapus 1 data ini?';
                 
                 if (info.related_data.length > 0) {
                     message += `<br><br><strong>⚠️ This province contains:</strong><br>`;
                     message += info.related_data.map(item => `• ${item}`).join('<br>');
                     
                     if (info.cascade_delete) {
-                        message += `<br><br><span class="text-red-600">All related data will also be hidden!</span>`;
+                        message += `<br><br><span class="text-red-600">All related data will also be deleted!</span>`;
                     }
                 }
                 
                 if (!info.can_delete) {
-                    message += `<br><br><span class="text-red-600 font-bold">❌ Cannot hide: This province has customers or branches and cannot be hidden.</span>`;
+                    message += `<br><br><span class="text-red-600 font-bold">❌ Cannot delete: This province has customers or branches and cannot be deleted.</span>`;
                 }
                 
                 document.getElementById('deleteModalDescription').innerHTML = message;
@@ -1396,7 +1396,7 @@ function openDeleteModal(provinceId = null, provinceName = null) {
                 if (info.can_delete) {
                     document.getElementById('deleteModalButtons').innerHTML = `
                         <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-                        <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+                        <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
                     `;
                 } else {
                     document.getElementById('deleteModalButtons').innerHTML = `
@@ -1417,14 +1417,12 @@ function openDeleteModal(provinceId = null, provinceName = null) {
         console.log('Bulk delete - selectedIdsForRetry:', selectedIdsForRetry);
         console.log('Bulk delete - count:', count);
         
-        const message = count === 1 
-            ? 'Apakah kamu yakin ingin menyembunyikan provinsi ini? Tindakan ini masih bisa dibatalkan nanti.'
-            : `Apakah kamu yakin ingin menyembunyikan ${count} provinsi? Tindakan ini masih bisa dibatalkan nanti.`;
+        const message = `Apakah Anda yakin hapus ${count} data ini?`;
         
         document.getElementById('deleteModalDescription').innerHTML = `<p>${message}</p>`;
         document.getElementById('deleteModalButtons').innerHTML = `
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         `;
     }
     
@@ -1473,20 +1471,18 @@ function confirmDelete() {
                 location.reload();
             }, 1500);
         } else {
-            showErrorModal(result.message || 'Terjadi kesalahan saat menyembunyikan provinsi');
+            showErrorModal(result.message || 'Data gagal dihapus. Silakan coba lagi.');
         }
     })
     .catch(error => {
         console.error('Delete error:', error);
-        showErrorModal('Terjadi kesalahan saat menyembunyikan provinsi: ' + error.message);
+        showErrorModal('Data gagal dihapus: ' + error.message);
     });
 }
 
 // Success Modal functions
 function showSuccessModal(count, cascadeMessages = []) {
-    let message = count === 1 
-        ? 'Provinsi berhasil disembunyikan.'
-        : `${count} provinsi berhasil disembunyikan.`;
+    let message = `${count} data berhasil dihapus.`;
     
     // Add cascade delete info if any
     if (cascadeMessages && cascadeMessages.length > 0) {
@@ -1515,7 +1511,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'Provinsi belum berhasil disembunyikan. Silakan coba lagi.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -1617,7 +1613,7 @@ function deleteSelected() {
     });
     
     if (checkedCheckboxes.length === 0) {
-        alert('Silakan pilih minimal satu provinsi untuk disembunyikan. Pastikan checkbox di samping nama provinsi sudah dicentang.');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     

@@ -1124,17 +1124,15 @@
         </div>
         
         <!-- Title -->
-        <h2 id="deleteModalTitle" class="delete-modal-title">Hide 0 Records?</h2>
+        <h2 id="deleteModalTitle" class="delete-modal-title">Hapus Data</h2>
         
         <!-- Description -->
-        <p class="delete-modal-description" id="deleteMessage">
-            Are you sure you want to hide this inventory request? This action can be undone later.
-        </p>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         
         <!-- Buttons -->
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1171,9 +1169,7 @@
         <h2 class="error-modal-title">Hmm... Something Went Wrong</h2>
         
         <!-- Description -->
-        <p class="error-modal-description" id="errorMessage">
-            We couldn't hide the inventory request. Please try again.
-        </p>
+        <p class="error-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         
         <!-- Buttons -->
         <div class="error-modal-buttons">
@@ -1215,9 +1211,7 @@
         <h2 class="success-modal-title">All Set!</h2>
         
         <!-- Description -->
-        <p class="success-modal-description" id="successMessage">
-            The inventory request has been successfully hidden.
-        </p>
+        <p class="success-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1798,9 +1792,7 @@ function submitEditForm(event, id) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Are you sure you want to hide this inventory request? This action can be undone later.'
-        : `Are you sure you want to hide ${count} inventory requests? This action can be undone later.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1851,9 +1843,7 @@ function showSuccessModal(action, customMessage) {
         message = 'Inventory request berhasil diperbarui.';
     } else if (typeof action === 'number') {
         // For bulk delete (backward compatibility)
-        message = action === 1 
-            ? 'Inventory request berhasil disembunyikan.'
-            : `${action} inventory request berhasil disembunyikan.`;
+        message = `${action} data berhasil dihapus.`;
     } else {
         message = 'Operasi berhasil dilakukan.';
     }
@@ -1893,7 +1883,7 @@ function applyFilters() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'Inventory request gagal disembunyikan. Silakan coba lagi.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -1946,7 +1936,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Pilih minimal satu inventory request yang ingin disembunyikan.');
+        showWarningDialog('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     

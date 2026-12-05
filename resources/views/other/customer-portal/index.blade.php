@@ -827,11 +827,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 19.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Hide Customer Portal</h3>
-        <p class="delete-modal-description" id="deleteMessage">Apakah kamu yakin ingin menyembunyikan portal ini? Tindakan ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -845,7 +845,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Hmm... Something Went Wrong</h3>
-        <p class="delete-modal-description" id="errorMessage">Portal belum berhasil disembunyikan. Silakan coba lagi.</p>
+        <p class="delete-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeErrorModal()">Close</button>
             <button class="btn btn-hide" onclick="retryDelete()">Try Again</button>
@@ -862,7 +862,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">All Set!</h3>
-        <p class="delete-modal-description" id="successMessage">Portal berhasil disembunyikan.</p>
+        <p class="delete-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1164,9 +1164,7 @@ function openDeleteModal(id = null) {
     }
     
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Apakah kamu yakin ingin menyembunyikan portal ini? Tindakan ini masih bisa dibatalkan nanti.'
-        : `Apakah kamu yakin ingin menyembunyikan ${count} portal? Tindakan ini masih bisa dibatalkan nanti.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1207,7 +1205,7 @@ function confirmDelete() {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        alert('Silakan pilih minimal satu portal untuk disembunyikan');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -1217,9 +1215,7 @@ function deleteSelected() {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'Portal berhasil disembunyikan.'
-        : `${count} portal berhasil disembunyikan.`;
+    const message = `${count} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -1243,7 +1239,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'We couldn\'t hide the portal. Please try again.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }

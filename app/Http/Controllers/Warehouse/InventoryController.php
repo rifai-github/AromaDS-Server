@@ -1586,19 +1586,19 @@ class InventoryController extends Controller
             if ($transfer->status !== 'draft' || ! in_array($transfer->approval_status, ['not_required', 'draft', 'rejected'], true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Hanya transfer draft yang belum diajukan atau sudah ditolak yang dapat disembunyikan.',
+                    'message' => 'Hanya transfer draft yang belum diajukan atau sudah ditolak yang dapat dihapus.',
                 ], 422);
             }
             $transfer->delete();
 
             return response()->json([
                 'success' => true,
-                'message' => 'Inventory transfer hidden successfully',
+                'message' => 'Data berhasil dihapus.',
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to hide transfer: '.$e->getMessage(),
+                'message' => 'Data gagal dihapus: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -1627,7 +1627,7 @@ class InventoryController extends Controller
 
                 return response()->json([
                     'success' => false,
-                    'message' => 'Pilihan berisi transfer yang sedang diproses atau sudah bergerak. Hanya draft yang dapat disembunyikan.',
+                    'message' => 'Pilihan berisi transfer yang sedang diproses atau sudah bergerak. Hanya draft yang dapat dihapus.',
                 ], 422);
             }
 
@@ -1640,7 +1640,7 @@ class InventoryController extends Controller
             return response()->json([
                 'success' => true,
                 'count' => $deletedCount,
-                'message' => "Successfully hidden {$deletedCount} inventory transfer(s)",
+                'message' => "{$deletedCount} data berhasil dihapus.",
             ]);
         } catch (\Exception $e) {
             DB::rollBack();
@@ -1648,7 +1648,7 @@ class InventoryController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to hide transfers: '.$e->getMessage(),
+                'message' => 'Data gagal dihapus: '.$e->getMessage(),
             ], 500);
         }
     }

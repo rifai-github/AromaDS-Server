@@ -854,11 +854,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 19.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Sembunyikan Price Slab</h3>
-        <p class="delete-modal-description" id="deleteMessage">Apakah kamu yakin ingin menyembunyikan price slab ini? Aksi ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -872,7 +872,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Ups, Terjadi Kesalahan</h3>
-        <p class="delete-modal-description" id="errorMessage">Price slab tidak dapat disembunyikan. Silakan coba lagi.</p>
+        <p class="delete-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeErrorModal()">Tutup</button>
             <button class="btn btn-hide" onclick="retryDelete()">Coba Lagi</button>
@@ -889,7 +889,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Berhasil</h3>
-        <p class="delete-modal-description" id="successMessage">Price slab berhasil disembunyikan.</p>
+        <p class="delete-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 @endsection
@@ -1427,13 +1427,13 @@ function deleteSelected() {
     const selectedIds = Array.from(selectedCheckboxes).map(checkbox => checkbox.value);
     
     if (selectedIds.length === 0) {
-        showWarningDialog('Pilih minimal satu price slab yang ingin dihapus.');
+        showWarningDialog('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
     showConfirmDialog(
-        'Hapus price slab yang dipilih?',
-        `${selectedIds.length} price slab akan dihapus.`
+        'Hapus Data',
+        `Apakah Anda yakin hapus ${selectedIds.length} data ini?`
     ).then((confirmed) => {
         if (!confirmed) {
             return;

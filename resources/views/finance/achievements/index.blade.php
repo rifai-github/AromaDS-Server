@@ -980,11 +980,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 19.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Hide Achievement</h3>
-        <p class="delete-modal-description" id="deleteMessage">Are you sure you want to hide this achievement? This action can be undone later.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1323,7 +1323,7 @@ function closeModal() {
 }
 
 function openDeleteModal(achievementId, achievementType) {
-    document.getElementById('deleteMessage').textContent = `Apakah Anda yakin ingin menyembunyikan achievement ${achievementType} ini? Tindakan ini masih bisa dibatalkan nanti.`;
+    document.getElementById('deleteMessage').textContent = 'Apakah Anda yakin hapus 1 data ini?';
     document.getElementById('deleteModalOverlay').classList.add('show');
     window.currentDeleteId = achievementId;
 }
@@ -1343,8 +1343,8 @@ function confirmDeleteAchievement(event) {
     event.preventDefault();
 
     showConfirmDialog(
-        'Hapus achievement ini?',
-        'Data achievement ini akan dihapus.'
+        'Hapus Data',
+        'Apakah Anda yakin hapus 1 data ini?'
     ).then((confirmed) => {
         if (!confirmed) {
             return;

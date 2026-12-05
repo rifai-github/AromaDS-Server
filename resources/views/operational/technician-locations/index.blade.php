@@ -916,11 +916,11 @@
                 <path d="M12 9V13M12 17H12.01M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="#1e40af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Sembunyikan Lokasi Teknisi</h3>
-        <p class="delete-modal-description" id="deleteMessage">Apakah kamu yakin ingin menyembunyikan lokasi ini? Aksi ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -934,7 +934,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Ups, Terjadi Kesalahan</h3>
-        <p class="delete-modal-description" id="errorMessage">Lokasi tidak dapat disembunyikan. Silakan coba lagi.</p>
+        <p class="delete-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeErrorModal()">Tutup</button>
             <button class="btn btn-hide" onclick="retryDelete()">Coba Lagi</button>
@@ -951,7 +951,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Berhasil</h3>
-        <p class="delete-modal-description" id="successMessage">Lokasi berhasil disembunyikan.</p>
+        <p class="delete-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1465,9 +1465,7 @@ function submitForm(event, id = null) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Apakah kamu yakin ingin menyembunyikan lokasi ini? Aksi ini masih bisa dibatalkan nanti.'
-        : `Apakah kamu yakin ingin menyembunyikan ${count} lokasi? Aksi ini masih bisa dibatalkan nanti.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1506,9 +1504,7 @@ function confirmDelete() {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'Lokasi berhasil disembunyikan.'
-        : `${count} lokasi berhasil disembunyikan.`;
+    const message = `${count} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -1532,7 +1528,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'Lokasi tidak dapat disembunyikan. Silakan coba lagi.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -1585,7 +1581,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        alert('Silakan pilih minimal satu lokasi yang ingin disembunyikan');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     

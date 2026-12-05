@@ -3269,7 +3269,7 @@ function retryDelete() {
     // Show loading state
     const hideButton = document.querySelector('.btn-hide');
     const originalText = hideButton.textContent;
-    hideButton.textContent = 'Menyembunyikan...';
+    hideButton.textContent = 'Membatalkan...';
     hideButton.disabled = true;
     
     // Retry delete logic
@@ -3345,8 +3345,8 @@ function showSuccessModal(count, action = 'hidden') {
     let message = '';
     
     if (action === 'hidden') {
-        title = 'Data Berhasil Disembunyikan';
-        message = `${count} data berhasil disembunyikan. Datanya tetap aman dan masih tersimpan di database.`;
+        title = 'Data Berhasil Dibatalkan';
+        message = `${count} data berhasil dibatalkan.`;
     } else if (action === 'created') {
         title = 'Survey Berhasil Ditambahkan';
         message = 'Survey berhasil disimpan dan siap diproses lebih lanjut.';

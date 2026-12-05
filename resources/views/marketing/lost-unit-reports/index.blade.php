@@ -1074,11 +1074,11 @@
                 </svg>
             </div>
         </div>
-        <h3 class="delete-modal-title">Hide Lost Unit Report</h3>
-        <p class="delete-modal-description" id="deleteMessage">Are you sure you want to hide this lost unit report? This action can be undone later.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn-cancel" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn-hide" onclick="confirmDelete()">Yes, Hide</button>
+            <button class="btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1096,7 +1096,7 @@
             </div>
         </div>
         <h3 class="error-modal-title">Hmm... Something Went Wrong</h3>
-        <p class="error-modal-description" id="errorMessage">We couldn't hide the lost unit report. Please try again.</p>
+        <p class="error-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="error-modal-buttons">
             <button class="btn-error-close" onclick="closeErrorModal()">Close</button>
             <button class="btn-error-retry" onclick="retryDelete()">Try Again</button>
@@ -1116,7 +1116,7 @@
             </div>
         </div>
         <h3 class="success-modal-title">All Set!</h3>
-        <p class="success-modal-description" id="successMessage">The lost unit report has been successfully hidden.</p>
+        <p class="success-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1171,7 +1171,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        alert('Please select at least one lost unit report to hide');
+        alert('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -1850,9 +1850,7 @@ function submitForm(event, id = null) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Are you sure you want to hide this lost unit report? This action can be undone later.'
-        : `Are you sure you want to hide ${count} lost unit reports? This action can be undone later.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1891,9 +1889,7 @@ function confirmDelete() {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'The lost unit report has been successfully hidden.'
-        : `${count} lost unit reports have been successfully hidden.`;
+    const message = `${count} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -1917,7 +1913,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'We couldn\'t hide the lost unit report. Please try again.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }

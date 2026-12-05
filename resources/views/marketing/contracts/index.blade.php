@@ -787,6 +787,12 @@
     .contract-surveyor-column {
         display: none !important;
     }
+
+/* Tim 6 Des 2026: kolom Action contract list */
+.contract-row-action { display: flex; align-items: center; gap: 4px; }
+.contract-action-select { min-width: 0; flex: 1 1 auto; height: 30px; padding: 2px 6px; font-size: 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #374151; cursor: pointer; }
+.contract-action-go { height: 30px; padding: 0 10px; font-size: 12px; font-weight: 600; color: #fff; background: #2563eb; border: none; border-radius: 6px; cursor: pointer; }
+.contract-action-go:hover { background: #1d4ed8; }
 </style>
 
 <div class="flex flex-col w-full min-h-screen">
@@ -837,6 +843,7 @@
                         <th data-no-filter style="width: 50px;">
                             <input type="checkbox" id="headerSelectAll" class="w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer">
                         </th>
+                        <th data-no-filter style="width: 210px;">Action</th>
                         <th data-column="contract_number" style="width: 140px;">Contract Number</th>
                         <th data-no-filter style="display: none;">Old Contract</th>
                         <th data-no-filter style="display: none;">Current Contract</th>
@@ -870,7 +877,6 @@
                         <th data-column="created_at" data-type="date" style="display: none;">Created At</th>
                         <th data-column="updater.name" data-relation="updater" style="display: none;">Last Updated By</th>
                         <th data-column="updated_at" data-type="date" style="display: none;">Last Updated At</th>
-                        <th data-no-filter style="width: 140px;">Actions</th>
                     </tr>
                 </thead>
                 
@@ -880,6 +886,33 @@
                     <tr class="table-row-hover cursor-pointer border-b border-gray-200" data-id="{{ $contract->id }}" onclick="window.location.href='{{ route('marketing.contracts.show', $contract->id) }}'">
                         <td class="w-[50px] p-2 text-center">
                             <input type="checkbox" class="row-checkbox w-[10px] h-[10px] md:w-[15px] md:h-[15px] lg:w-[20px] lg:h-[20px] bg-white border border-[#888888] rounded-[4px] cursor-pointer" value="{{ $contract->id }}" onclick="event.stopPropagation()">
+                        </td>
+                        {{-- Tim 6 Des 2026: kolom Action di depan; 3 action jadi dropdown, dijalankan lewat tombol Go. --}}
+                        <td class="w-[210px] p-2" onclick="event.stopPropagation()">
+                            @php
+                                $canDownloadContract = auth()->user()->hasPermission('contracts.download');
+                                $canPrintContract = auth()->user()->hasPermission('contracts.print');
+                                $canEditContractNotes = auth()->user()->hasPermission('contracts.update');
+                            @endphp
+                            @if($canDownloadContract || $canPrintContract || $canEditContractNotes)
+                            <div class="contract-row-action">
+                                <select class="contract-action-select" data-contract-id="{{ $contract->id }}" data-notes='@json(['notes_operation' => $contract->notes_operation, 'notes_finance' => $contract->notes_finance, 'notes_sales' => $contract->notes_sales])' aria-label="Action kontrak {{ $contract->contract_number }}">
+                                    <option value="">Pilih Action</option>
+                                    @if($canDownloadContract)
+                                    <option value="download" data-url="{{ route('marketing.contracts.download', $contract->id) }}">Download PDF</option>
+                                    @endif
+                                    @if($canPrintContract)
+                                    <option value="print" data-url="{{ route('marketing.contracts.print', $contract->id) }}">Print PDF</option>
+                                    @endif
+                                    @if($canEditContractNotes)
+                                    <option value="notes">Edit Contract Notes</option>
+                                    @endif
+                                </select>
+                                <button type="button" class="contract-action-go" onclick="runContractRowAction(this)">Go</button>
+                            </div>
+                            @else
+                            <span class="text-xs text-gray-500">No Access</span>
+                            @endif
                         </td>
                         <td class="w-[140px] p-2">
                             <p class="text-[6px] md:text-[9px] lg:text-[12px] font-inter font-normal leading-[7px] md:leading-[11px] lg:leading-[15px] text-left text-[#3d3d3d] break-words">{{ $contract->contract_number ?? 'N/A' }}</p>
@@ -1070,43 +1103,6 @@
                                 {!! $contract->updated_at ? \Carbon\Carbon::parse($contract->updated_at)->format('d/M/Y') . '<br />at ' . \Carbon\Carbon::parse($contract->updated_at)->format('H.i') . ' WIB' : 'N/A' !!}
                             </p>
                         </td>
-                        <td class="w-[140px] p-2">
-                            <div class="flex flex-row gap-1">
-                                @if(auth()->user()->hasPermission('contracts.download'))
-                                <a href="{{ route('marketing.contracts.download', $contract->id) }}" 
-                                   class="btn btn-primary btn-sm" 
-                                   title="Download PDF"
-                                   onclick="event.stopPropagation()">
-                                    <i class="fas fa-download"></i>
-                                </a>
-                                @endif
-                                
-                                @if(auth()->user()->hasPermission('contracts.print'))
-                                <a href="{{ route('marketing.contracts.print', $contract->id) }}" 
-                                   class="btn btn-secondary btn-sm" 
-                                   title="Print PDF"
-                                   target="_blank"
-                                   rel="noopener noreferrer"
-                                   onclick="event.stopPropagation()">
-                                    <i class="fas fa-print"></i>
-                                </a>
-                                @endif
-                                
-                                @if(auth()->user()->hasPermission('contracts.update'))
-                                <button 
-                                   onclick="event.stopPropagation(); openNotesModal({{ $contract->id }});" 
-                                   class="btn btn-sm" 
-                                   style="background: #f59e0b; border-color: #f59e0b; color: white;"
-                                   title="Edit Contract Notes">
-                                    <i class="fas fa-sticky-note"></i>
-                                </button>
-                                @endif
-                                
-                                @if(!auth()->user()->hasPermission('contracts.download') && !auth()->user()->hasPermission('contracts.print') && !auth()->user()->hasPermission('contracts.update'))
-                                <span class="text-xs text-gray-500">No Access</span>
-                                @endif
-                            </div>
-                        </td>
                     </tr>
                     @empty
                     <tr>
@@ -1157,11 +1153,11 @@
                 <path d="M14 11V17" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
         </div>
-        <h3 class="delete-title">Sembunyikan Kontrak</h3>
-        <p class="delete-message" id="deleteMessage">Apakah Anda yakin ingin menyembunyikan kontrak ini? Tindakan ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-title">Hapus Data</h3>
+        <p class="delete-message" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-confirm" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-confirm" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -1171,7 +1167,7 @@
     <div class="error-modal-container" onclick="event.stopPropagation()">
         <div class="error-icon"></div>
         <h3 class="error-title">Ups... Terjadi Kendala</h3>
-        <p class="error-message" id="errorMessage">Kontrak tidak berhasil disembunyikan. Silakan coba lagi.</p>
+        <p class="error-message" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="error-buttons">
             <button class="btn btn-close" onclick="closeErrorModal()">Tutup</button>
             <button class="btn btn-retry" onclick="retryDelete()">Coba Lagi</button>
@@ -1184,7 +1180,7 @@
     <div class="success-modal-container" onclick="event.stopPropagation()">
         <div class="success-icon"></div>
         <h3 class="success-title">Berhasil</h3>
-        <p class="success-message" id="successMessage">Kontrak berhasil disembunyikan.</p>
+        <p class="success-message" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1569,13 +1565,37 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
+// Tim 6 Des 2026: action per baris dipilih dari dropdown lalu dijalankan dengan tombol Go.
+function runContractRowAction(button) {
+    const wrapper = button.closest('.contract-row-action');
+    const select = wrapper ? wrapper.querySelector('.contract-action-select') : null;
+    const option = select ? select.options[select.selectedIndex] : null;
+
+    if (!option || !option.value) {
+        showWarningDialog('Perhatian', 'Pilih action dulu, lalu klik Go.');
+        return;
+    }
+
+    if (option.value === 'notes') {
+        let notes = null;
+        try { notes = JSON.parse(select.dataset.notes || 'null'); } catch (e) { notes = null; }
+        openNotesModal(Number(select.dataset.contractId), notes);
+    } else if (option.value === 'print') {
+        window.open(option.dataset.url, '_blank', 'noopener');
+    } else if (option.dataset.url) {
+        window.location.href = option.dataset.url;
+    }
+
+    select.value = '';
+}
+
 // Delete selected function
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     console.log('Delete selected called, found checkboxes:', checkboxes.length);
     
     if (checkboxes.length === 0) {
-        showWarningDialog('Perhatian', 'Silakan pilih minimal satu kontrak yang ingin disembunyikan.');
+        showWarningDialog('Perhatian', 'Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -2214,9 +2234,8 @@ function submitEditForm(id) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Apakah Anda yakin ingin menyembunyikan kontrak ini? Tindakan ini masih bisa dibatalkan nanti.'
-        : `Apakah Anda yakin ingin menyembunyikan ${count} kontrak? Tindakan ini masih bisa dibatalkan nanti.`;
+    // Tim 6 Des 2026: cukup tanya hapus berapa data, tanpa keterangan disembunyikan.
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -2262,9 +2281,7 @@ function confirmDelete() {
 function showSuccessModal(payload) {
     const message = typeof payload === 'string'
         ? payload
-        : payload === 1
-            ? 'Kontrak berhasil disembunyikan.'
-            : `${payload} kontrak berhasil disembunyikan.`;
+        : `${payload} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -2288,7 +2305,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'Kontrak tidak berhasil disembunyikan. Silakan coba lagi.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -2350,7 +2367,18 @@ style.textContent = `
 document.head.appendChild(style);
 
 // MOM6: Contract Notes Functions
-function openNotesModal(contractId) {
+function openNotesModal(contractId, notes = null) {
+    // Tim 6 Des 2026: catatan diambil dari baris list. /marketing/contracts/{id} membalas halaman
+    // HTML (bukan JSON), jadi fetch di bawah selalu gagal "Catatan kontrak tidak berhasil dimuat".
+    if (notes) {
+        document.getElementById('notesContractId').value = contractId;
+        document.getElementById('notes_operation').value = notes.notes_operation || '';
+        document.getElementById('notes_finance').value = notes.notes_finance || '';
+        document.getElementById('notes_sales').value = notes.notes_sales || '';
+        document.getElementById('contractNotesModal').classList.add('show');
+        return;
+    }
+
     // Fetch contract data
     fetch(`/marketing/contracts/${contractId}`)
         .then(response => response.json())
