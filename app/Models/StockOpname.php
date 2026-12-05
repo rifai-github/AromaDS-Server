@@ -16,6 +16,7 @@ class StockOpname extends Model
         'opname_number',
         'branch_id',
         'warehouse_id',
+        'condition_status',
         'person_responsible',
         'opname_date',
         'status',
@@ -118,6 +119,11 @@ class StockOpname extends Model
     }
 
     // Accessors
+    public function getConditionLabelAttribute(): string
+    {
+        return \App\Services\Warehouse\StockOpnameConditionService::label($this->condition_status);
+    }
+
     public function getStatusTextAttribute()
     {
         $statuses = [

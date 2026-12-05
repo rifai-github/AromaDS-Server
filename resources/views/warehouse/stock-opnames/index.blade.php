@@ -770,6 +770,7 @@
                         <th data-column="opname_no">Opname Number</th>
                         <th data-column="branch__name">Branch</th>
                         <th data-column="warehouse__name">Warehouse</th>
+                        <th data-no-filter>Kondisi Barang</th>
                         <th data-column="personResponsible__name">Person Responsible</th>
                         <th data-column="opname_date" data-type="date">Opname Date</th>
                         <th data-column="status">Status</th>
@@ -792,6 +793,7 @@
                         <td class="font-medium">{{ $opname->opname_no ?? '-' }}</td>
                         <td>{{ $opname->branch->name ?? '-' }}</td>
                         <td>{{ $opname->warehouse->name ?? '-' }}</td>
+                        <td>{{ $opname->condition_status ? $opname->condition_label : '-' }}</td>
                         <td>{{ $opname->personResponsible->name ?? '-' }}</td>
                         <td>{{ $opname->opname_date ? \Carbon\Carbon::parse($opname->opname_date)->format('d/M/Y') : '-' }}</td>
                         <td>
@@ -840,7 +842,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="{{ $canDeleteStockOpname ? 13 : 12 }}" class="p-8 text-center">
+                        <td colspan="{{ $canDeleteStockOpname ? 14 : 13 }}" class="p-8 text-center">
                             <div class="text-gray-600">
                                 <i class="fas fa-inbox text-4xl mb-3"></i>
                                 <p class="text-lg">No stock opnames found</p>
@@ -890,11 +892,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 19.5c-.77.833.192 2.5 1.732 2.5z"></path>
             </svg>
         </div>
-        <h3 class="delete-modal-title">Sembunyikan Stock Opname</h3>
-        <p class="delete-modal-description" id="deleteMessage">Apakah kamu yakin ingin menyembunyikan stock opname ini? Tindakan ini masih bisa dibatalkan nanti.</p>
+        <h3 class="delete-modal-title">Hapus Data</h3>
+        <p class="delete-modal-description" id="deleteMessage">Apakah Anda yakin hapus 1 data ini?</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Sembunyikan</button>
+            <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
         </div>
     </div>
 </div>
@@ -908,7 +910,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Ups... Terjadi Kendala</h3>
-        <p class="delete-modal-description" id="errorMessage">Stock opname belum berhasil disembunyikan. Silakan coba lagi.</p>
+        <p class="delete-modal-description" id="errorMessage">Data gagal dihapus. Silakan coba lagi.</p>
         <div class="delete-modal-buttons">
             <button class="btn btn-cancel" onclick="closeErrorModal()">Tutup</button>
             <button class="btn btn-hide" onclick="retryDelete()">Coba Lagi</button>
@@ -925,7 +927,7 @@
             </svg>
         </div>
         <h3 class="delete-modal-title">Berhasil</h3>
-        <p class="delete-modal-description" id="successMessage">Stock opname berhasil disembunyikan.</p>
+        <p class="delete-modal-description" id="successMessage">Data berhasil dihapus.</p>
     </div>
 </div>
 
@@ -1018,6 +1020,16 @@ function openCreateModal() {
                     <div class="form-group">
                         <label class="form-label">Opname Date *</label>
                         <input type="date" name="opname_date" class="form-input" value="${new Date().toISOString().split('T')[0]}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Kondisi Barang *</label>
+                        <select name="condition_status" class="form-input" required>
+                            <option value="">Pilih Kondisi</option>
+                            <option value="new">Baru</option>
+                            <option value="second_ready">Bekas</option>
+                            <option value="damaged">Rusak</option>
+                        </select>
+                        <p class="text-sm text-gray-500 mt-1">Opname dilakukan per kondisi. Bekas &amp; Rusak hanya unit ber-SN; barang tanpa SN unit dihitung di opname Baru.</p>
                     </div>
                 </div>
                 <div class="form-group mt-4">
@@ -1157,6 +1169,10 @@ function openViewModal(id) {
                         <div class="detail-item">
                             <label class="form-label">Opname Date</label>
                             <p class="detail-value">${data.data.opname_date ? new Date(data.data.opname_date).toLocaleDateString('id-ID') : '-'}</p>
+                        </div>
+                        <div class="detail-item">
+                            <label class="form-label">Kondisi Barang</label>
+                            <p class="detail-value">${({new: 'Baru', second_ready: 'Bekas', damaged: 'Rusak'})[data.data.condition_status] || '-'}</p>
                         </div>
                     </div>
                 </div>
@@ -1330,9 +1346,7 @@ function openDeleteModal(id = null) {
     }
     
     const count = selectedIdsForRetry.length;
-    const message = count === 1 
-        ? 'Apakah Anda yakin ingin menyembunyikan stock opname ini? Tindakan ini masih bisa dibatalkan nanti.'
-        : `Apakah Anda yakin ingin menyembunyikan ${count} stock opname? Tindakan ini masih bisa dibatalkan nanti.`;
+    const message = `Apakah Anda yakin hapus ${count} data ini?`;
     
     document.getElementById('deleteMessage').textContent = message;
     document.getElementById('deleteModalOverlay').classList.add('show');
@@ -1353,7 +1367,7 @@ async function parseJsonResponse(response) {
 
     const text = await response.text();
     if (response.status === 403) {
-        return { success: false, message: 'Anda tidak memiliki akses untuk menghapus/menyembunyikan stock opname.' };
+        return { success: false, message: 'Anda tidak memiliki akses untuk menghapus stock opname.' };
     }
     if (response.status === 419) {
         return { success: false, message: 'Sesi halaman sudah berakhir. Silakan refresh halaman lalu coba lagi.' };
@@ -1361,7 +1375,7 @@ async function parseJsonResponse(response) {
 
     return {
         success: false,
-        message: text ? `Stock opname belum berhasil disembunyikan. Server mengembalikan status ${response.status}.` : 'Stock opname belum berhasil disembunyikan.'
+        message: text ? `Data gagal dihapus. Server mengembalikan status ${response.status}.` : 'Data gagal dihapus. Silakan coba lagi.'
     };
 }
 
@@ -1369,7 +1383,7 @@ function confirmDelete() {
     closeDeleteModal();
 
     if (!canDeleteStockOpname) {
-        showErrorModal('Anda tidak memiliki akses untuk menghapus/menyembunyikan stock opname.');
+        showErrorModal('Anda tidak memiliki akses untuk menghapus stock opname.');
         return;
     }
     
@@ -1387,7 +1401,7 @@ function confirmDelete() {
         if (result.success) {
             showSuccessModal(result.count);
         } else {
-            showErrorModal(result.message || 'Stock opname belum berhasil disembunyikan.');
+            showErrorModal(result.message || 'Data gagal dihapus. Silakan coba lagi.');
         }
     })
     .catch(error => {
@@ -1399,13 +1413,13 @@ function confirmDelete() {
 // Bulk operations
 function deleteSelected() {
     if (!canDeleteStockOpname) {
-        showErrorModal('Anda tidak memiliki akses untuk menghapus/menyembunyikan stock opname.');
+        showErrorModal('Anda tidak memiliki akses untuk menghapus stock opname.');
         return;
     }
 
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Pilih minimal satu stock opname yang ingin disembunyikan.');
+        showWarningDialog('Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -1415,9 +1429,7 @@ function deleteSelected() {
 
 // Success Modal functions
 function showSuccessModal(count) {
-    const message = count === 1 
-        ? 'Stock opname berhasil disembunyikan.'
-        : `${count} stock opname berhasil disembunyikan.`;
+    const message = `${count} data berhasil dihapus.`;
     
     document.getElementById('successMessage').textContent = message;
     document.getElementById('successModalOverlay').classList.add('show');
@@ -1441,7 +1453,7 @@ function closeSuccessModal() {
 
 // Error Modal functions
 function showErrorModal(message) {
-    document.getElementById('errorMessage').textContent = message || 'Stock opname tidak berhasil disembunyikan. Silakan coba lagi.';
+    document.getElementById('errorMessage').textContent = message || 'Data gagal dihapus. Silakan coba lagi.';
     document.getElementById('errorModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
 }
@@ -1659,8 +1671,13 @@ function createStockAdjustment(id) {
         .then(response => response.json())
         .then(result => {
             if (result.status === 'success') {
-                showSuccessDialog('Berhasil', 'Stock Adjustment berhasil dibuat. Anda akan diarahkan ke halaman stock adjustment.');
-                window.location.href = '/warehouse/stock-adjustments';
+                if (result.data && result.data.adjustment_id) {
+                    showSuccessDialog('Berhasil', (result.message || 'Stock Adjustment berhasil dibuat.') + ' Anda akan diarahkan ke halaman stock adjustment.');
+                    window.location.href = '/warehouse/stock-adjustments';
+                } else {
+                    showSuccessDialog('Berhasil', result.message || 'Selesai.');
+                    setTimeout(() => window.location.reload(), 1500);
+                }
             } else {
                 showErrorDialog('Gagal', result.message);
             }

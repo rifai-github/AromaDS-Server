@@ -120,6 +120,10 @@
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Warehouse</div>
                             <div style="font-size: 1rem; color: #212529;">{{ $stockOpname->warehouse->name ?? '-' }}</div>
                         </div>
+                        <div>
+                            <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Kondisi Barang</div>
+                            <div style="font-size: 1rem; color: #212529;">{{ $stockOpname->condition_status ? $stockOpname->condition_label : '-' }}</div>
+                        </div>
 
                         <!-- Row 2 -->
                         <div>
@@ -202,6 +206,13 @@
                                     <div style="font-size: 0.8rem; color: #64748b;">
                                         {{ $stockOpname->branch->name ?? '-' }}
                                     </div>
+                                    @if($stockOpname->condition_status)
+                                    <div style="margin-top: 4px;">
+                                        <span style="display: inline-block; padding: 2px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 700; background: {{ $stockOpname->condition_status === 'damaged' ? '#fee2e2' : ($stockOpname->condition_status === 'second_ready' ? '#fef3c7' : '#dcfce7') }}; color: {{ $stockOpname->condition_status === 'damaged' ? '#b91c1c' : ($stockOpname->condition_status === 'second_ready' ? '#92400e' : '#166534') }};">
+                                            Kondisi: {{ $stockOpname->condition_label }}
+                                        </span>
+                                    </div>
+                                    @endif
                                 </div>
                             </div>
                         </div>
@@ -1036,7 +1047,7 @@
             .then(response => response.json())
             .then(data => {
                 if(data.status === 'success') {
-                    showSuccessDialog('Berhasil', 'Stock Adjustment berhasil dibuat. ID: ' + (data.data?.adjustment_number || 'N/A'));
+                    showSuccessDialog('Berhasil', data.message || ('Stock Adjustment berhasil dibuat. ID: ' + (data.data?.adjustment_number || 'N/A')));
                     window.location.reload();
                 } else {
                     showErrorDialog('Gagal', 'Stock Adjustment tidak berhasil dibuat: ' + (data.message || 'Unknown error'));
