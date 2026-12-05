@@ -1,0 +1,245 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\Warehouse\InventoryRequestController;
+use App\Models\InventoryRequest;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * Tim 6 Des 2026: stok gudang pusat (Logistik HO) berkurang saat Complete Issue di Inventory
+ * Request (kolom Issued), bukan saat kolom Received terisi dari Inventory Receiving.
+ */
+class InventoryRequestIssueStockTest extends TestCase
+{
+    private const HO = 10;
+    private const OLD_HO = 11;
+    private const BRANCH_WH = 20;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Schema::create('branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('warehouses', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->foreignId('branch_id')->nullable();
+            $table->boolean('is_center')->default(false);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('warehouse_products', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('warehouse_id');
+            $table->foreignId('master_product_id');
+            $table->decimal('quantity', 12, 2)->default(0);
+            $table->foreignId('created_by')->nullable();
+            $table->foreignId('updated_by')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('inventory_movements', function (Blueprint $table) {
+            $table->id();
+            $table->string('movement_no')->nullable();
+            $table->string('movement_type');
+            $table->foreignId('warehouse_id');
+            $table->foreignId('master_product_id');
+            $table->integer('quantity');
+            $table->decimal('unit_price', 12, 2)->nullable();
+            $table->decimal('total_value', 12, 2)->nullable();
+            $table->date('movement_date')->nullable();
+            $table->string('reference_no')->nullable();
+            $table->string('reference_type')->nullable();
+            $table->text('notes')->nullable();
+            $table->foreignId('created_by')->nullable();
+            $table->foreignId('updated_by')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('inventory_requests', function (Blueprint $table) {
+            $table->id();
+            $table->string('request_number')->nullable();
+            $table->foreignId('warehouse_id')->nullable();
+            $table->foreignId('source_warehouse_id')->nullable();
+            $table->foreignId('branch_id')->nullable();
+            $table->string('status')->default('draft');
+            $table->timestamp('processed_date')->nullable();
+            $table->timestamp('completed_at')->nullable();
+            $table->foreignId('created_by')->nullable();
+            $table->foreignId('updated_by')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('inventory_request_items', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('inventory_request_id');
+            $table->foreignId('master_product_id')->nullable();
+            $table->decimal('quantity', 10, 2)->default(1);
+            $table->decimal('approved_qty', 10, 2)->nullable();
+            $table->decimal('issued_qty', 10, 2)->nullable();
+            $table->decimal('received_qty', 10, 2)->nullable();
+            $table->decimal('returned_qty', 10, 2)->nullable();
+            $table->text('notes')->nullable();
+            $table->foreignId('created_by')->nullable();
+            $table->foreignId('updated_by')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('master_products', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        $now = now();
+        DB::table('branches')->insert([
+            ['id' => 1, 'name' => 'TEST PUSAT', 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 2, 'name' => 'BSD-PUSAT', 'deleted_at' => $now, 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 3, 'name' => 'Planet Mars', 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        DB::table('warehouses')->insert([
+            ['id' => self::HO, 'name' => 'Gudang TEST PUSAT', 'branch_id' => 1, 'is_center' => true, 'is_active' => true],
+            ['id' => self::OLD_HO, 'name' => 'Gudang BSD-PUSAT', 'branch_id' => 2, 'is_center' => true, 'is_active' => true],
+            ['id' => self::BRANCH_WH, 'name' => 'Warehouse Mars', 'branch_id' => 3, 'is_center' => false, 'is_active' => true],
+        ]);
+        DB::table('master_products')->insert([
+            ['id' => 1, 'name' => 'Refill Amberwood 250 ml'],
+            ['id' => 2, 'name' => 'Baterai AA'],
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (['inventory_request_items', 'inventory_requests', 'inventory_movements', 'warehouse_products', 'warehouses', 'branches', 'master_products'] as $table) {
+            Schema::dropIfExists($table);
+        }
+
+        parent::tearDown();
+    }
+
+    private function makeApprovedRequest(array $items): InventoryRequest
+    {
+        $id = DB::table('inventory_requests')->insertGetId([
+            'request_number' => 'MARS-IRQ/26-12/0011',
+            'warehouse_id' => self::BRANCH_WH,
+            'branch_id' => 3,
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        foreach ($items as $productId => [$approved, $issued]) {
+            DB::table('inventory_request_items')->insert([
+                'inventory_request_id' => $id,
+                'master_product_id' => $productId,
+                'quantity' => $approved,
+                'approved_qty' => $approved,
+                'issued_qty' => $issued,
+            ]);
+        }
+
+        return InventoryRequest::findOrFail($id);
+    }
+
+    private function stock(int $warehouseId, int $productId): ?float
+    {
+        $qty = DB::table('warehouse_products')->where('warehouse_id', $warehouseId)->where('master_product_id', $productId)->value('quantity');
+
+        return $qty === null ? null : (float) $qty;
+    }
+
+    private function completeIssue(InventoryRequest $inventoryRequest, array $input = [])
+    {
+        return app(InventoryRequestController::class)->completeIssue(Request::create('/', 'POST', $input), $inventoryRequest);
+    }
+
+    public function test_complete_issue_decreases_head_office_stock_and_not_the_branch(): void
+    {
+        DB::table('warehouse_products')->insert([
+            ['warehouse_id' => self::HO, 'master_product_id' => 1, 'quantity' => 10],
+            ['warehouse_id' => self::HO, 'master_product_id' => 2, 'quantity' => 5],
+        ]);
+        // Issued 3 diisi manual; baterai masih kosong lalu diisi otomatis = approved (2).
+        $request = $this->makeApprovedRequest([1 => [4, 3], 2 => [2, null]]);
+
+        $response = $this->completeIssue($request);
+
+        $this->assertSame('issued', $request->fresh()->status, session('error') ?? '');
+        $this->assertSame(self::HO, (int) $request->fresh()->source_warehouse_id, 'Satu-satunya gudang pusat aktif dipakai otomatis');
+        $this->assertSame(7.0, $this->stock(self::HO, 1));
+        $this->assertSame(3.0, $this->stock(self::HO, 2));
+        $this->assertNull($this->stock(self::BRANCH_WH, 1), 'Gudang penerima baru bertambah saat Receiving complete');
+
+        $movements = DB::table('inventory_movements')->orderBy('master_product_id')->get();
+        $this->assertCount(2, $movements);
+        $this->assertSame('out', $movements[0]->movement_type);
+        $this->assertSame(-3, (int) $movements[0]->quantity);
+        $this->assertSame('inventory_request', $movements[0]->reference_type);
+        $this->assertSame('MARS-IRQ/26-12/0011', $movements[0]->reference_no);
+        $this->assertStringContainsString('dikurangi', session('success'));
+    }
+
+    public function test_insufficient_head_office_stock_blocks_complete_issue_without_partial_changes(): void
+    {
+        DB::table('warehouse_products')->insert([
+            ['warehouse_id' => self::HO, 'master_product_id' => 1, 'quantity' => 10],
+            ['warehouse_id' => self::HO, 'master_product_id' => 2, 'quantity' => 1],
+        ]);
+        $request = $this->makeApprovedRequest([1 => [3, 3], 2 => [2, 2]]);
+
+        $this->completeIssue($request);
+
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertStringContainsString('Baterai AA (butuh 2, tersedia 1)', session('error'));
+        $this->assertSame(10.0, $this->stock(self::HO, 1), 'Item lain tidak ikut berkurang');
+        $this->assertSame(0, DB::table('inventory_movements')->count());
+    }
+
+    public function test_source_must_be_an_active_center_warehouse_and_is_required_when_ambiguous(): void
+    {
+        // Gudang pusat kedua yang cabangnya masih aktif membuat pilihan wajib.
+        DB::table('branches')->where('id', 2)->update(['deleted_at' => null]);
+        DB::table('warehouse_products')->insert([
+            ['warehouse_id' => self::OLD_HO, 'master_product_id' => 1, 'quantity' => 4],
+        ]);
+        $request = $this->makeApprovedRequest([1 => [2, 2]]);
+
+        $this->completeIssue($request);
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertStringContainsString('Pilih Gudang Asal', session('error'));
+
+        $this->completeIssue($request, ['source_warehouse_id' => self::BRANCH_WH]);
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertStringContainsString('Gudang Pusat yang aktif', session('error'));
+
+        $this->completeIssue($request, ['source_warehouse_id' => self::OLD_HO]);
+        $this->assertSame('issued', $request->fresh()->status);
+        $this->assertSame(2.0, $this->stock(self::OLD_HO, 1));
+    }
+
+    public function test_center_warehouse_of_deleted_branch_is_not_offered(): void
+    {
+        $request = $this->makeApprovedRequest([1 => [1, 1]]);
+        $ids = app(\App\Services\Warehouse\InventoryRequestStockService::class)
+            ->eligibleSourceWarehouses($request)->pluck('id')->all();
+
+        $this->assertSame([self::HO], $ids);
+    }
+}

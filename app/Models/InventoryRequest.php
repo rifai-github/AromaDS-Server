@@ -17,6 +17,7 @@ class InventoryRequest extends Model
     protected $fillable = [
         'request_number',
         'warehouse_id',
+        'source_warehouse_id',
         'branch_id',
         'requested_by',
         'request_date',
@@ -53,6 +54,14 @@ class InventoryRequest extends Model
     public function warehouse(): BelongsTo
     {
         return $this->belongsTo(Warehouse::class);
+    }
+
+    /**
+     * Gudang asal (gudang pusat / Logistik HO) yang stoknya dikurangi saat Complete Issue.
+     */
+    public function sourceWarehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'source_warehouse_id');
     }
 
     /**

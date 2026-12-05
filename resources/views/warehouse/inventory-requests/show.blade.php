@@ -140,7 +140,19 @@
                             </h3>
                             
                             @if($requestData->status === 'approved' && $requestData->warehouse_id)
-                            <div class="mt-2">
+                            <div class="mt-2 d-flex align-items-center justify-content-center" style="gap: 8px; flex-wrap: wrap;">
+                                {{-- Tim 6 Des 2026: stok Gudang Asal (gudang pusat) berkurang saat Complete Issue. --}}
+                                @if($tracksSourceWarehouse ?? false)
+                                <label for="sourceWarehouseSelect" style="font-size: 0.8rem; color: #dbeafe; margin: 0;">Gudang Asal</label>
+                                <select id="sourceWarehouseSelect" class="form-select form-select-sm" style="width: auto; min-width: 180px;">
+                                    @if(($sourceWarehouseOptions ?? collect())->count() !== 1)
+                                    <option value="">-- Pilih Gudang Pusat --</option>
+                                    @endif
+                                    @foreach(($sourceWarehouseOptions ?? collect()) as $sourceOption)
+                                    <option value="{{ $sourceOption->id }}">{{ $sourceOption->name }}</option>
+                                    @endforeach
+                                </select>
+                                @endif
                                 <button type="button" class="btn btn-sm" 
                                     style="background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; font-weight: 600; border-radius: 6px; padding: 4px 12px; transition: all 0.2s;"
                                     onclick="confirmActionWithAutoFill('{{ route('warehouse.inventory-requests.complete-issue', $requestData->id) }}', 'Complete Issue', 'Apakah Anda ingin mengisi otomatis semua Qty Issued yang kosong sesuai Approved Qty?')">
@@ -246,6 +258,9 @@
                         <div>
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Warehouse</div>
                             <div style="font-size: 1rem; color: #212529;">{{ $requestData->warehouse?->name ?? 'Belum ditentukan' }}</div>
+                            @if(($tracksSourceWarehouse ?? false) && $requestData->sourceWarehouse)
+                            <div style="font-size: 0.8rem; color: #6c757d; margin-top: 0.25rem;">Gudang Asal: <strong>{{ $requestData->sourceWarehouse->name }}</strong></div>
+                            @endif
                         </div>
                         <div>
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Diajukan Oleh</div>
@@ -699,6 +714,18 @@ function updateBulkActionUI() {
 }
 
 async function confirmActionWithAutoFill(url, actionName, autoFillMessage) {
+    // Tim 6 Des 2026: Complete Issue mengurangi stok Gudang Asal, jadi gudangnya wajib dipilih.
+    const sourceSelect = document.getElementById('sourceWarehouseSelect');
+    const sourceWarehouseId = (actionName === 'Complete Issue' && sourceSelect) ? sourceSelect.value : '';
+    if (actionName === 'Complete Issue' && sourceSelect && !sourceWarehouseId) {
+        if (typeof showErrorDialog === 'function') {
+            showErrorDialog(sourceSelect.options.length <= 1
+                ? 'Belum ada Gudang Pusat yang aktif. Tandai gudang Logistik HO sebagai Gudang Pusat di Master Warehouse dulu.'
+                : 'Pilih Gudang Asal (Gudang Pusat) yang stoknya akan dikurangi.', 'Gudang Asal belum dipilih');
+        }
+        sourceSelect.focus();
+        return;
+    }
     const checkedBoxes = document.querySelectorAll('.item-checkbox:checked');
     const allQtyInputs = Array.from(document.querySelectorAll('.qty-input'));
     const emptyFields = allQtyInputs.filter(input => !input.value || input.value == '0');
@@ -766,6 +793,14 @@ async function confirmActionWithAutoFill(url, actionName, autoFillMessage) {
     csrfToken.name = '_token';
     csrfToken.value = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     form.appendChild(csrfToken);
+
+    if (sourceWarehouseId) {
+        const sourceInput = document.createElement('input');
+        sourceInput.type = 'hidden';
+        sourceInput.name = 'source_warehouse_id';
+        sourceInput.value = sourceWarehouseId;
+        form.appendChild(sourceInput);
+    }
 
     if (useAutoFill) {
         const autoFillInput = document.createElement('input');

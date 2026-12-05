@@ -408,9 +408,19 @@ class InventoryRequestController extends Controller
             ]);
         }
 
+        $stockService = app(\App\Services\Warehouse\InventoryRequestStockService::class);
+        $tracksSourceWarehouse = $stockService::tracksSourceWarehouse();
+        if ($tracksSourceWarehouse) {
+            $inventoryRequest->load('sourceWarehouse');
+        }
+
         return view('warehouse.inventory-requests.show', [
             'requestData' => $inventoryRequest,
             'canApproveInventoryRequest' => $canApproveInventoryRequest,
+            'tracksSourceWarehouse' => $tracksSourceWarehouse,
+            'sourceWarehouseOptions' => $inventoryRequest->status === 'approved'
+                ? $stockService->eligibleSourceWarehouses($inventoryRequest)
+                : collect(),
         ]);
     }
 
@@ -907,14 +917,22 @@ class InventoryRequestController extends Controller
     /**
      * Complete issue - Logistik Pusat selesai mengisi Qty Issued
      */
-    public function completeIssue(InventoryRequest $inventoryRequest)
+    public function completeIssue(Request $request, InventoryRequest $inventoryRequest)
     {
         if ($inventoryRequest->status !== 'approved') {
             return back()->with('error', 'Hanya bisa complete issue untuk request yang sudah approved.');
         }
 
+        $stockService = app(\App\Services\Warehouse\InventoryRequestStockService::class);
+        $tracksSourceWarehouse = $stockService::tracksSourceWarehouse();
+
         try {
             DB::beginTransaction();
+
+            // Tim 6 Des 2026: stok gudang pusat berkurang di sini (kolom Issued), bukan saat Received.
+            $sourceWarehouse = $tracksSourceWarehouse
+                ? $stockService->resolveSourceWarehouse($inventoryRequest, $request->input('source_warehouse_id'))
+                : null;
 
             $this->mergeDuplicateRequestItems($inventoryRequest);
             $inventoryRequest->load(['items.product']);
@@ -952,14 +970,23 @@ class InventoryRequestController extends Controller
                 return back()->with('error', 'Semua item harus memiliki Qty Issued sebelum complete issue.');
             }
 
+            $stockMessage = '';
+            if ($sourceWarehouse) {
+                $issuedRows = $stockService->issueFromSource($inventoryRequest->fresh(['items.product', 'warehouse']), $sourceWarehouse);
+                $stockMessage = ' Stok '.$sourceWarehouse->name.' sudah dikurangi untuk '.count($issuedRows).' item.';
+            }
+
             $inventoryRequest->update([
                 'status' => 'issued',
                 'processed_date' => now(),
-            ]);
+            ] + ($sourceWarehouse ? ['source_warehouse_id' => $sourceWarehouse->id] : []));
 
             DB::commit();
 
-            return back()->with('success', 'Issue completed! Request siap untuk shipping.');
+            return back()->with('success', 'Issue completed! Request siap untuk shipping.'.$stockMessage);
+        } catch (\RuntimeException $e) {
+            DB::rollback();
+            return back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             DB::rollback();
             return back()->with('error', 'Failed to complete issue: ' . $e->getMessage());
