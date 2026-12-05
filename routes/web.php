@@ -2122,6 +2122,7 @@ Route::prefix('access-control')->name('access-control.')->middleware(['auth'])->
     Route::post('/users/{user}/toggle-multi-login', [AccessControlController::class, 'toggleMultiLogin'])->name('toggle-multi-login')->middleware('permission:access-control.update,system.access-control.update');
     Route::post('/users/{user}/toggle-freeze', [AccessControlController::class, 'toggleFreeze'])->name('toggle-freeze')->middleware('permission:access-control.update,system.access-control.update');
     Route::post('/users/{user}/toggle-screenshot', [AccessControlController::class, 'toggleScreenshot'])->name('toggle-screenshot')->middleware('permission:access-control.update,system.access-control.update');
+    Route::post('/screen-protection', [AccessControlController::class, 'setScreenProtection'])->name('screen-protection')->middleware('permission:access-control.update,system.access-control.update');
 });
 
 // File Management Routes

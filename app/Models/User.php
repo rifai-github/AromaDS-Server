@@ -1294,6 +1294,11 @@ class User extends Authenticatable
      */
     public function canTakeScreenshot()
     {
+        // Tim 6 Des 2026: proteksi bisa dilepas sementara untuk semua user dari Hirarki Data.
+        if (app(\App\Services\ScreenProtectionService::class)->isReleased()) {
+            return true;
+        }
+
         return (bool) ($this->screenshot_allowed ?? false);
     }
 

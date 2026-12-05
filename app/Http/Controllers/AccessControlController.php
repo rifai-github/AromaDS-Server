@@ -114,7 +114,9 @@ class AccessControlController extends Controller
                 ->get(['id', 'name', 'code']);
         });
 
-        return view('access-control.index', compact('users', 'allUsers', 'allBranches', 'userRolesMap', 'accessLevelDetailsMap'));
+        $screenProtection = app(\App\Services\ScreenProtectionService::class)->state();
+
+        return view('access-control.index', compact('users', 'allUsers', 'allBranches', 'userRolesMap', 'accessLevelDetailsMap', 'screenProtection'));
     }
 
     /**
@@ -474,6 +476,26 @@ class AccessControlController extends Controller
                 'message' => 'Gagal mengubah status freeze: '.$e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Tim 6 Des 2026: lepas / aktifkan lagi proteksi layar untuk SEMUA user sekaligus.
+     * Izin per user tidak diubah, jadi saat diaktifkan lagi proteksinya kembali seperti semula.
+     */
+    public function setScreenProtection(Request $request)
+    {
+        $request->validate(['released' => 'required|boolean']);
+        $released = $request->boolean('released');
+
+        app(\App\Services\ScreenProtectionService::class)->setReleased($released, auth()->user()?->name);
+
+        return response()->json([
+            'success' => true,
+            'released' => $released,
+            'message' => $released
+                ? 'Proteksi dilepas. Semua user sekarang bisa screenshot, klik kanan, dan copy.'
+                : 'Proteksi diaktifkan lagi untuk user yang terproteksi.',
+        ]);
     }
 
     /**

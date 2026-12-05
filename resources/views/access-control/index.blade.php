@@ -278,6 +278,34 @@
             </div>
         </div>
 
+        {{-- Tim 6 Des 2026: saklar global proteksi layar (screenshot, klik kanan, copy). --}}
+        @php
+            $protectionReleased = (bool) ($screenProtection['released'] ?? false);
+            $canManageProtection = auth()->user()?->hasAnyPermission(['access-control.update', 'system.access-control.update'])
+                || auth()->user()?->hasRole('Admin')
+                || auth()->user()?->hasRoleStartingWith('Management');
+        @endphp
+        <div id="screenProtectionBanner" style="margin: 0 0 16px; padding: 12px 16px; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: {{ $protectionReleased ? '#fef3c7' : '#ecfdf5' }}; border: 1px solid {{ $protectionReleased ? '#f59e0b' : '#10b981' }};">
+            <div style="font-size: 14px; color: #1f2937;">
+                @if($protectionReleased)
+                    <strong><i class="fas fa-unlock"></i> Proteksi sedang DILEPAS untuk semua user.</strong>
+                    Semua user bisa screenshot, klik kanan, dan copy.
+                @else
+                    <strong><i class="fas fa-shield-alt"></i> Proteksi aktif.</strong>
+                    User berstatus Disallow tidak bisa screenshot, klik kanan, dan copy.
+                @endif
+                @if(!empty($screenProtection['note']))
+                    <div style="font-size: 12px; color: #6b7280; margin-top: 2px;">{{ $screenProtection['note'] }}</div>
+                @endif
+            </div>
+            @if($canManageProtection)
+            <button type="button" id="screenProtectionToggle" class="btn btn-sm {{ $protectionReleased ? 'btn-success' : 'btn-warning' }}" data-released="{{ $protectionReleased ? '1' : '0' }}">
+                <i class="fas fa-{{ $protectionReleased ? 'lock' : 'unlock' }}"></i>
+                {{ $protectionReleased ? 'Aktifkan Lagi Proteksi' : 'Lepas Proteksi Semua User' }}
+            </button>
+            @endif
+        </div>
+
         @php
             $activeServerFilters = collect(request()->input('filter', []))->filter(fn ($value) => filled($value));
         @endphp
@@ -388,7 +416,8 @@
                                     @php
                                         $requiresMultiLogin = $user->requiresMultiLogin();
                                         $isAlwaysAllowedScreenshot = $user->isAlwaysAllowedScreenshot();
-                                        $screenshotAllowed = $user->canTakeScreenshot();
+                                        // Tombol per user menampilkan izin miliknya sendiri, bukan efek saklar global.
+                                        $screenshotAllowed = (bool) $user->screenshot_allowed;
                                     @endphp
                                     
                                     <button class="btn btn-{{ $user->multi_login ? 'info' : 'secondary' }} btn-sm toggle-multi-login {{ $requiresMultiLogin ? 'disabled' : '' }}" 
@@ -517,7 +546,8 @@ var accessControlRoutes = {
     summary: @json(route('access-control.users.summary', ['user' => '__USER_ID__'])),
     toggleMultiLogin: @json(route('access-control.users.toggle-multi-login', ['user' => '__USER_ID__'])),
     toggleFreeze: @json(route('access-control.users.toggle-freeze', ['user' => '__USER_ID__'])),
-    toggleScreenshot: @json(route('access-control.users.toggle-screenshot', ['user' => '__USER_ID__']))
+    toggleScreenshot: @json(route('access-control.users.toggle-screenshot', ['user' => '__USER_ID__'])),
+    screenProtection: @json(route('access-control.screen-protection'))
 };
 
 function routeFor(template, userId) {
@@ -1134,6 +1164,21 @@ $(document).ready(function() {
             $.post(routeFor(accessControlRoutes.toggleFreeze, userId), { _token: $('meta[name="csrf-token"]').attr('content') })
                 .done(function(res) { if (res.success) location.reload(); })
                 .fail(function() { showErrorDialog('Gagal', 'Status tidak berhasil diubah.'); });
+        });
+    });
+
+    $(document).on('click', '#screenProtectionToggle', function() {
+        var release = $(this).data('released') != 1;
+        var title = release ? 'Lepas Proteksi Semua User?' : 'Aktifkan Lagi Proteksi?';
+        var text = release
+            ? 'Semua user akan bisa screenshot, klik kanan, dan copy sampai proteksi diaktifkan lagi. Pengaturan per user tidak berubah.'
+            : 'User yang berstatus Disallow kembali tidak bisa screenshot, klik kanan, dan copy.';
+        showConfirmDialog(title, text, release ? 'Ya, lepas' : 'Ya, aktifkan', 'Batal').then(function(confirmed) {
+            if (!confirmed) return;
+
+            $.post(accessControlRoutes.screenProtection, { _token: $('meta[name="csrf-token"]').attr('content'), released: release ? 1 : 0 })
+                .done(function(res) { if (res.success) location.reload(); })
+                .fail(function() { showErrorDialog('Gagal', 'Proteksi tidak berhasil diubah.'); });
         });
     });
 
