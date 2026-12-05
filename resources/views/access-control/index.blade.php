@@ -1178,7 +1178,7 @@ $(document).ready(function() {
 
             $.post(accessControlRoutes.screenProtection, { _token: $('meta[name="csrf-token"]').attr('content'), released: release ? 1 : 0 })
                 .done(function(res) { if (res.success) location.reload(); })
-                .fail(function() { showErrorDialog('Gagal', 'Proteksi tidak berhasil diubah.'); });
+                .fail(function() { showErrorDialog('Proteksi tidak berhasil diubah.', 'Gagal'); });
         });
     });
 
