@@ -67,6 +67,16 @@ class InvoiceGenerationService
             $periodNumber = $this->parsePeriodNumber($rentalPeriod);
             $activeBillingGroups = $contract->billingGroups->where('is_active', true)->values();
 
+            if ($this->isRenewalContractWithoutBillingGroup($contract, $activeBillingGroups)) {
+                DB::rollBack();
+
+                return [
+                    'success' => false,
+                    'message' => 'Invoice belum dibuat: contract renewal belum punya Billing Group. Tambahkan Billing Group di tab Billing Group contract.',
+                    'missing_billing_group' => true,
+                ];
+            }
+
             // Check if the invoice trigger jobs for this rental period are completed.
             // Before Service: IR/install BA triggers invoice.
             // After Service: CSR/service BA triggers invoice.
@@ -2005,6 +2015,22 @@ class InvoiceGenerationService
     }
 
     /**
+     * Klien 6 Des 2026 (#27): contract renewal dibuat TANPA Billing Group (step BG dilewati,
+     * tidak menyalin BG kontrak lama). Selama BG belum ditambahkan, invoice otomatis ditahan
+     * (bukan dibuat tanpa BG); begitu BG ada, trigger berikutnya membuat invoice seperti biasa.
+     */
+    private function isRenewalContractWithoutBillingGroup(Contract $contract, $activeBillingGroups): bool
+    {
+        if (collect($activeBillingGroups)->isNotEmpty()) {
+            return false;
+        }
+
+        $contract->loadMissing('quotation');
+
+        return $contract->quotation?->quotation_type === 'renewal';
+    }
+
+    /**
      * Attempt to auto-generate invoice for a contract if conditions are met
      * (Real-time trigger for Job Completion)
      */
@@ -2017,6 +2043,12 @@ class InvoiceGenerationService
             }
 
             $activeBillingGroups = $contract->billingGroups->where('is_active', true)->values();
+
+            if ($this->isRenewalContractWithoutBillingGroup($contract, $activeBillingGroups)) {
+                Log::info("Real-time Invoice Trigger: skipped Contract {$contractId} - renewal contract has no Billing Group yet.");
+
+                return;
+            }
 
             // Get all rental periods for this contract
             $periods = $this->getRentalPeriodsForContract($contractId);

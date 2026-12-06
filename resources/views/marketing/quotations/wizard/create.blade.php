@@ -775,6 +775,31 @@
                                                 <div class="invalid-feedback"></div>
                                             </div>
                                         </div>
+                                        {{-- Klien 6 Des 2026 (#25): SQ Renewal boleh menggabung lebih dari satu kontrak lama. --}}
+                                        @php
+                                            $additionalRenewalContracts = isset($quotation) && $quotation->quotation_type === 'renewal'
+                                                ? \App\Models\Contract::withoutGlobalScopes()
+                                                    ->with('customer:id,name')
+                                                    ->whereIn('id', $quotation->additionalRenewalSourceContractIds())
+                                                    ->get()
+                                                : collect();
+                                        @endphp
+                                        <div class="col-md-12">
+                                            <div class="form-group">
+                                                <label for="additional_renewal_contract_ids" class="form-label">
+                                                    Gabung Contract Lain <small class="text-muted">(opsional)</small>
+                                                </label>
+                                                <select class="form-control" id="additional_renewal_contract_ids" name="additional_renewal_contract_ids[]" multiple>
+                                                    @foreach($additionalRenewalContracts as $additionalRenewalContract)
+                                                        <option value="{{ $additionalRenewalContract->id }}" selected>{{ $additionalRenewalContract->contract_number }} - {{ $additionalRenewalContract->customer->name ?? '' }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <small class="form-text text-muted">
+                                                    Contract lain milik customer yang sama yang ikut diperbarui di SQ ini. Ruangan/rental yang unitnya masih terpasang ikut ditarik; contract lama dibatalkan saat contract renewal disetujui.
+                                                </small>
+                                                <div class="invalid-feedback"></div>
+                                            </div>
+                                        </div>
                                     </div>
 
                                     <div class="row">
@@ -2242,6 +2267,117 @@ $(document).ready(function() {
 
     initializeExistingContractSearch();
 
+    // ===== Klien 6 Des 2026 (#25): gabung lebih dari satu contract lama dalam satu SQ Renewal =====
+    function getAdditionalRenewalContractIds() {
+        const primaryId = String($('#existing_contract_id').val() || '');
+        return ($('#additional_renewal_contract_ids').val() || [])
+            .map(String)
+            .filter(id => id && id !== primaryId);
+    }
+
+    function getAdditionalRenewalContractOptions() {
+        return $('#additional_renewal_contract_ids option:selected').map(function() {
+            return { id: $(this).val(), text: $(this).text() };
+        }).get();
+    }
+
+    function setAdditionalRenewalContractOptions(options) {
+        const select = $('#additional_renewal_contract_ids');
+        if (!select.length) {
+            return;
+        }
+
+        select.find('option').remove();
+        (options || []).forEach(function(option) {
+            if (option && option.id) {
+                select.append(new Option(option.text || option.id, option.id, true, true));
+            }
+        });
+        select.trigger('change.select2');
+    }
+
+    function renewalContractDataUrl(contractId) {
+        const params = new URLSearchParams();
+        getAdditionalRenewalContractIds().forEach(id => params.append('additional_contract_ids[]', id));
+        const query = params.toString();
+        return `/marketing/contract-renewals/${contractId}/for-renewal` + (query ? `?${query}` : '');
+    }
+
+    function initializeAdditionalRenewalContractSearch() {
+        const select = $('#additional_renewal_contract_ids');
+
+        if (!select.length || typeof $.fn.select2 !== 'function') {
+            return;
+        }
+
+        if (select.hasClass('select2-hidden-accessible')) {
+            select.select2('destroy');
+        }
+
+        select.select2({
+            placeholder: 'Pilih contract lain customer yang sama (opsional)...',
+            allowClear: true,
+            width: '100%',
+            dropdownParent: $('body'),
+            minimumInputLength: 0,
+            ajax: {
+                url: '{{ route("marketing.contract-renewals.eligible-contracts") }}',
+                dataType: 'json',
+                delay: 300,
+                data: function (params) {
+                    const customerId = window.renewalContractData?.customer?.id
+                        || window.renewalContractData?.customer_id
+                        || '';
+                    return {
+                        q: params.term || '',
+                        customer_id: customerId,
+                        exclude_ids: [$('#existing_contract_id').val()].concat(getAdditionalRenewalContractIds()).filter(Boolean)
+                    };
+                },
+                processResults: function (response) {
+                    const contracts = Array.isArray(response.data)
+                        ? response.data
+                        : Object.values(response.data || {});
+
+                    return {
+                        results: contracts.map(function (contract) {
+                            return {
+                                id: contract.id,
+                                text: `${contract.contract_number} - ${contract.customer_name || ''}`,
+                                disabled: contract.eligible === false
+                            };
+                        })
+                    };
+                },
+                cache: false
+            },
+            language: {
+                searching: () => 'Mencari contract...',
+                noResults: () => 'Tidak ada contract lain untuk customer ini'
+            }
+        });
+    }
+
+    initializeAdditionalRenewalContractSearch();
+
+    // Ganti contract utama = mulai ulang daftar gabungan (bisa beda customer).
+    $('#existing_contract_id').on('select2:selecting select2:clear', function() {
+        setAdditionalRenewalContractOptions([]);
+    });
+
+    // Tambah/hapus contract gabungan: muat ulang ruangan & rental dari SEMUA contract terpilih.
+    $('#additional_renewal_contract_ids').on('select2:select select2:unselect', function() {
+        const primaryId = $('#existing_contract_id').val();
+        if (!primaryId) {
+            setAdditionalRenewalContractOptions([]);
+            Swal.fire({ icon: 'warning', title: 'Pilih contract utama dulu', text: 'Pilih Existing Contract sebelum menggabung contract lain.' });
+            return;
+        }
+
+        saveStep1Data();
+        loadContractDataForRenewal(primaryId, {});
+    });
+
     function keepExistingContractSelection(contractData) {
         if (!contractData || !contractData.contract_id) {
             return;
@@ -2609,6 +2745,7 @@ $(document).ready(function() {
             quotation_date: $('#quotation_date').val(),
             quotation_type: $('#quotation_type').val(),
             existing_contract_id: $('#existing_contract_id').val(),
+            additional_renewal_contracts: getAdditionalRenewalContractOptions(),
             rental_period: $('#rental_period').val(),
             rental_unit: $('#rental_unit').val(),
             payment_method: $('#payment_method').val(),
@@ -2645,6 +2782,11 @@ $(document).ready(function() {
                 if (data.quotation_type) {
                     $('#quotation_type').val(data.quotation_type);
                     console.log('✓ Restored quotation_type:', data.quotation_type);
+                }
+                // Klien 6 Des 2026 (#25): contract gabungan dipulihkan sebelum contract utama
+                // dimuat ulang, supaya data renewal yang diambil ikut memuat semuanya.
+                if (Array.isArray(data.additional_renewal_contracts) && data.additional_renewal_contracts.length > 0) {
+                    setAdditionalRenewalContractOptions(data.additional_renewal_contracts);
                 }
                 if (data.quotation_date) {
                     $('#quotation_date').val(data.quotation_date);
@@ -4488,6 +4630,11 @@ $(document).ready(function() {
             if ((!contractNumber || contractNumber.includes('Pilih')) && window.renewalContractData) {
                 contractNumber = window.renewalContractData.contract_number;
             }
+            // Klien 6 Des 2026 (#25): contract gabungan ikut tampil.
+            const mergedContractLabels = getAdditionalRenewalContractOptions().map(option => option.text);
+            if (contractNumber && mergedContractLabels.length > 0) {
+                contractNumber += ' + ' + mergedContractLabels.join(', ');
+            }
         }
 
         var summaryHtml = '<div class="card">' +
@@ -6327,6 +6474,7 @@ $(document).ready(function() {
         } else {
             $('#contract-field').removeClass('show');
             $('#existing_contract_id').val('').trigger('change');
+            setAdditionalRenewalContractOptions([]);
         }
         
         // Only update button state if not currently restoring data
@@ -6427,7 +6575,8 @@ $(document).ready(function() {
             clearRenewalContractScopedWizardData();
         }
         $.ajax({
-            url: `/marketing/contract-renewals/${contractId}/for-renewal`,
+            // Klien 6 Des 2026 (#25): ikutkan contract gabungan; server menyatukan ruangan/rental.
+            url: renewalContractDataUrl(contractId),
             method: 'GET',
             success: function(response) {
                 if (response.status === 'success') {
@@ -6524,8 +6673,14 @@ $(document).ready(function() {
                             title: 'Contract Data Loaded',
                             html: `<div style="text-align: left;">
                                 <p><strong>Contract:</strong> ${data.contract_number}</p>
+                                ${Array.isArray(data.source_contracts) && data.source_contracts.length > 1
+                                    ? `<p><strong>Digabung dengan:</strong> ${data.source_contracts.slice(1).map(c => c.contract_number).join(', ')}</p>`
+                                    : ''}
                                 <p><strong>Customer:</strong> ${data.customer.name}</p>
                                 <p><strong>Rooms:</strong> ${data.rooms.length}</p>
+                                ${Array.isArray(data.excluded_rentals) && data.excluded_rentals.length > 0
+                                    ? `<p style="color: #b45309;"><strong>Tidak ditarik:</strong> ${data.excluded_rentals.length} rental di ruangan yang unitnya sudah tidak terpasang (${[...new Set(data.excluded_rentals.map(r => r.room_name).filter(Boolean))].join(', ') || '-'}).</p>`
+                                    : ''}
                                 ${data.eligibility.days_until_expiry !== null && data.eligibility.days_until_expiry !== undefined 
                                     ? `<p><strong>Days until expiry:</strong> ${data.eligibility.days_until_expiry}</p>` 
                                     : `<p style="color: #f59e0b;"><strong>Info:</strong> Belum ada BA date (kontrak belum dimulai)</p>`}

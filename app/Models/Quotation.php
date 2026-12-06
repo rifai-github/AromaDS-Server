@@ -191,6 +191,114 @@ class Quotation extends Model
             ->withoutGlobalScopes();
     }
 
+    /**
+     * Klien 6 Des 2026 (#25): SQ Renewal boleh menggabung lebih dari satu kontrak lama.
+     * Pivot quotation_renewal_sources memuat SEMUA sumber (yang utama = existing_contract_id,
+     * sort_order 0). Pakai renewalSourceContractIds() untuk membaca: aman bila tabel belum ada.
+     */
+    public function renewalSourceContracts()
+    {
+        return $this->belongsToMany(Contract::class, 'quotation_renewal_sources', 'quotation_id', 'contract_id')
+            ->withPivot('sort_order')
+            ->withTimestamps()
+            ->orderBy('quotation_renewal_sources.sort_order');
+    }
+
+    public static function renewalSourcesTableExists(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasTable('quotation_renewal_sources');
+    }
+
+    /**
+     * Semua kontrak sumber renewal, kontrak utama (existing_contract_id) selalu pertama.
+     *
+     * @return int[]
+     */
+    public function renewalSourceContractIds(): array
+    {
+        return static::renewalSourceContractIdsFor($this->id, $this->existing_contract_id);
+    }
+
+    /**
+     * @return int[]
+     */
+    public static function renewalSourceContractIdsFor($quotationId, $existingContractId = null): array
+    {
+        $ids = [];
+
+        if ($existingContractId) {
+            $ids[] = (int) $existingContractId;
+        }
+
+        if ($quotationId && static::renewalSourcesTableExists()) {
+            $ids = array_merge($ids, \Illuminate\Support\Facades\DB::table('quotation_renewal_sources')
+                ->where('quotation_id', $quotationId)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->pluck('contract_id')
+                ->map(fn ($id) => (int) $id)
+                ->all());
+        }
+
+        return array_values(array_unique(array_filter($ids, fn ($id) => $id > 0)));
+    }
+
+    /**
+     * Kontrak sumber TAMBAHAN (selain existing_contract_id).
+     *
+     * @return int[]
+     */
+    public function additionalRenewalSourceContractIds(): array
+    {
+        return array_values(array_filter(
+            $this->renewalSourceContractIds(),
+            fn ($id) => (int) $id !== (int) $this->existing_contract_id
+        ));
+    }
+
+    /**
+     * Simpan daftar kontrak sumber renewal. Kontrak utama = existing_contract_id (urutan 0);
+     * id tambahan ikut sesudahnya. Quotation non-renewal dikosongkan.
+     *
+     * @param  int[]  $additionalContractIds
+     */
+    public function syncRenewalSources(array $additionalContractIds = [], ?int $userId = null): void
+    {
+        if (! static::renewalSourcesTableExists() || ! $this->id) {
+            return;
+        }
+
+        $ids = [];
+        if ($this->quotation_type === 'renewal' && $this->existing_contract_id) {
+            $ids = array_merge([(int) $this->existing_contract_id], array_map('intval', $additionalContractIds));
+        }
+        $ids = array_values(array_unique(array_filter($ids, fn ($id) => $id > 0)));
+
+        \Illuminate\Support\Facades\DB::table('quotation_renewal_sources')
+            ->where('quotation_id', $this->id)
+            ->when(! empty($ids), fn ($query) => $query->whereNotIn('contract_id', $ids))
+            ->delete();
+
+        $now = now();
+        foreach ($ids as $index => $contractId) {
+            $updated = \Illuminate\Support\Facades\DB::table('quotation_renewal_sources')
+                ->where('quotation_id', $this->id)
+                ->where('contract_id', $contractId)
+                ->update(['sort_order' => $index, 'updated_at' => $now]);
+
+            if (! $updated) {
+                \Illuminate\Support\Facades\DB::table('quotation_renewal_sources')->insert([
+                    'quotation_id' => $this->id,
+                    'contract_id' => $contractId,
+                    'sort_order' => $index,
+                    'created_by' => $userId,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+        }
+    }
+
     public function quotationDetails()
     {
         return $this->hasMany(QuotationDetail::class);
@@ -648,6 +756,9 @@ class Quotation extends Model
                     'added_by' => auth()->id()
                 ]);
             }
+
+            // Klien 6 Des 2026: revisi SQ renewal membawa semua kontrak sumbernya.
+            $newQuotation->syncRenewalSources($this->additionalRenewalSourceContractIds(), auth()->id());
 
             return $newQuotation;
         });

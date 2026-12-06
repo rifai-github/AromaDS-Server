@@ -342,6 +342,22 @@
                                             @endif
                                         </div>
                                     </div>
+                                    @php
+                                        // Klien 6 Des 2026 (#25): kontrak lama lain yang digabung ke SQ renewal ini.
+                                        $mergedRenewalContracts = \App\Models\Contract::withoutGlobalScopes()
+                                            ->whereIn('id', $quotation->additionalRenewalSourceContractIds())
+                                            ->get(['id', 'contract_number']);
+                                    @endphp
+                                    @if($mergedRenewalContracts->isNotEmpty())
+                                    <div class="quotation-field">
+                                        <div class="quotation-field-label">Contract Digabung</div>
+                                        <div class="quotation-field-value">
+                                            @foreach($mergedRenewalContracts as $mergedRenewalContract)
+                                                <a href="{{ route('marketing.contracts.show', $mergedRenewalContract->id) }}" class="text-primary fw-bold" target="_blank" rel="noopener noreferrer">{{ $mergedRenewalContract->contract_number }}</a>@if(! $loop->last), @endif
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                    @endif
                                     @endif
                                     <div class="quotation-field">
                                         <div class="quotation-field-label">Periode Sewa</div>

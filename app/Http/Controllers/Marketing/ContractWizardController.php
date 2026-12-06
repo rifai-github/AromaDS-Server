@@ -317,8 +317,26 @@ class ContractWizardController extends Controller
             ], 422);
         }
 
+        // Klien 6 Des 2026 (#25): gabung kontrak lama sekarang dipilih di SQ Renewal (Existing
+        // Contract + Gabung Contract Lain). Jalur "Merge with Existing Contracts" di wizard ini
+        // dulu langsung men-terminate kontrak lama & membatalkan job-nya saat DRAFT dibuat,
+        // walau kontrak barunya kemudian ditolak - jadi ditutup.
+        if (collect((array) $request->input('source_contract_ids', []))->filter(fn ($id) => filled($id))->isNotEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gabung kontrak lama sekarang dipilih di SQ Renewal (Existing Contract + Gabung Contract Lain). Kontrak lama dibatalkan saat contract renewal disetujui.',
+            ], 422);
+        }
+
+        // Klien 6 Des 2026 (#27): contract dari SQ Renewal melewati step Billing Group dan
+        // tidak mengambil Billing Group kontrak lama; BG ditambah nanti lewat tab Billing Group.
+        $isRenewalQuotation = Quotation::whereKey($request->quotation_id)->value('quotation_type') === 'renewal';
+        if ($isRenewalQuotation) {
+            $request->merge(['billing_addresses' => []]);
+        }
+
         $billingAddresses = $request->input('billing_addresses', []);
-        if (empty($billingAddresses) || !is_array($billingAddresses)) {
+        if (!$isRenewalQuotation && (empty($billingAddresses) || !is_array($billingAddresses))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Minimal satu billing group wajib dibuat dan setiap billing group wajib memiliki building.',
@@ -409,8 +427,25 @@ class ContractWizardController extends Controller
                         'message' => $blockReason,
                     ], 422);
                 }
+
+                // Klien 6 Des 2026 (#25): kontrak lama lain yang digabung di SQ ini diperiksa sama.
+                foreach ($quotation->additionalRenewalSourceContractIds() as $additionalSourceId) {
+                    $additionalSource = Contract::findRenewalSource($additionalSourceId);
+                    $additionalBlockReason = $additionalSource
+                        ? $additionalSource->getRenewalBlockReason(null, $quotation->id)
+                        : "Contract lama gabungan (ID {$additionalSourceId}) tidak ditemukan.";
+
+                    if ($additionalBlockReason) {
+                        DB::rollBack();
+
+                        return response()->json([
+                            'success' => false,
+                            'message' => $additionalBlockReason,
+                        ], 422);
+                    }
+                }
             }
-            
+
             // Log all surveys for debugging
             if ($quotation->quotationSurveys->isNotEmpty()) {
                 \Log::info("Creating contract from quotation with multiple surveys (Wizard)", [
@@ -963,27 +998,9 @@ class ContractWizardController extends Controller
                 'updated_by' => Auth::id()
             ]);
 
-            // [NEW] Execute Contract Merge if requested
-            if ($request->has('source_contract_ids') && !empty($request->source_contract_ids)) {
-                try {
-                    $mergeService = app(\App\Services\ContractMergeService::class);
-                    $mergeResult = $mergeService->execute($contract, $request->source_contract_ids);
-                    
-                    \Log::info("Wizard: Contract merge executed successfully during creation", [
-                        'new_contract_id' => $contract->id,
-                        'source_ids' => $request->source_contract_ids,
-                        'stats' => $mergeResult['stats'] ?? []
-                    ]);
-                } catch (\Exception $me) {
-                    \Log::error("Wizard: Contract merge failed, but contract creation continued", [
-                        'error' => $me->getMessage(),
-                        'contract_id' => $contract->id
-                    ]);
-                    // Kita tidak me-rollback contract utama (opsional), 
-                    // tapi jika merge gagal, mungkin sebaiknya throw exception agar user tahu.
-                    throw new \Exception("Gagal menggabungkan kontrak lama: " . $me->getMessage());
-                }
-            }
+            // Klien 6 Des 2026 (#25): Merge kontrak lama tidak lagi dijalankan di sini (saat DRAFT).
+            // Sumber gabungan datang dari SQ Renewal (quotation_renewal_sources) dan kontrak lama
+            // baru dibatalkan saat contract ini di-approve/post (ContractController).
 
             // === AUTO-CANCEL JOB REMOVE FREE ===
             // Jika quotation ini sebelumnya ada trial (Install Free), 

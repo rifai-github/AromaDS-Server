@@ -993,22 +993,95 @@ class Contract extends Model
      * pernah cocok, lalu scopedToContracts() fail-open dan ikut menarik unit kontrak
      * lain di ruangan yang sama (QA 15 Okt 2026, MDO-CSR/26-10/0006).
      *
+     * Klien 6 Des 2026 (#25): satu SQ renewal bisa menggabung beberapa kontrak lama
+     * (quotation_renewal_sources), dan Merge lama mencatat sumbernya di contract_merges.
+     * Semua sumber itu ikut dihitung pendahulu, jadi rantai bisa bercabang; urutannya
+     * tetap: kontrak ini dulu, lalu pendahulu (breadth-first).
+     *
      * @return int[] dimulai dari kontrak ini, lalu pendahulunya berurutan
      */
     public static function renewalLineageIds($contractId): array
     {
         $ids = [];
-        $current = (int) $contractId;
+        $pending = [(int) $contractId];
+        $hasRenewalSources = Quotation::renewalSourcesTableExists();
+        $hasMerges = \Illuminate\Support\Facades\Schema::hasTable('contract_merges');
 
-        while ($current > 0 && ! in_array($current, $ids, true) && count($ids) < 50) {
+        while (! empty($pending) && count($ids) < 50) {
+            $current = (int) array_shift($pending);
+            if ($current <= 0 || in_array($current, $ids, true)) {
+                continue;
+            }
+
             $ids[] = $current;
-            $current = (int) \Illuminate\Support\Facades\DB::table('contracts')
+            $predecessors = [];
+
+            $row = \Illuminate\Support\Facades\DB::table('contracts')
                 ->join('quotations', 'quotations.id', '=', 'contracts.quotation_id')
                 ->where('contracts.id', $current)
-                ->value('quotations.existing_contract_id');
+                ->first(['quotations.id as quotation_id', 'quotations.existing_contract_id']);
+
+            if ($row) {
+                $predecessors[] = (int) $row->existing_contract_id;
+
+                if ($hasRenewalSources) {
+                    $predecessors = array_merge($predecessors, \Illuminate\Support\Facades\DB::table('quotation_renewal_sources')
+                        ->where('quotation_id', $row->quotation_id)
+                        ->orderBy('sort_order')
+                        ->orderBy('id')
+                        ->pluck('contract_id')
+                        ->all());
+                }
+            }
+
+            if ($hasMerges) {
+                $predecessors = array_merge($predecessors, \Illuminate\Support\Facades\DB::table('contract_merges')
+                    ->where('new_contract_id', $current)
+                    ->orderBy('id')
+                    ->pluck('source_contract_id')
+                    ->all());
+            }
+
+            foreach ($predecessors as $predecessorId) {
+                $predecessorId = (int) $predecessorId;
+                if ($predecessorId > 0 && ! in_array($predecessorId, $ids, true)) {
+                    $pending[] = $predecessorId;
+                }
+            }
         }
 
         return $ids;
+    }
+
+    /**
+     * Kontrak lama yang diperbarui oleh kontrak ini (SQ renewal: existing_contract_id +
+     * kontrak gabungan di quotation_renewal_sources). Kosong bila bukan renewal.
+     *
+     * @return int[]
+     */
+    public function renewalSourceContractIds(): array
+    {
+        $quotation = $this->quotation;
+
+        if (! $quotation || $quotation->quotation_type !== 'renewal' || ! $quotation->existing_contract_id) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $quotation->renewalSourceContractIds(),
+            fn ($id) => (int) $id !== (int) $this->id
+        ));
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, self>
+     */
+    public function renewalSourceContracts(): \Illuminate\Support\Collection
+    {
+        return collect($this->renewalSourceContractIds())
+            ->map(fn ($id) => static::findRenewalSource($id))
+            ->filter()
+            ->values();
     }
 
     /**
@@ -1120,6 +1193,25 @@ class Contract extends Model
             return true;
         }
 
+        // Klien 6 Des 2026 (#25): kontrak ini bisa jadi sumber TAMBAHAN sebuah SQ renewal gabungan.
+        if (Quotation::renewalSourcesTableExists()) {
+            $mergedSuccessorExists = static::query()
+                ->whereIn('quotation_id', function ($query) {
+                    $query->select('quotation_renewal_sources.quotation_id')
+                        ->from('quotation_renewal_sources')
+                        ->join('quotations', 'quotations.id', '=', 'quotation_renewal_sources.quotation_id')
+                        ->where('quotations.quotation_type', 'renewal')
+                        ->where('quotation_renewal_sources.contract_id', $this->id);
+                })
+                ->whereKeyNot($this->id)
+                ->when($exceptContractId, fn ($query) => $query->whereKeyNot($exceptContractId))
+                ->exists();
+
+            if ($mergedSuccessorExists) {
+                return true;
+            }
+        }
+
         $renewalQuery = $this->renewals()
             ->where('status', \App\Models\ContractRenewal::STATUS_COMPLETED)
             ->whereNotNull('new_contract_id');
@@ -1134,9 +1226,22 @@ class Contract extends Model
 
     public function hasActiveRenewalQuotation(?int $exceptQuotationId = null): bool
     {
+        $hasRenewalSources = Quotation::renewalSourcesTableExists();
+
         return Quotation::query()
             ->where('quotation_type', 'renewal')
-            ->where('existing_contract_id', $this->id)
+            ->where(function ($query) use ($hasRenewalSources) {
+                $query->where('existing_contract_id', $this->id);
+
+                // Klien 6 Des 2026 (#25): juga SQ renewal gabungan yang memuat kontrak ini.
+                if ($hasRenewalSources) {
+                    $query->orWhereIn('id', function ($sourceQuery) {
+                        $sourceQuery->select('quotation_id')
+                            ->from('quotation_renewal_sources')
+                            ->where('contract_id', $this->id);
+                    });
+                }
+            })
             ->whereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(status))'), [
                 'cancelled',
                 'canceled',
@@ -1159,6 +1264,134 @@ class Contract extends Model
         }
 
         return null;
+    }
+
+    /**
+     * Versi massal hasActiveRenewalQuotation() (kriteria status sama): id kontrak dari
+     * $contractIds yang punya SQ renewal aktif, termasuk Draft. Dipakai picker JA Change Rental.
+     *
+     * @param  iterable<int>  $contractIds
+     * @return array<int, int>
+     */
+    public static function idsWithActiveRenewalQuotation(iterable $contractIds): array
+    {
+        $ids = collect($contractIds)->filter()->map(fn ($id) => (int) $id)->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $inactiveStatuses = ['cancelled', 'canceled', 'rejected', 'expired', 'lost'];
+        $hasRenewalSources = Quotation::renewalSourcesTableExists();
+
+        return $ids->chunk(1000)
+            ->flatMap(function ($chunk) use ($inactiveStatuses, $hasRenewalSources) {
+                $direct = Quotation::query()
+                    ->where('quotation_type', 'renewal')
+                    ->whereIn('existing_contract_id', $chunk->all())
+                    ->whereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(status))'), $inactiveStatuses)
+                    ->pluck('existing_contract_id');
+
+                if (! $hasRenewalSources) {
+                    return $direct;
+                }
+
+                // #25: kontrak yang ikut digabung di SQ renewal (pivot quotation_renewal_sources).
+                $merged = \Illuminate\Support\Facades\DB::table('quotation_renewal_sources as qrs')
+                    ->join('quotations as q', 'q.id', '=', 'qrs.quotation_id')
+                    ->where('q.quotation_type', 'renewal')
+                    ->whereNull('q.deleted_at')
+                    ->whereIn('qrs.contract_id', $chunk->all())
+                    ->whereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(q.status))'), $inactiveStatuses)
+                    ->pluck('qrs.contract_id');
+
+                return $direct->merge($merged);
+            })
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Klien 6 Des 2026 (#26a): Change Rental dianggap "sedang berjalan" sejak JA Change Rental
+     * ada (Draft) sampai job-nya (Ganti Rental + Remove) selesai. JA yang dibatalkan / ditolak
+     * tidak dihitung; JA approved/completed hanya dihitung bila masih ada job yang belum final.
+     */
+    public function changeRentalJobAdviceInProgress(): ?JobAdvice
+    {
+        if (! self::canDetectChangeRentalInProgress()) {
+            return null;
+        }
+
+        return self::changeRentalInProgressJobAdvicesQuery()
+            ->where('contract_id', $this->id)
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
+     * id kontrak (dari $contractIds) yang Change Rental-nya masih berjalan - satu query untuk
+     * daftar/picker kontrak.
+     *
+     * @param  iterable<int>  $contractIds
+     * @return array<int, int>
+     */
+    public static function idsWithChangeRentalInProgress(iterable $contractIds): array
+    {
+        $ids = collect($contractIds)->filter()->map(fn ($id) => (int) $id)->unique()->values();
+        if ($ids->isEmpty() || ! self::canDetectChangeRentalInProgress()) {
+            return [];
+        }
+
+        return self::changeRentalInProgressJobAdvicesQuery()
+            ->whereIn('contract_id', $ids->all())
+            ->pluck('contract_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /** Skema tanpa job_advices.type/status (fixture lama) tidak bisa punya JA Change Rental. */
+    private static function canDetectChangeRentalInProgress(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasTable('job_advices')
+            && \Illuminate\Support\Facades\Schema::hasColumns('job_advices', ['type', 'status']);
+    }
+
+    private static function changeRentalInProgressJobAdvicesQuery()
+    {
+        $finalJobStatuses = self::finalJobScheduleStatuses();
+
+        return JobAdvice::query()
+            ->whereRaw("REPLACE(LOWER(TRIM(type)), ' ', '_') = ?", ['change_rental'])
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(status))'), ['cancelled', 'canceled', 'rejected']);
+            })
+            ->where(function ($query) use ($finalJobStatuses) {
+                $query->whereNull('status')
+                    ->orWhereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(status))'), ['approved', 'completed'])
+                    ->orWhereHas('jobSchedules', function ($jobQuery) use ($finalJobStatuses) {
+                        $jobQuery->where(function ($statusQuery) use ($finalJobStatuses) {
+                            $statusQuery->whereNull('status')
+                                ->orWhereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(status))'), $finalJobStatuses);
+                        });
+                    });
+            });
+    }
+
+    public function getChangeRentalInProgressBlockReason(): ?string
+    {
+        $jobAdvice = $this->changeRentalJobAdviceInProgress();
+        if (! $jobAdvice) {
+            return null;
+        }
+
+        $number = $jobAdvice->job_advice_number ?: '#'.$jobAdvice->id;
+
+        return "Kontrak {$this->contract_number} sedang dalam proses Change Rental (JA {$number}). "
+            .'SQ Renewal baru bisa dibuat setelah Change Rental selesai.';
     }
 
     public function blockingOperationalJobsForRenewal()

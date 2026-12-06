@@ -82,11 +82,7 @@ class ContractMergeService
             $rentalCount = $contract->contractRentals->count();
 
             // Hitung job schedules outstanding yang akan di-cancel
-            $jobsToCancel = JobSchedule::whereHas('jobAdvice', function ($q) use ($contract) {
-                    $q->where('contract_id', $contract->id);
-                })
-                ->whereIn('status', ['scheduled', 'in_progress', 'pending_material', 'pending', 'assigned'])
-                ->count();
+            $jobsToCancel = $this->outstandingJobSchedulesQuery($contract)->count();
 
             $totalRooms += $roomCount;
             $totalRentals += $rentalCount;
@@ -318,22 +314,20 @@ class ContractMergeService
 
     /**
      * Auto-cancel job schedules outstanding dari source contracts.
-     * Status yang di-cancel: scheduled, in_progress, pending_material, pending, assigned
+     * Semua job yang belum final (selain suspend/DPF) di-cancel.
      */
     public function cancelOutstandingJobSchedules(array $sourceContracts, Contract $newContract): int
     {
         $totalCancelled = 0;
 
         foreach ($sourceContracts as $sourceContract) {
-            $cancelled = JobSchedule::whereHas('jobAdvice', function ($q) use ($sourceContract) {
-                    $q->where('contract_id', $sourceContract->id);
-                })
-                ->whereIn('status', ['scheduled', 'in_progress', 'pending_material', 'pending', 'assigned'])
-                ->update([
-                    'status' => 'cancelled',
-                    'notes' => DB::raw("CONCAT(IFNULL(notes, ''), ' [Auto-cancelled: Contract merged to {$newContract->contract_number}]')"),
-                    'updated_at' => now(),
-                ]);
+            // Klien 6 Des 2026: dulu hanya status 'scheduled/in_progress/pending_material/pending/
+            // assigned' yang di-cancel, padahal status job nyata adalah new_job, assign_team,
+            // assign_material, barang_*, dst. Sekarang semua job yang belum final di-cancel
+            // (aturan yang sama dengan renewal: Contract::cancelRemainingJobSchedules).
+            $cancelled = $sourceContract->cancelRemainingJobSchedules(
+                "Contract di-merge ke {$newContract->contract_number}"
+            );
 
             $totalCancelled += $cancelled;
             Log::info("ContractMergeService: Cancelled {$cancelled} job schedules from Contract #{$sourceContract->id}");
@@ -402,9 +396,7 @@ class ContractMergeService
             $statsPerContract['rooms_per_contract'][$sc->id] = $sc->contractRooms->count();
             $statsPerContract['rentals_per_contract'][$sc->id] = $sc->contractRentals->count();
 
-            $jobCount = JobSchedule::whereHas('jobAdvice', fn($q) => $q->where('contract_id', $sc->id))
-                ->whereIn('status', ['scheduled', 'in_progress', 'pending_material', 'pending', 'assigned'])
-                ->count();
+            $jobCount = $this->outstandingJobSchedulesQuery($sc)->count();
             $statsPerContract['jobs_per_contract'][$sc->id] = $jobCount;
         }
 
@@ -446,6 +438,28 @@ class ContractMergeService
         ]);
 
         return $summary;
+    }
+
+    /**
+     * Job Schedule kontrak yang belum final (sama dengan Contract::cancelRemainingJobSchedules()).
+     */
+    private function outstandingJobSchedulesQuery(Contract $contract)
+    {
+        $finalStatuses = array_unique(array_merge(Contract::finalJobScheduleStatuses(), ['suspend', 'dpf']));
+        $contractNumber = $contract->contract_number;
+
+        return JobSchedule::query()
+            ->where(function ($query) use ($contract, $contractNumber) {
+                $query->whereHas('jobAdvice', fn ($q) => $q->where('contract_id', $contract->id));
+
+                if ($contractNumber) {
+                    $query->orWhere('contract_number', $contractNumber);
+                }
+            })
+            ->where(function ($query) use ($finalStatuses) {
+                $query->whereNull('status')
+                    ->orWhereNotIn('status', $finalStatuses);
+            });
     }
 
     /**

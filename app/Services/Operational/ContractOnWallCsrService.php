@@ -39,6 +39,20 @@ class ContractOnWallCsrService
             return 0;
         }
 
+        // Klien 6 Des 2026: untuk kontrak RENEWAL, CSR ruangan yang unitnya tetap terpasang
+        // dibuat saat JA renewal di-approve (RenewalContractLifecycleService), bukan saat kontrak
+        // di-approve/post. Kontrak dari trial (Install Free) tetap seperti biasa.
+        if (in_array($trigger, ['approved', 'posted'], true)
+            && $contract->quotation?->quotation_type === 'renewal'
+            && $contract->quotation?->existing_contract_id) {
+            Log::info('Skipping on-wall CSR at renewal contract activation; created when the renewal Job Advice is approved.', [
+                'contract_id' => $contract->id,
+                'trigger' => $trigger,
+            ]);
+
+            return 0;
+        }
+
         $eligibleRoomGroups = $this->eligibleRoomGroups($contract);
         if ($eligibleRoomGroups->isEmpty()) {
             return 0;
@@ -297,8 +311,8 @@ class ContractOnWallCsrService
         $quotation = $contract->quotation;
 
         if ($quotation?->quotation_type === 'renewal' && $quotation->existing_contract_id) {
-            $oldContract = Contract::findRenewalSource($quotation->existing_contract_id);
-            if ($oldContract) {
+            // Klien 6 Des 2026 (#25): semua kontrak lama yang digabung di SQ renewal.
+            foreach ($contract->renewalSourceContracts() as $oldContract) {
                 $oldContract->loadMissing('quotation');
                 $sources->push($oldContract);
             }

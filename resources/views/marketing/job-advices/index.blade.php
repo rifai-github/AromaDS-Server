@@ -1499,8 +1499,9 @@ function normalizeJobAdviceType(type) {
 
 // Tim 3 Des 2026: Extra juga cukup pilih kontrak di sini; ruangan dipilih di detail JA
 // (Add/Choose Rooms), sama seperti Install. Tim 4 Des 2026 (PDF): Change Rental juga.
+// Klien 6 Des 2026 (#24): Remove juga - rental yang di-remove ikut dari kontrak.
 function shouldSelectRoomsAfterCreate(type) {
-    return ['install', 'install_free', 'extra', 'change_rental'].includes(normalizeJobAdviceType(type));
+    return ['install', 'install_free', 'extra', 'change_rental', 'remove', 'removal'].includes(normalizeJobAdviceType(type));
 }
 
 function getCreateModalJobAdviceType() {
@@ -2069,6 +2070,13 @@ window.toggleRemoveDate = function() {
 
         syncExtraRoomsVisibility();
 
+        // #26b: daftar kontrak Change Rental berbeda (tanpa kontrak ber-SQ Renewal aktif), jadi
+        // muat ulang daftar kontrak bila pindah ke / dari Change Rental.
+        const wasChangeRentalList = contractDropdownJobAdviceType === 'change_rental';
+        if (contractDropdownMarketingId !== null && wasChangeRentalList !== (normalizedType === 'change_rental')) {
+            loadContracts(contractDropdownMarketingId || null);
+        }
+
         if (shouldSelectRoomsAfterCreate(type)) {
             resetCreateRoomSelection();
             return;
@@ -2112,6 +2120,11 @@ function loadContracts(marketingId = null) {
     let url = `${baseUrl}?status=active&for_job_advice=1`;
     if (marketingId) {
         url += `&marketing_id=${marketingId}`;
+    }
+    // Klien 6 Des 2026 (#26b): JA Change Rental menyembunyikan kontrak yang punya SQ Renewal aktif.
+    contractDropdownJobAdviceType = normalizeJobAdviceType(getCreateModalJobAdviceType());
+    if (contractDropdownJobAdviceType) {
+        url += `&job_advice_type=${encodeURIComponent(contractDropdownJobAdviceType)}`;
     }
     
     return fetch(url, {
@@ -2174,9 +2187,12 @@ function loadContracts(marketingId = null) {
             console.log(`Loaded ${filteredContracts.length} active contracts for marketing ${marketingId}`);
         } else {
             const excludedForRenewal = Number(data.meta?.excluded_for_renewal_count || 0);
-            const emptyMessage = excludedForRenewal > 0
-                ? `No eligible active contracts found (${excludedForRenewal} already renewed/current)`
-                : 'No Active Contracts Found';
+            const excludedForRenewalQuotation = Number(data.meta?.excluded_for_renewal_quotation_count || 0);
+            const emptyMessage = excludedForRenewalQuotation > 0
+                ? `Tidak ada kontrak yang bisa dipilih (${excludedForRenewalQuotation} kontrak punya SQ Renewal aktif)`
+                : (excludedForRenewal > 0
+                    ? `No eligible active contracts found (${excludedForRenewal} already renewed/current)`
+                    : 'No Active Contracts Found');
             contractSelect.innerHTML = `<option value="">${emptyMessage}</option>`;
             console.log(`No active contracts found for marketing ${marketingId}`);
         }
@@ -2366,6 +2382,8 @@ let roomRowCounter = 0;
 let contractJobAdviceJqueryBound = false;
 let contractDropdownRequestToken = 0;
 let contractDropdownMarketingId = null;
+// Tipe JA saat daftar kontrak terakhir dimuat (#26b: Change Rental memfilter SQ Renewal aktif).
+let contractDropdownJobAdviceType = '';
 let contractRoomsRequestToken = 0;
 // Fallback lookup so PIC loading still works if a contract/quotation <option>'s
 // data-customer-id attribute is ever missing/stale (e.g. DOM not fully settled when change fires).

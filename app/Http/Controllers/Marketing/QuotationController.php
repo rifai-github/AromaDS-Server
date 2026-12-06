@@ -1865,6 +1865,12 @@ class QuotationController extends Controller
             $blockReason = $contract->getRenewalBlockReason(null, $exceptQuotationId);
         }
 
+        // Klien 6 Des 2026 (#26a): SQ Renewal baru tidak boleh dibuat selama Change Rental
+        // kontrak ini masih berjalan.
+        if (! $blockReason && $exceptQuotationId === null) {
+            $blockReason = $contract->getChangeRentalInProgressBlockReason();
+        }
+
         if ($blockReason) {
             throw ValidationException::withMessages([
                 'existing_contract_id' => $blockReason,

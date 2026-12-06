@@ -221,7 +221,12 @@ class ContractOnWallCsrServiceTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $createdCount = app(ContractOnWallCsrService::class)->createForContract(Contract::findOrFail(2), 7, 'approved');
+        // Klien 6 Des 2026: untuk kontrak renewal, CSR tidak lagi dibuat saat kontrak
+        // di-approve/post, tetapi saat JA renewal di-approve.
+        $this->assertSame(0, app(ContractOnWallCsrService::class)->createForContract(Contract::findOrFail(2), 7, 'approved'));
+        $this->assertSame(0, app(ContractOnWallCsrService::class)->createForContract(Contract::findOrFail(2), 7, 'posted'));
+
+        $createdCount = app(ContractOnWallCsrService::class)->createForContract(Contract::findOrFail(2), 7, 'renewal_job_advice_approved');
 
         $this->assertSame(1, $createdCount);
         $this->assertDatabaseHas('job_advices', [

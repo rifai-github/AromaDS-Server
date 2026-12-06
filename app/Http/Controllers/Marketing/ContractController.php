@@ -1279,15 +1279,30 @@ class ContractController extends Controller
 
             $allContracts = $query->get();
             $excludedForRenewalCount = 0;
+            $excludedForRenewalQuotationCount = 0;
+
+            // Klien 6 Des 2026 (#26b): JA Change Rental tidak ditawarkan untuk kontrak yang
+            // sudah punya SQ Renewal aktif (termasuk Draft) - sama dengan
+            // Contract::hasActiveRenewalQuotation(). Satu query untuk seluruh daftar.
+            $jobAdviceType = str_replace(' ', '_', strtolower(trim((string) $request->input('job_advice_type', ''))));
+            $renewalQuotationContractIds = $request->boolean('for_job_advice') && $jobAdviceType === 'change_rental'
+                ? Contract::idsWithActiveRenewalQuotation($allContracts->pluck('id'))
+                : [];
 
             $contracts = $allContracts
-                ->filter(function ($contract) use ($request, &$excludedForRenewalCount) {
+                ->filter(function ($contract) use ($request, &$excludedForRenewalCount, &$excludedForRenewalQuotationCount, $renewalQuotationContractIds) {
                     if (! $request->boolean('for_job_advice')) {
                         return true;
                     }
 
                     if ($contract->hasRenewalSuccessor()) {
                         $excludedForRenewalCount++;
+
+                        return false;
+                    }
+
+                    if (in_array((int) $contract->id, $renewalQuotationContractIds, true)) {
+                        $excludedForRenewalQuotationCount++;
 
                         return false;
                     }
@@ -1314,6 +1329,7 @@ class ContractController extends Controller
                 'meta' => [
                     'total_matching_filters' => $allContracts->count(),
                     'excluded_for_renewal_count' => $excludedForRenewalCount,
+                    'excluded_for_renewal_quotation_count' => $excludedForRenewalQuotationCount,
                 ],
             ]);
         } catch (\Exception $e) {
@@ -2384,77 +2400,18 @@ class ContractController extends Controller
 
     private function getRenewalActivationBlockReason(Contract $contract): ?string
     {
-        $quotation = $contract->quotation;
-
-        if (! $quotation || $quotation->quotation_type !== 'renewal' || ! $quotation->existing_contract_id) {
-            return null;
-        }
-
-        $oldContract = Contract::findRenewalSource($quotation->existing_contract_id);
-        if (! $oldContract) {
-            return 'Contract lama untuk renewal tidak ditemukan.';
-        }
-
-        return $oldContract->getRenewalBlockReason($contract->id, $quotation->id);
+        // Klien 6 Des 2026 (#25): semua kontrak lama SQ renewal (utama + gabungan) diperiksa.
+        return app(\App\Services\Operational\RenewalContractLifecycleService::class)
+            ->activationBlockReason($contract);
     }
 
     private function completeRenewalSourceContractLink(Contract $contract): void
     {
-        $quotation = $contract->quotation;
-
-        if (! $quotation || $quotation->quotation_type !== 'renewal' || ! $quotation->existing_contract_id) {
-            return;
-        }
-
-        $oldContract = Contract::findRenewalSource($quotation->existing_contract_id);
-        if (! $oldContract) {
-            return;
-        }
-
-        $renewal = ContractRenewal::where('contract_id', $oldContract->id)
-            ->whereIn('status', [
-                ContractRenewal::STATUS_DRAFT,
-                ContractRenewal::STATUS_PENDING_CUSTOMER,
-                ContractRenewal::STATUS_CUSTOMER_APPROVED,
-                ContractRenewal::STATUS_PENDING_INTERNAL,
-                ContractRenewal::STATUS_APPROVED,
-            ])
-            ->latest()
-            ->first();
-
-        if ($renewal) {
-            $renewal->complete($contract->id);
-        }
-
-        $cancelledJobs = $oldContract->cancelRemainingJobSchedules(
-            "Contract di-renewal ke {$contract->contract_number}"
-        );
-
-        if ($oldContract->contract_status !== 'completed') {
-            $oldContract->update([
-                'contract_status' => 'completed',
-                'updated_by' => Auth::id(),
-            ]);
-        }
-
-        // Whatever the renewal dropped - a room taken out, or a quantity reduced - still has
-        // units on the wall that nobody has asked for back. Raise their Remove jobs now that
-        // the renewal is live. Never allowed to break activation: it logs and moves on.
-        try {
-            app(\App\Services\Operational\ContractRenewalRemovalService::class)
-                ->handleActivatedRenewal($contract, $oldContract);
-        } catch (\Throwable $e) {
-            Log::error("Renewal {$contract->contract_number}: failed to raise Remove jobs for dropped rooms/quantities: " . $e->getMessage());
-        }
-
-        Log::info('Renewal source contract linked to successor', [
-            'old_contract_id' => $oldContract->id,
-            'old_contract_number' => $oldContract->contract_number,
-            'old_contract_status' => $oldContract->fresh()->contract_status,
-            'new_contract_id' => $contract->id,
-            'new_contract_number' => $contract->contract_number,
-            'cancelled_job_schedules' => $cancelledJobs,
-        ]);
+        // Klien 6 Des 2026: semua kontrak lama (utama + gabungan) diselesaikan dan job-nya yang
+        // belum final di-Cancel di sini. RV pengurangan & CSR ruangan on-wall dibuat saat JA
+        // renewal di-approve (atau di sini bila JA renewal sudah approved lebih dulu).
+        app(\App\Services\Operational\RenewalContractLifecycleService::class)
+            ->completeSourceContracts($contract);
     }
 
     /**

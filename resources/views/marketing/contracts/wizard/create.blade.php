@@ -901,15 +901,33 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
+// Klien 6 Des 2026 (#27): contract dari SQ Renewal melewati step Billing Group (4) dan tidak
+// mengambil Billing Group contract lama. Billing Group ditambah nanti di tab Billing Group.
+function isRenewalContractWizard() {
+    return String(quotationData?.quotation_type || '').toLowerCase() === 'renewal';
+}
+
+function removeBillingAddressesFromFormData(formData) {
+    Array.from(formData.keys())
+        .filter(key => key.startsWith('billing_addresses'))
+        .forEach(key => formData.delete(key));
+}
+
 // Step navigation
 function changeStep(direction) {
     if (direction > 0 && currentStep < totalSteps) {
         if (validateCurrentStep()) {
             currentStep++;
+            if (currentStep === 4 && isRenewalContractWizard()) {
+                currentStep++;
+            }
             updateStepDisplay();
         }
     } else if (direction < 0 && currentStep > 1) {
         currentStep--;
+        if (currentStep === 4 && isRenewalContractWizard()) {
+            currentStep--;
+        }
         updateStepDisplay();
     }
 }
@@ -1030,6 +1048,9 @@ function validateCurrentStep() {
             }
             return true;
         case 5:
+            if (isRenewalContractWizard()) {
+                return true; // #27: renewal tanpa Billing Group saat dibuat
+            }
             // Validate that each billing address has at least one building selected
             // updateBillingAddressDataWithSelectedBuildings(); // DEPRECATED: Consumes stale data
             updateBillingAddressData(); // Ensure we have latest data from Step 4 inputs
@@ -1184,7 +1205,13 @@ function loadMergeCandidates(customerId, quotationId = null) {
     const noCand = document.getElementById('noMergeCandidates');
     
     if (!section || !list) return;
-    
+
+    // Klien 6 Des 2026 (#25): gabung kontrak lama sekarang dipilih di SQ Renewal
+    // (Existing Contract + Gabung Contract Lain); merge di wizard contract ditutup.
+    selectedMergeContractIds = [];
+    section.style.display = 'none';
+    return;
+
     section.style.display = 'block';
     loading.style.display = 'block';
     list.style.display = 'none';
@@ -3192,7 +3219,19 @@ function loadBuildingSelection() {
     updateBillingAddressData();
     
     const buildingSelectionDiv = document.getElementById('buildingSelection');
-    
+
+    if (isRenewalContractWizard()) {
+        buildingSelectionDiv.innerHTML = `
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle mr-2"></i>
+                Contract renewal tidak membawa Billing Group contract lama. Setelah contract tersimpan,
+                tambahkan Billing Group lewat tombol <strong>Add New</strong> di tab Billing Group.
+                Invoice otomatis baru dibuat setelah Billing Group ada.
+            </div>
+        `;
+        return;
+    }
+
     if (billingAddresses.length === 0) {
         buildingSelectionDiv.innerHTML = `
             <div class="alert alert-warning">
@@ -3982,7 +4021,10 @@ function saveDraft() {
 
     const formData = new FormData(document.getElementById('contractWizardForm'));
     formData.append('status', 'draft');
-    
+    if (isRenewalContractWizard()) {
+        removeBillingAddressesFromFormData(formData);
+    }
+
     // Ensure buildings are sent as arrays
     billingAddresses.forEach((address, index) => {
         if (address.buildings && Array.isArray(address.buildings)) {
@@ -4142,7 +4184,10 @@ async function finalizeContract() {
 
     const formData = new FormData(document.getElementById('contractWizardForm'));
     formData.append('status', 'final');
-    
+    if (isRenewalContractWizard()) {
+        removeBillingAddressesFromFormData(formData);
+    }
+
     // [NEW] Append source_contract_ids for merge
     if (selectedMergeContractIds.length > 0) {
         selectedMergeContractIds.forEach((item, index) => {

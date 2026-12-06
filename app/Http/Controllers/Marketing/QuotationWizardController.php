@@ -346,8 +346,11 @@ class QuotationWizardController extends Controller
     {
         $contractRoomId = !empty($item['contract_room_id']) ? (int) $item['contract_room_id'] : null;
         if ($contractRoomId) {
+            // Klien 6 Des 2026 (#25): SQ renewal gabungan - ruangan boleh dari kontrak sumber mana pun.
+            $contractIds = array_values(array_filter(array_map('intval', (array) $contractId)));
+
             return \App\Models\ContractRoom::with('room')
-                ->when($contractId, fn ($query) => $query->where('contract_id', $contractId))
+                ->when(! empty($contractIds), fn ($query) => $query->whereIn('contract_id', $contractIds))
                 ->find($contractRoomId);
         }
 
@@ -816,6 +819,7 @@ class QuotationWizardController extends Controller
                 $request->get('existing_contract_id')
             );
             $this->ensureRenewalSourceMatchesSelection($request);
+            $this->ensureAdditionalRenewalSourcesCanProceed($request);
 
             // Get action parameter
             $action = $request->get('action', 'draft');
@@ -931,6 +935,9 @@ class QuotationWizardController extends Controller
                 'updated_by' => auth()->id()
             ]);
             
+            // Klien 6 Des 2026 (#25): semua kontrak sumber SQ renewal (utama + gabungan).
+            $quotation->syncRenewalSources($this->additionalRenewalSourceIds($request), auth()->id());
+
             // Attach surveys to quotation
             $surveyIds = $request->get('survey_tags', []);
             foreach ($surveyIds as $index => $surveyId) {
@@ -956,7 +963,7 @@ class QuotationWizardController extends Controller
                 $room = null;
                 $roomName = $this->sanitizeRenewalRoomName($item['room_name'] ?? 'Unknown Room');
                 $specifications = $item['specifications'] ?? '';
-                $contractRoom = $this->resolveContractRoomFromItem($item, $request->get('existing_contract_id'));
+                $contractRoom = $this->resolveContractRoomFromItem($item, $this->renewalSourceIdsFromRequest($request));
                 
                 // Try to get room details from survey if room_id is provided
                 // room_id should be survey_detail.id
@@ -1148,6 +1155,7 @@ class QuotationWizardController extends Controller
                 $request->get('existing_contract_id')
             );
             $this->ensureRenewalSourceMatchesSelection($request);
+            $this->ensureAdditionalRenewalSourcesCanProceed($request);
 
             // Get action parameter
             $action = $request->get('action', 'draft');
@@ -1230,6 +1238,9 @@ class QuotationWizardController extends Controller
                     'updated_by' => auth()->id()
                 ]);
 
+                // Klien 6 Des 2026 (#25): semua kontrak sumber SQ renewal (utama + gabungan).
+                $quotation->syncRenewalSources($this->additionalRenewalSourceIds($request), auth()->id());
+
                 // Sync Surveys
                 $surveyIds = $request->get('survey_tags', []);
                 $syncData = [];
@@ -1255,7 +1266,7 @@ class QuotationWizardController extends Controller
                      $surveyForDetail = $surveyId ? Survey::with('surveyDetails')->find($surveyId) : null;
                      $roomName = $this->sanitizeRenewalRoomName($item['room_name'] ?? 'Unknown Room');
                      $specifications = $item['specifications'] ?? '';
-                     $contractRoom = $this->resolveContractRoomFromItem($item, $request->get('existing_contract_id'));
+                     $contractRoom = $this->resolveContractRoomFromItem($item, $this->renewalSourceIdsFromRequest($request));
                      $roomId = $surveyDetailId;
 
                      // Resolve Room Name & Specs
@@ -1478,6 +1489,80 @@ class QuotationWizardController extends Controller
                 'existing_contract_id' => $blockReason,
             ]);
         }
+
+        // Klien 6 Des 2026 (#26a): SQ Renewal baru tidak boleh dibuat selama Change Rental
+        // kontrak ini masih berjalan. Hanya saat membuat (tanpa SQ pengecualian).
+        if ($exceptQuotationId === null
+            && ($changeRentalReason = $contract->getChangeRentalInProgressBlockReason())) {
+            throw ValidationException::withMessages([
+                'existing_contract_id' => $changeRentalReason,
+            ]);
+        }
+    }
+
+    /**
+     * Klien 6 Des 2026 (#25): kontrak lama TAMBAHAN yang digabung ke SQ renewal ini
+     * (selain existing_contract_id).
+     *
+     * @return int[]
+     */
+    private function additionalRenewalSourceIds(Request $request): array
+    {
+        if ($request->get('quotation_type') !== 'renewal' || !$request->filled('existing_contract_id')) {
+            return [];
+        }
+
+        $primaryId = (int) $request->get('existing_contract_id');
+
+        return collect((array) $request->input('additional_renewal_contract_ids', []))
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0 && $id !== $primaryId)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Semua kontrak sumber renewal di request: utama dulu, lalu gabungan.
+     *
+     * @return int[]
+     */
+    private function renewalSourceIdsFromRequest(Request $request): array
+    {
+        if (!$request->filled('existing_contract_id')) {
+            return [];
+        }
+
+        return array_values(array_unique(array_merge(
+            [(int) $request->get('existing_contract_id')],
+            $this->additionalRenewalSourceIds($request)
+        )));
+    }
+
+    /**
+     * Setiap kontrak gabungan menjalani pemeriksaan yang sama dengan kontrak utama
+     * (ensureRenewalSourceCanProceed) dan harus milik customer yang sama.
+     */
+    private function ensureAdditionalRenewalSourcesCanProceed(Request $request): void
+    {
+        $additionalIds = $this->additionalRenewalSourceIds($request);
+        if (empty($additionalIds)) {
+            return;
+        }
+
+        $exceptQuotationId = $request->route('id') ? (int) $request->route('id') : null;
+        $primary = Contract::findRenewalSource($request->get('existing_contract_id'));
+
+        foreach ($additionalIds as $additionalId) {
+            $this->ensureRenewalSourceCanProceed('renewal', $additionalId, $exceptQuotationId);
+
+            $additional = Contract::findRenewalSource($additionalId);
+            if ($primary && $additional && (int) $additional->customer_id !== (int) $primary->customer_id) {
+                throw ValidationException::withMessages([
+                    'additional_renewal_contract_ids' => "Contract {$additional->contract_number} milik customer lain. Kontrak yang digabung dalam satu SQ Renewal harus milik customer yang sama.",
+                ]);
+            }
+        }
     }
 
     private function ensureRenewalSourceMatchesSelection(Request $request): void
@@ -1631,6 +1716,13 @@ class QuotationWizardController extends Controller
                 $quotation->existing_contract_id,
                 $quotation->id
             );
+
+            // Klien 6 Des 2026 (#25): kontrak gabungan diperiksa sama seperti kontrak utama.
+            if ($quotation->quotation_type === 'renewal') {
+                foreach ($quotation->additionalRenewalSourceContractIds() as $additionalContractId) {
+                    $this->ensureRenewalSourceCanProceed('renewal', $additionalContractId, $quotation->id);
+                }
+            }
 
             $quotation->ensureServiceFrequencyPeriodCompatible();
             
@@ -1935,7 +2027,7 @@ class QuotationWizardController extends Controller
             // Assuming rental_items is an array of objects directly from frontend (Object.keys iteration)
             if ($request->has('rental_items')) {
                 foreach ($request->rental_items as $item) {
-                    $contractRoom = $this->resolveContractRoomFromItem($item, $request->get('existing_contract_id'));
+                    $contractRoom = $this->resolveContractRoomFromItem($item, $this->renewalSourceIdsFromRequest($request));
                     $fallbackRoomName = !empty($item['room_id']) ? 'Room ' . $item['room_id'] : 'General';
                     $roomName = $this->sanitizeRenewalRoomName($item['room_name'] ?? $fallbackRoomName);
                     $specifications = $this->normalizeSpecifications($item['specifications'] ?? '');

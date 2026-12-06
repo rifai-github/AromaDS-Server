@@ -405,8 +405,8 @@ class JobAdviceController extends Controller
 
         // Tim 4 Des 2026 (PDF): JA Change Rental juga dibuat header saja; ruangan dipilih di
         // detail JA lewat Add/Choose Rooms (rental lama ikut dari kontrak).
-        if ($this->shouldSelectRoomsAfterJobAdviceCreate($request->type)
-            || $this->normalizedJobAdviceType($request->type) === 'change_rental') {
+        // Klien 6 Des 2026 (#24): JA Remove juga header saja, rental ikut dari kontrak.
+        if ($this->jobAdviceRoomsChosenInDetail($request->type)) {
             $request->merge(['rooms' => []]);
         }
 
@@ -584,8 +584,29 @@ class JobAdviceController extends Controller
                 return back()->withInput()->withErrors(['type' => $errorMsg]);
             }
 
+            // Klien 6 Des 2026 (#26b): Change Rental tidak boleh dibuat untuk kontrak yang sudah
+            // punya SQ Renewal aktif (termasuk Draft).
+            if ($contractId && $this->normalizedJobAdviceType($request->type) === 'change_rental'
+                && ($renewalReason = $this->changeRentalRenewalQuotationBlockReason($contract))) {
+                DB::rollBack();
+
+                if ($request->expectsJson() || $request->header('Accept') === 'application/json') {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => $renewalReason,
+                    ], 422);
+                }
+
+                return back()->withInput()->with('error', $renewalReason);
+            }
+
             // MOM14: Validation for unfinished jobs before creating JA type Change Rental or Remove
-            if ($contractId && (str_contains($jaType, 'remove') || str_contains($jaType, 'change'))) {
+            // JA yang ruangannya dipilih di detail (Remove / Change Rental) dibuat tanpa ruangan;
+            // tanpa ruangan guard ini memeriksa SELURUH kontrak dan menolak JA hanya karena job
+            // di ruangan lain belum selesai (MARS-CA/26-11/0001). Guard per ruangan dijalankan di
+            // addRooms saat ruangan dipilih.
+            if ($contractId && (str_contains($jaType, 'remove') || str_contains($jaType, 'change'))
+                && ! $this->jobAdviceRoomsChosenInDetail($request->type)) {
                 // Hanya job di ruangan yang dipilih yang menghalangi (QA 3 Des 2026).
                 $unfinishedJob = JobSchedule::findBlockingUnfinishedJob(
                     $contract->contract_number,
@@ -719,6 +740,10 @@ class JobAdviceController extends Controller
             }
 
             DB::commit();
+
+            if ($jobAdvice->status === 'approved') {
+                $this->createRenewalAutoJobsAfterApproval($jobAdvice);
+            }
 
             // Check if request expects JSON response
             if ($request->expectsJson() || $request->header('Accept') === 'application/json') {
@@ -896,6 +921,32 @@ class JobAdviceController extends Controller
     private function shouldSelectRoomsAfterJobAdviceCreate($type): bool
     {
         return in_array($this->normalizedJobAdviceType($type), ['install', 'install_free'], true);
+    }
+
+    /**
+     * Tipe JA yang dibuat header saja; ruangan (dan rental dari kontrak) dipilih di detail JA
+     * lewat Add/Choose Rooms. Remove ikut sejak 6 Des 2026 (#24), sama seperti Install.
+     */
+    private function jobAdviceRoomsChosenInDetail($type): bool
+    {
+        return $this->shouldSelectRoomsAfterJobAdviceCreate($type)
+            || in_array($this->normalizedJobAdviceType($type), ['change_rental', 'remove', 'removal'], true);
+    }
+
+    private function isRemoveJobAdviceType($type): bool
+    {
+        return in_array($this->normalizedJobAdviceType($type), ['remove', 'removal'], true);
+    }
+
+    /** Klien 6 Des 2026 (#26b): alasan JA Change Rental ditolak karena SQ Renewal aktif, atau null. */
+    private function changeRentalRenewalQuotationBlockReason(?Contract $contract): ?string
+    {
+        if (! $contract || ! $contract->hasActiveRenewalQuotation()) {
+            return null;
+        }
+
+        return "Kontrak {$contract->contract_number} sudah memiliki SQ Renewal yang masih aktif (termasuk Draft). "
+            .'JA Change Rental tidak bisa dibuat selama SQ Renewal tersebut masih berjalan.';
     }
 
     private function duplicateJobAdviceResponse(Request $request, JobAdvice $jobAdvice)
@@ -1312,6 +1363,8 @@ class JobAdviceController extends Controller
                 $this->createJobSchedulesFromJobAdvice($jobAdvice);
             });
 
+            $this->createRenewalAutoJobsAfterApproval($jobAdvice);
+
             // Return JSON for AJAX requests
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
@@ -1724,6 +1777,98 @@ class JobAdviceController extends Controller
                 (int) $unit->id,
             ])
             ->first();
+    }
+
+    /**
+     * Klien 6 Des 2026: job otomatis renewal (RV untuk pengurangan, CSR pertama untuk ruangan
+     * yang unitnya tetap terpasang) dibuat saat JA renewal di-approve. Dijalankan sesudah
+     * transaksi approval; tidak boleh menggagalkan approval.
+     */
+    private function createRenewalAutoJobsAfterApproval(JobAdvice $jobAdvice): void
+    {
+        try {
+            app(\App\Services\Operational\RenewalContractLifecycleService::class)
+                ->handleJobAdviceApproved($jobAdvice->fresh() ?? $jobAdvice);
+        } catch (\Throwable $e) {
+            \Log::error("Job Advice {$jobAdvice->job_advice_number}: failed to create renewal auto jobs: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Rental JA (yang butuh install) yang BELUM tertutup unit terpasang di ruangannya.
+     *
+     * Unit aktif di ruangan (milik rantai kontrak JA ini atau trial SQ-nya) dialokasikan:
+     * pertama ke rental yang sama, lalu sisa unit ke rental lain (kasus IF/trial yang lanjut
+     * kontrak). Rental yang qty-nya tidak tertutup penuh tetap dibuatkan IR.
+     */
+    private function installRoomsNotCoveredByUnitOnWall(\App\Models\JobAdvice $jobAdvice, $installRooms)
+    {
+        $installRooms = collect($installRooms)->values();
+        if ($installRooms->isEmpty()) {
+            return $installRooms;
+        }
+
+        $firstRoom = $installRooms->first();
+        $roomId = $firstRoom->contractRoom?->room_id ?? $firstRoom->quotationRoom?->room_id;
+        if (!$roomId) {
+            // Tidak bisa dialokasikan per unit: pertahankan perilaku lama (lewati install).
+            return collect();
+        }
+
+        $jobAdvice->loadMissing(['contract.quotation', 'quotation']);
+        $ownContractId = $jobAdvice->contract_id ?: $jobAdvice->quotation?->existing_contract_id;
+        $ownershipContractIds = Contract::unitOwnershipLineageIds($ownContractId);
+        $quotationNumbers = array_values(array_filter([
+            $jobAdvice->quotation?->quotation_number,
+            $jobAdvice->contract?->quotation?->quotation_number,
+        ]));
+
+        $units = \App\Models\UnitOnWall::where('room_id', $roomId)
+            ->whereIn('status', $this->activeUnitOnWallStatuses())
+            ->orderBy('id')
+            ->get()
+            ->reject(fn ($unit) => $unit->isBoundToOtherContract($ownershipContractIds))
+            ->reject(fn ($unit) => $unit->belongsToOtherQuotationTrial($quotationNumbers))
+            ->values();
+
+        if ($units->isEmpty()) {
+            return collect();
+        }
+
+        $needed = [];
+        foreach ($installRooms as $index => $row) {
+            $needed[$index] = max(1, (int) ($row->quantity ?? 1));
+        }
+
+        $remainingUnits = $units->all();
+
+        // Pass 1: unit dengan rental yang sama.
+        foreach ($installRooms as $index => $row) {
+            foreach ($remainingUnits as $unitKey => $unit) {
+                if ($needed[$index] <= 0) {
+                    break;
+                }
+                if ($row->rental_product_id && (int) $unit->rental_id === (int) $row->rental_product_id) {
+                    $needed[$index]--;
+                    unset($remainingUnits[$unitKey]);
+                }
+            }
+        }
+
+        // Pass 2: sisa unit (mis. unit IF/trial dengan rental lain) menutup rental yang belum tertutup.
+        foreach ($installRooms as $index => $row) {
+            foreach ($remainingUnits as $unitKey => $unit) {
+                if ($needed[$index] <= 0) {
+                    break;
+                }
+                $needed[$index]--;
+                unset($remainingUnits[$unitKey]);
+            }
+        }
+
+        return $installRooms
+            ->filter(fn ($row, $index) => $needed[$index] > 0)
+            ->values();
     }
 
     private function activeUnitOnWallStatuses(): array
@@ -2465,8 +2610,14 @@ class JobAdviceController extends Controller
                                     // This rule must NOT apply to Install Free itself: an Install Free JA should
                                     // always generate IF and let material assignment follow the selected rental.
                                     if (!$isInstallFree && $roomAlreadyOnWall) {
-                                        $installRooms = collect();
-                                        \Log::info("Room {$jaRoom->room_name} already has active Unit On Wall. Skipping Install and creating first service/check instead.");
+                                        // Klien 6 Des 2026 (#25): dulu SEMUA rental di ruangan ini dilewati
+                                        // (installRooms dikosongkan) begitu ada satu unit terpasang, sehingga
+                                        // rental baru / tambahan qty di ruangan yang sama (mis. SQ renewal)
+                                        // tidak pernah dibuatkan IR. Sekarang hanya rental yang sudah punya
+                                        // unit terpasang yang dilewati; sisanya tetap Install.
+                                        $installRoomCount = $installRooms->count();
+                                        $installRooms = $this->installRoomsNotCoveredByUnitOnWall($jobAdvice, $installRooms);
+                                        \Log::info("Room {$jaRoom->room_name} already has active Unit On Wall. Install kept for {$installRooms->count()} of {$installRoomCount} unit-bearing rental(s); the rest continue with first service/check.");
                                     }
 
                                     $checkRoomsDeferredUntilInstallDone = collect();
@@ -3708,6 +3859,16 @@ class JobAdviceController extends Controller
             ], 422);
         }
         
+        // Klien 6 Des 2026 (#26b): ruangan tidak bisa ditambahkan ke JA Change Rental bila
+        // kontraknya sudah punya SQ Renewal aktif (termasuk Draft).
+        if ($jobAdvice->contract_id && $this->normalizedJobAdviceType($jobAdvice->type) === 'change_rental'
+            && ($renewalReason = $this->changeRentalRenewalQuotationBlockReason(Contract::find($jobAdvice->contract_id)))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $renewalReason,
+            ], 422);
+        }
+
         // Ruangan yang ditambahkan ke JA Remove/Ganti Rental belakangan tetap kena guard
         // job belum selesai per ruangan, sama seperti saat JA dibuat.
         $guardType = strtolower(str_replace(' ', '_', (string) $jobAdvice->type));
@@ -3740,7 +3901,10 @@ class JobAdviceController extends Controller
                     continue;
                 }
 
-                if ($this->shouldSelectRoomsAfterJobAdviceCreate($jobAdvice->type)) {
+                // Remove (#24) sama seperti Install: rental yang di-remove selalu diambil dari
+                // kontrak untuk ruangan itu, bukan dari rental yang dikirim form.
+                if ($this->shouldSelectRoomsAfterJobAdviceCreate($jobAdvice->type)
+                    || $this->isRemoveJobAdviceType($jobAdvice->type)) {
                     unset(
                         $roomData['contract_rental_id'],
                         $roomData['quotation_rental_id'],

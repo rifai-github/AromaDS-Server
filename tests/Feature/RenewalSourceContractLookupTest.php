@@ -51,9 +51,11 @@ class RenewalSourceContractLookupTest extends TestCase
             $quotationController
         );
 
-        $this->assertStringContainsString(
-            'Contract::findRenewalSource($quotation->existing_contract_id)',
-            $contractController
-        );
+        // Klien 6 Des 2026: aktivasi renewal (semua kontrak sumber, termasuk gabungan) pindah
+        // ke RenewalContractLifecycleService; lookup-nya tetap lewat findRenewalSource().
+        $renewalLifecycleService = file_get_contents(app_path('Services/Operational/RenewalContractLifecycleService.php'));
+        $this->assertStringContainsString('RenewalContractLifecycleService::class', $contractController);
+        $this->assertStringContainsString('Contract::findRenewalSource($sourceId)', $renewalLifecycleService);
+        $this->assertStringContainsString('static::findRenewalSource($id)', $contractModel);
     }
 }

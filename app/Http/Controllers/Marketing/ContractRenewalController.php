@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\Survey;
 use App\Models\UnitOnWall;
 use App\Models\User;
+use App\Services\Operational\RenewalOnWallScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -102,7 +103,8 @@ class ContractRenewalController extends Controller
             DB::beginTransaction();
 
             $contract = Contract::findOrFail($request->contract_id);
-            $blockReason = $contract->getRenewalBlockReason();
+            $blockReason = $contract->getRenewalBlockReason()
+                ?? $contract->getChangeRentalInProgressBlockReason();
 
             if ($blockReason) {
                 DB::rollBack();
@@ -325,6 +327,16 @@ class ContractRenewalController extends Controller
                 $query->where('customer_id', $request->customer_id);
             }
 
+            // Klien 6 Des 2026 (#25): picker kontrak gabungan tidak menawarkan kontrak yang
+            // sudah dipilih (utama / gabungan lain).
+            $excludeIds = collect((array) $request->input('exclude_ids', []))
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0)
+                ->values();
+            if ($excludeIds->isNotEmpty()) {
+                $query->whereNotIn('id', $excludeIds->all());
+            }
+
             if ($search !== '') {
                 $like = '%' . addcslashes($search, '%_\\') . '%';
                 $query->where(function ($searchQuery) use ($like) {
@@ -375,13 +387,18 @@ class ContractRenewalController extends Controller
             // costs 1.4s on QA, against 0.3s for the ~25 contracts a page actually needs.
             $eligible = collect();
 
+            // Klien 6 Des 2026 (#26a): kontrak yang Change Rental-nya masih berjalan tidak bisa
+            // dibuatkan SQ Renewal, jadi tidak ditawarkan di picker (satu query untuk window).
+            $changeRentalBusyIds = Contract::idsWithChangeRentalInProgress($window->pluck('id'));
+
             foreach ($window as $contract) {
                 if ($eligible->count() >= $limit) {
                     break;
                 }
 
                 if (($includeId && $contract->id == $includeId)
-                    || $contract->getRenewalAlreadyInProgressBlockReason() === null) {
+                    || (! in_array((int) $contract->id, $changeRentalBusyIds, true)
+                        && $contract->getRenewalAlreadyInProgressBlockReason() === null)) {
                     $eligible->push($contract);
                 }
             }
@@ -440,29 +457,44 @@ class ContractRenewalController extends Controller
 
     /**
      * Get contract details for renewal (copy data to quotation)
+     *
+     * Klien 6 Des 2026:
+     * - #25: SQ Renewal boleh menggabung lebih dari satu kontrak lama. Kontrak tambahan dikirim
+     *   lewat ?additional_contract_ids[]=..; ruangan/rental/survey semua kontrak digabung di
+     *   sini supaya wizard tetap membaca satu payload.
+     * - #28: hanya ruangan/rental yang unitnya MASIH terpasang (Unit On Wall aktif milik rantai
+     *   kontrak itu) yang ditarik; rental Refill Only tetap ikut (tidak pernah punya unit).
+     *   Qty default = qty kontrak lama, tetap bisa diubah di SQ.
      */
     public function getContractForRenewal($contractId)
     {
         try {
-            $contract = Contract::with([
-                'customer',
-                'contractRooms.room',
-                'contractRooms.billingGroup',
-                'contractRentals.masterRental',
-                'contractRentals.room',
-                'contractSurveys.survey.building',
-                'quotation.survey.surveyDetails',
-                'quotation.survey.building',
-                'quotation.quotationSurveys.survey.surveyDetails',
-                'quotation.quotationSurveys.survey.building',
-                'quotation.quotationRooms',
-                'quotation.primaryPic',
-                'quotation.primaryPic.customerContact',
-                'quotation.quotationDetails',
-                'quotation.quotationDetails.masterRoom'
-            ])->findOrFail($contractId);
+            $contract = $this->loadContractForRenewal($contractId);
+
+            $additionalIds = collect((array) request()->input('additional_contract_ids', []))
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0 && $id !== (int) $contract->id)
+                ->unique()
+                ->values();
+
+            $additionalContracts = collect();
+            foreach ($additionalIds as $additionalId) {
+                $additional = $this->loadContractForRenewal($additionalId);
+
+                if ((int) $additional->customer_id !== (int) $contract->customer_id) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => "Contract {$additional->contract_number} milik customer lain. Kontrak yang digabung dalam satu SQ Renewal harus milik customer yang sama.",
+                    ], 422);
+                }
+
+                $additionalContracts->push($additional);
+            }
 
             $blockReason = $contract->getRenewalBlockReason();
+            foreach ($additionalContracts as $additional) {
+                $blockReason ??= $additional->getRenewalBlockReason();
+            }
 
             // Explicitly calculate days until expiry for frontend display
             // Use actual_end_date (BA date based) - if null, contract hasn't started yet
@@ -470,7 +502,7 @@ class ContractRenewalController extends Controller
             $actualEndDate = $contract->actual_end_date;
             $daysUntilExpiry = null;
             $renewalWindowDays = null;
-            
+
             if ($actualEndDate) {
                 $daysUntilExpiry = \Carbon\Carbon::now()->diffInDays(\Carbon\Carbon::parse($actualEndDate), false);
             }
@@ -486,9 +518,16 @@ class ContractRenewalController extends Controller
                 'renewal_window_days' => $renewalWindowDays,
             ];
 
-            $activeUnitOnWalls = $this->getActiveUnitOnWallsForRenewal($contract);
+            $sources = collect([$contract])
+                ->merge($additionalContracts)
+                ->map(fn (Contract $sourceContract) => $this->buildRenewalSourcePayload($sourceContract));
+
             $renewalSurveys = $this->getRenewalSurveys($contract);
-            
+            $allSurveys = $sources
+                ->flatMap(fn ($source) => $source['surveys'])
+                ->unique('id')
+                ->values();
+
             // Prepare data for quotation wizard
             // Use actual_start_date and actual_end_date (BA date based)
             $renewalData = [
@@ -503,20 +542,187 @@ class ContractRenewalController extends Controller
                 'marketing_id' => $contract->marketing_id,
                 'branch_id' => $contract->quotation->branch_id ?? null,
                 'survey_id' => $renewalSurveys->first()?->id ?? $contract->quotation->survey_id ?? null,
-                'survey_ids' => $renewalSurveys->pluck('id')->values(),
+                'survey_ids' => $allSurveys->pluck('id')->values(),
                 'survey_number' => $renewalSurveys->first()?->survey_number ?? $contract->quotation->survey->survey_number ?? null,
- // Add Survey ID
                 'rental_period' => $contract->quotation->rental_period ?? 12,
                 'rental_unit' => $contract->quotation->rental_unit ?? 'bulan',
                 'payment_method' => $contract->quotation->payment_method ?? 'After Service',
                 'term_of_payment' => $contract->quotation->terms_of_payment ?? $contract->payment_terms ?? 'Tahunan',
-                
+
                 'notes_operation' => $contract->notes_operation,
                 'notes_finance' => $contract->notes_finance,
                 'notes_sales' => $contract->notes_sales, // Will trigger pop-up in renewal wizard
-                'rooms' => $this->buildRenewalRooms($contract, $activeUnitOnWalls),
-                'rentals' => $contract->contractRentals->map(function ($rental) use ($contract, $activeUnitOnWalls) {
-                    
+                'rooms' => $this->mergeRenewalRooms($sources),
+                'rentals' => $sources->flatMap(fn ($source) => $source['rentals'])->values(),
+                'survey' => $renewalSurveys->first() ? $this->formatRenewalSurvey($renewalSurveys->first(), $contract) : null,
+                'surveys' => $allSurveys,
+                'remark_internal' => $contract->internal_remark ?? ($contract->quotation->internal_notes ?? ''),
+                'remark_external' => $contract->external_remark ?? ($contract->quotation->additional_notes ?? ''),
+                'pic_id' => $contract->quotation->primaryPic->customer_contact_id ?? null,
+                'pic_name' => $contract->quotation->primaryPic->customerContact->name ?? $contract->quotation->pic_name ?? null,
+                'price_basis' => $contract->quotation->price_basis ?? 'rental',
+                'eligibility' => $eligibility,
+                'source_contracts' => $sources->map(fn ($source) => [
+                    'id' => $source['contract']->id,
+                    'contract_number' => $source['contract']->contract_number,
+                    'rooms_count' => count($source['rooms']),
+                    'rentals_count' => count($source['rentals']),
+                ])->values(),
+                'additional_contract_ids' => $additionalContracts->pluck('id')->values(),
+                // #28: ruangan/rental kontrak lama yang tidak ditarik karena unitnya sudah tidak terpasang.
+                'excluded_rentals' => $sources->flatMap(fn ($source) => $source['excluded_rentals'])->values(),
+            ];
+
+            return response()->json([
+                'status' => 'success',
+                'data' => $renewalData
+            ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json(['status' => 'error', 'message' => 'Contract tidak ditemukan.'], 404);
+        } catch (\Exception $e) {
+            Log::error("Error fetching contract for renewal: " . $e->getMessage());
+            return response()->json(['status' => 'error', 'message' => 'Failed to fetch contract details: ' . $e->getMessage()], 500);
+        }
+    }
+
+    private function loadContractForRenewal($contractId): Contract
+    {
+        return Contract::with([
+            'customer',
+            'contractRooms.room',
+            'contractRooms.billingGroup',
+            'contractRentals.masterRental',
+            'contractRentals.room',
+            'contractSurveys.survey.building',
+            'quotation.survey.surveyDetails',
+            'quotation.survey.building',
+            'quotation.quotationSurveys.survey.surveyDetails',
+            'quotation.quotationSurveys.survey.building',
+            'quotation.quotationRooms',
+            'quotation.primaryPic',
+            'quotation.primaryPic.customerContact',
+            'quotation.quotationDetails',
+            'quotation.quotationDetails.masterRoom'
+        ])->findOrFail($contractId);
+    }
+
+    /**
+     * Ruangan + rental satu kontrak sumber, sudah disaring ke yang unitnya masih terpasang (#28).
+     */
+    private function buildRenewalSourcePayload(Contract $contract): array
+    {
+        $scope = app(RenewalOnWallScope::class);
+        $activeUnitOnWalls = $scope->activeUnitsForContract($contract);
+
+        $rentalRows = $contract->contractRentals
+            ->map(fn ($rental) => $this->buildRenewalRentalRow($contract, $rental, $activeUnitOnWalls))
+            ->values();
+
+        $allocation = $scope->allocate($rentalRows->map(fn ($row) => [
+            'key' => $row['contract_rental_id'],
+            'room_id' => $row['master_room_id'] ? (int) $row['master_room_id'] : null,
+            'room_name' => $row['room_name'],
+            'rental_id' => $row['rental_id'] ? (int) $row['rental_id'] : null,
+            'rental_type' => $row['rental_type'],
+        ])->all(), $activeUnitOnWalls);
+
+        $keptRentals = collect();
+        $excludedRentals = collect();
+
+        foreach ($rentalRows as $row) {
+            $allocated = $allocation[$row['contract_rental_id']] ?? ['keep' => false, 'unit' => null, 'reason' => 'no_unit'];
+            $unit = $allocated['unit'];
+
+            if (! $allocated['keep']) {
+                $excludedRentals->push([
+                    'contract_id' => $contract->id,
+                    'contract_number' => $contract->contract_number,
+                    'contract_rental_id' => $row['contract_rental_id'],
+                    'room_name' => $row['room_name'],
+                    'rental_name' => $row['rental_name'],
+                    'quantity' => $row['quantity'],
+                    'reason' => 'Unit sudah tidak terpasang (bukan Unit On Wall aktif).',
+                ]);
+
+                continue;
+            }
+
+            $row['unit_on_wall_id'] = $unit?->id;
+            $row['unit_on_wall_status'] = $unit?->status;
+            $row['serial_number'] = $unit?->serial_number;
+            $row['source'] = $unit ? 'unit_on_wall' : 'refill_only';
+            $row['source_contract_id'] = $contract->id;
+            $row['source_contract_number'] = $contract->contract_number;
+
+            $keptRentals->push($row);
+        }
+
+        $keptRoomIds = $keptRentals->pluck('master_room_id')->filter()->map(fn ($id) => (int) $id)->unique()->all();
+        $keptContractRoomIds = $keptRentals->pluck('contract_room_id')->filter()->map(fn ($id) => (int) $id)->unique()->all();
+        $keptRoomNames = $keptRentals->pluck('room_name')
+            ->map(fn ($name) => $this->normalizeRenewalText($name))
+            ->filter()
+            ->unique()
+            ->all();
+
+        $rooms = collect($this->buildRenewalRooms($contract, $activeUnitOnWalls))
+            ->filter(function ($room) use ($keptRoomIds, $keptContractRoomIds, $keptRoomNames) {
+                if ($room['unit_on_wall_id']) {
+                    return true;
+                }
+
+                if ($room['contract_room_id'] && in_array((int) $room['contract_room_id'], $keptContractRoomIds, true)) {
+                    return true;
+                }
+
+                if ($room['master_room_id'] && in_array((int) $room['master_room_id'], $keptRoomIds, true)) {
+                    return true;
+                }
+
+                $name = $this->normalizeRenewalText($room['room_name'] ?? null);
+
+                return $name !== null && in_array($name, $keptRoomNames, true);
+            })
+            ->map(function ($room) use ($contract) {
+                if (! $room['unit_on_wall_id']) {
+                    // Ruangan ikut hanya karena rental Refill Only-nya.
+                    $room['source'] = 'refill_only';
+                }
+
+                $room['source_contract_id'] = $contract->id;
+                $room['source_contract_number'] = $contract->contract_number;
+
+                return $room;
+            })
+            ->values();
+
+        return [
+            'contract' => $contract,
+            'rooms' => $rooms->all(),
+            'rentals' => $keptRentals->all(),
+            'excluded_rentals' => $excludedRentals->all(),
+            'surveys' => $this->getRenewalSurveys($contract)
+                ->map(fn (Survey $survey) => $this->formatRenewalSurvey($survey, $contract))
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * Ruangan dari beberapa kontrak: satu ruangan fisik cukup sekali.
+     */
+    private function mergeRenewalRooms($sources)
+    {
+        return $sources
+            ->flatMap(fn ($source) => $source['rooms'])
+            ->unique(fn ($room) => $room['master_room_id']
+                ? 'id:' . (int) $room['master_room_id']
+                : 'name:' . $this->normalizeRenewalText($room['room_name'] ?? ''))
+            ->values();
+    }
+
+    private function buildRenewalRentalRow(Contract $contract, $rental, $activeUnitOnWalls): array
+    {
                     // Fallback search for Room info
                     $resolvedRoomId = $rental->room_id;
                     $resolvedRoomName = $rental->room->room_name ?? '';
@@ -631,28 +837,8 @@ class ContractRenewalController extends Controller
                         'unit' => $rental->masterRental->unit ?? 'unit',
                         'notes' => $rental->notes, 
                         'rental_alias' => $rental->rental_alias,
+                        'rental_type' => $rental->masterRental->rental_type ?? null,
                     ];
-                }),
-                'survey' => $renewalSurveys->first() ? $this->formatRenewalSurvey($renewalSurveys->first(), $contract) : null,
-                'surveys' => $renewalSurveys
-                    ->map(fn (Survey $survey) => $this->formatRenewalSurvey($survey, $contract))
-                    ->values(),
-                'remark_internal' => $contract->internal_remark ?? ($contract->quotation->internal_notes ?? ''),
-                'remark_external' => $contract->external_remark ?? ($contract->quotation->additional_notes ?? ''),
-                'pic_id' => $contract->quotation->primaryPic->customer_contact_id ?? null,
-                'pic_name' => $contract->quotation->primaryPic->customerContact->name ?? $contract->quotation->pic_name ?? null,
-                'price_basis' => $contract->quotation->price_basis ?? 'rental',
-                'eligibility' => $eligibility
-            ];
-
-            return response()->json([
-                'status' => 'success',
-                'data' => $renewalData
-            ]);
-        } catch (\Exception $e) {
-            Log::error("Error fetching contract for renewal: " . $e->getMessage());
-            return response()->json(['status' => 'error', 'message' => 'Failed to fetch contract details: ' . $e->getMessage()], 500);
-        }
     }
 
     private function getRenewalSurveys(Contract $contract)
@@ -827,58 +1013,14 @@ class ContractRenewalController extends Controller
         ]);
     }
 
+    /**
+     * Klien 6 Des 2026 (#28): dulu per customer dengan OR room/rental/nama, sehingga unit
+     * kontrak lain milik customer yang sama ikut terhitung "on wall". Sekarang per ruangan
+     * kontrak dan dibatasi ke rantai kepemilikan kontrak (RenewalOnWallScope).
+     */
     private function getActiveUnitOnWallsForRenewal(Contract $contract)
     {
-        $contractRoomIds = $contract->contractRooms->pluck('room_id')->filter()->unique()->values();
-        $contractRentalIds = $contract->contractRentals->pluck('master_rental_id')->filter()->unique()->values();
-        $contractRoomNames = $contract->contractRooms
-            ->map(fn ($room) => $this->normalizeRenewalText($room->room->room_name ?? null))
-            ->filter()
-            ->unique()
-            ->values();
-        $contractRentalNames = $contract->contractRentals
-            ->map(fn ($rental) => $this->normalizeRenewalText($rental->masterRental->rental_name ?? null))
-            ->filter()
-            ->unique()
-            ->values();
-
-        return UnitOnWall::with(['room', 'rental', 'product'])
-            ->where('customer_id', $contract->customer_id)
-            ->whereIn('status', ['active', 'installed', 'on_wall', 'on wall', 'onwall'])
-            ->where(function ($query) use ($contractRoomIds, $contractRentalIds, $contractRoomNames, $contractRentalNames) {
-                $hasCondition = false;
-
-                if ($contractRoomIds->isNotEmpty()) {
-                    $query->whereIn('room_id', $contractRoomIds->all());
-                    $hasCondition = true;
-                }
-
-                if ($contractRentalIds->isNotEmpty()) {
-                    $hasCondition
-                        ? $query->orWhereIn('rental_id', $contractRentalIds->all())
-                        : $query->whereIn('rental_id', $contractRentalIds->all());
-                    $hasCondition = true;
-                }
-
-                if ($contractRoomNames->isNotEmpty()) {
-                    $hasCondition
-                        ? $query->orWhereIn(DB::raw('LOWER(TRIM(room_name))'), $contractRoomNames->all())
-                        : $query->whereIn(DB::raw('LOWER(TRIM(room_name))'), $contractRoomNames->all());
-                    $hasCondition = true;
-                }
-
-                if ($contractRentalNames->isNotEmpty()) {
-                    $hasCondition
-                        ? $query->orWhereIn(DB::raw('LOWER(TRIM(rental_name))'), $contractRentalNames->all())
-                        : $query->whereIn(DB::raw('LOWER(TRIM(rental_name))'), $contractRentalNames->all());
-                    $hasCondition = true;
-                }
-
-                if (!$hasCondition) {
-                    $query->whereRaw('1 = 0');
-                }
-            })
-            ->get();
+        return app(RenewalOnWallScope::class)->activeUnitsForContract($contract);
     }
 
     private function findUnitOnWallForRoom($unitOnWalls, $contractRoom)

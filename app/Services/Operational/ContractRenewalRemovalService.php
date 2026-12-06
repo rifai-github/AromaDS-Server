@@ -33,6 +33,10 @@ use Illuminate\Support\Facades\Log;
  *   - additions are NOT auto-installed: adding a room or quantity keeps going through Job
  *     Advice, which is the flow the team already wants.
  *
+ * Klien 6 Des 2026: pemicunya pindah ke APPROVE Job Advice renewal (RenewalContractLifecycleService),
+ * bukan lagi saat kontrak aktif. Kalau JA renewal sudah approved sebelum kontrak aktif, RV dibuat
+ * saat kontrak aktif. Renewal gabungan menjumlah qty semua kontrak sumber (handleRenewal()).
+ *
  * The Job Advice is created against the NEW contract on purpose. The units belong to the old
  * one, and JobScheduleController::resolveRenewalSourceContractForJobAdvice() walks the
  * renewal quotation back to it, so both contracts end up in scope when
@@ -52,22 +56,43 @@ class ContractRenewalRemovalService
      */
     public function handleActivatedRenewal(?Contract $newContract, ?Contract $oldContract): int
     {
-        if (! $newContract || ! $oldContract || (int) $newContract->id === (int) $oldContract->id) {
+        return $this->handleRenewal($newContract, $oldContract ? [$oldContract] : []);
+    }
+
+    /**
+     * Klien 6 Des 2026 (#25): satu renewal bisa menggabung beberapa kontrak lama. Qty lama
+     * dijumlah dari SEMUA kontrak sumber per ruangan+rental lalu dibandingkan dengan renewal;
+     * unit dicari di rantai kepemilikan semua sumber. Dipanggil saat JA renewal di-approve
+     * (RenewalContractLifecycleService), bukan lagi saat kontrak aktif.
+     *
+     * @param  iterable<Contract>  $oldContracts
+     */
+    public function handleRenewal(?Contract $newContract, iterable $oldContracts): int
+    {
+        $oldContracts = collect($oldContracts)
+            ->filter()
+            ->reject(fn (Contract $old) => $newContract && (int) $old->id === (int) $newContract->id)
+            ->unique('id')
+            ->values();
+
+        if (! $newContract || $oldContracts->isEmpty()) {
             return 0;
         }
 
-        $shortfalls = $this->resolveShortfalls($newContract, $oldContract);
+        $shortfalls = $this->resolveShortfalls($newContract, $oldContracts->all());
 
         if (empty($shortfalls)) {
             return 0;
         }
 
         $created = 0;
-        $jobAdvice = null;
+        $jobAdvices = [];
 
         foreach ($shortfalls as $shortfall) {
+            $oldContract = $oldContracts->firstWhere('id', $shortfall['source_contract_id'] ?? null) ?? $oldContracts->first();
+
             try {
-                $units = $this->unitsToRemove($oldContract, $shortfall['room_id'], $shortfall['rental_id'], $shortfall['drop']);
+                $units = $this->unitsToRemove($oldContracts->all(), $shortfall['room_id'], $shortfall['rental_id'], $shortfall['drop']);
 
                 if ($units->isEmpty()) {
                     Log::info(sprintf(
@@ -85,7 +110,7 @@ class ContractRenewalRemovalService
                     continue;
                 }
 
-                $jobAdvice = $jobAdvice ?: $this->resolveJobAdvice($newContract, $oldContract);
+                $jobAdvice = $jobAdvices[$oldContract->id] ??= $this->resolveJobAdvice($newContract, $oldContract);
 
                 if (! $jobAdvice) {
                     return $created;
@@ -120,9 +145,21 @@ class ContractRenewalRemovalService
      * A room that disappears entirely is just the case where the new quantity is zero, so it
      * needs no branch of its own.
      */
-    private function resolveShortfalls(Contract $newContract, Contract $oldContract): array
+    private function resolveShortfalls(Contract $newContract, Contract|array $oldContracts): array
     {
-        $old = $this->committedQuantities($oldContract->id);
+        $oldContracts = is_array($oldContracts) ? $oldContracts : [$oldContracts];
+
+        // Qty lama dijumlah dari semua kontrak sumber; "pemilik" baris = sumber pertama yang
+        // memuat ruangan+rental itu (dipakai untuk marker & nomor kontrak di job RV).
+        $old = [];
+        $owners = [];
+        foreach ($oldContracts as $oldContract) {
+            foreach ($this->committedQuantities($oldContract->id) as $key => $qty) {
+                $old[$key] = ($old[$key] ?? 0) + $qty;
+                $owners[$key] ??= (int) $oldContract->id;
+            }
+        }
+
         $new = $this->committedQuantities($newContract->id);
 
         $shortfalls = [];
@@ -136,11 +173,17 @@ class ContractRenewalRemovalService
 
             [$roomId, $rentalId] = array_map('intval', explode(':', $key));
 
-            $shortfalls[] = [
+            $shortfall = [
                 'room_id' => $roomId,
                 'rental_id' => $rentalId,
                 'drop' => $drop,
             ];
+
+            if (count($oldContracts) > 1) {
+                $shortfall['source_contract_id'] = $owners[$key];
+            }
+
+            $shortfalls[] = $shortfall;
         }
 
         return $shortfalls;
@@ -172,9 +215,19 @@ class ContractRenewalRemovalService
      * The longest-installed units first: the client's rule for which of several identical
      * units comes off when a quantity is reduced. The technician can still swap on site.
      */
-    private function unitsToRemove(Contract $oldContract, int $roomId, int $rentalId, int $limit)
+    private function unitsToRemove(Contract|array $oldContracts, int $roomId, int $rentalId, int $limit)
     {
-        return UnitOnWall::where('contract_id', $oldContract->id)
+        // Unit menyimpan contract_id kontrak yang MEMASANGnya (887d1643): setelah satu-dua kali
+        // renewal, unit di ruangan ini masih ber-contract_id kontrak pertama di rantai. Dulu
+        // hanya contract_id = kontrak lama langsung, jadi RV renewal kedua tidak menemukan unit.
+        $sourceIds = collect(is_array($oldContracts) ? $oldContracts : [$oldContracts])
+            ->map(fn ($contract) => (int) ($contract instanceof Contract ? $contract->id : $contract))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        return UnitOnWall::whereIn('contract_id', Contract::unitOwnershipLineageIds($sourceIds))
             ->where('room_id', $roomId)
             ->where('rental_id', $rentalId)
             ->whereIn('status', self::ACTIVE_UNIT_STATUSES)

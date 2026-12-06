@@ -8500,6 +8500,12 @@ class JobScheduleController extends Controller
                 // at all keeps the old "remove everything that matches" behaviour, which is
                 // what contract termination relies on.
                 $declaredQuantity = (int) ($jaRoom->quantity ?? 0);
+                // #24 (6 Des 2026): baris JA Remove kini diambil dari rental kontrak, jadi
+                // quantity = qty berbayar saja. Unit free rental itu ikut dicopot juga.
+                if ($declaredQuantity > 0
+                    && in_array(strtolower(str_replace(' ', '_', trim((string) $jobAdvice->type))), ['remove', 'removal'], true)) {
+                    $declaredQuantity += (int) ceil((float) ($jaRoom->qty_free ?? 0));
+                }
                 if ($declaredQuantity > 0 && $units->count() > $declaredQuantity) {
                     \Log::info("Remove Job {$removeJob->job_number}: JA Room {$jaRoom->id} asks for {$declaredQuantity} unit(s) but {$units->count()} matched; taking the oldest {$declaredQuantity}.");
                     $units = $units->take($declaredQuantity)->values();
