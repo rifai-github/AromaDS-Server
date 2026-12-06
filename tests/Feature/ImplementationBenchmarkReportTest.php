@@ -79,6 +79,7 @@ class ImplementationBenchmarkReportTest extends TestCase
             $table->unsignedBigInteger('quotation_id')->nullable();
             $table->unsignedBigInteger('marketing_id')->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedBigInteger('approved_by')->nullable();
             $table->timestamp('date_approved')->nullable();
             $table->timestamp('approved_at')->nullable();
             $table->timestamps();
@@ -455,5 +456,37 @@ class ImplementationBenchmarkReportTest extends TestCase
         $this->assertSame([['Judul'], ['Digenerate: 06/12/2026 10:00'], [''], ['Cabang', 'Total'], ['Surabaya', 0]], $export->array());
         $this->assertSame(4, $export->headerRow());
         $this->assertSame(1, (new BusinessReportExport(['A'], []))->headerRow());
+    }
+
+    public function test_contract_approval_date_is_mass_assignable_so_approve_contract_keeps_it(): void
+    {
+        // Prod 7 Des 2026: approveContract() menyimpan approved_by tapi date_approved hilang
+        // karena kolomnya tak fillable, sehingga CA tak pernah masuk Benchmark 1.
+        $this->assertContains('date_approved', (new \App\Models\Contract)->getFillable());
+    }
+
+    public function test_backfill_command_fills_missing_contract_approval_date_from_the_log(): void
+    {
+        DB::table('contracts')->insert([
+            ['id' => 501, 'contract_number' => 'MARS-CA/26-11/0001', 'contract_status' => 'active', 'date_approved' => null, 'updated_at' => '2026-12-04 18:48:18'],
+            ['id' => 502, 'contract_number' => 'MARS-CA/26-12/0001', 'contract_status' => 'active', 'date_approved' => '2026-12-02 10:00:00', 'updated_at' => null],
+        ]);
+        $log = tempnam(sys_get_temp_dir(), 'log');
+        file_put_contents($log, implode("\n", [
+            '[2026-11-30 18:10:00] production.INFO: Contract MARS-CA/26-11/0001 approved by user 28 {"created_on_wall_csr_count":0} ',
+            '[2026-11-30 19:00:18] production.INFO: Contract MARS-CA/26-11/0001 approved by user 28 {"created_on_wall_csr_count":0} ',
+            '[2026-12-02 17:32:11] production.INFO: Contract MARS-CA/26-12/0001 approved by user 28 {"created_on_wall_csr_count":0} ',
+            '[2026-12-02 17:40:00] production.INFO: Something else approved by user 3',
+        ]));
+
+        $this->artisan('contracts:backfill-date-approved-from-log', ['--log' => [$log]])->assertSuccessful();
+        $this->assertNull(DB::table('contracts')->where('id', 501)->value('date_approved'));
+
+        $this->artisan('contracts:backfill-date-approved-from-log', ['--log' => [$log], '--apply' => true])->assertSuccessful();
+        // Approval terakhir yang dipakai; yang sudah punya tanggal dan updated_at tidak disentuh.
+        $this->assertSame('2026-11-30 19:00:18', DB::table('contracts')->where('id', 501)->value('date_approved'));
+        $this->assertSame('2026-12-04 18:48:18', DB::table('contracts')->where('id', 501)->value('updated_at'));
+        $this->assertSame('2026-12-02 10:00:00', DB::table('contracts')->where('id', 502)->value('date_approved'));
+        @unlink($log);
     }
 }

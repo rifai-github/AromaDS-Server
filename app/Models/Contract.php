@@ -45,6 +45,9 @@ class Contract extends Model
         'is_approved',
         'is_posted',
         'approved_at',
+        // Ditulis Approve Contract (ContractController::approveContract); dulu tak fillable
+        // sehingga tanggal approve CA hilang diam-diam (ditemukan 7 Des 2026, Benchmark 1).
+        'date_approved',
         'posted_at',
         'approved_by',
         'posted_by',
