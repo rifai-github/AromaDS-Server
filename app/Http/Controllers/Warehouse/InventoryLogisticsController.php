@@ -45,7 +45,7 @@ class InventoryLogisticsController extends Controller
         $trackings = $query->orderBy('created_at', 'desc')->paginateStd(25);
         $warehouses = Warehouse::where('is_active', true)->orderBy('name')->get();
         $branches = Branch::where('is_active', true)->orderBy('name')->get();
-        $inventoryRequests = \App\Models\InventoryRequest::where('status', 'approved')->orderBy('request_number')->get();
+        $inventoryRequests = \App\Models\InventoryRequest::whereIn('status', \App\Models\InventoryRequest::AWAITING_ISSUE_STATUSES)->orderBy('request_number')->get();
 
         return view('warehouse.inventory-logistics.tracking', compact('trackings', 'warehouses', 'branches', 'inventoryRequests'));
     }

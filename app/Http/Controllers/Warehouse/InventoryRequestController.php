@@ -247,6 +247,7 @@ class InventoryRequestController extends Controller
             'total' => InventoryRequest::count(),
             'pending' => InventoryRequest::where('status', 'pending')->count(),
             'approved' => InventoryRequest::where('status', 'approved')->count(),
+            'processing' => InventoryRequest::where('status', InventoryRequest::STATUS_PROCESSING)->count(),
             'rejected' => InventoryRequest::where('status', 'rejected')->count(),
             'issued' => InventoryRequest::where('status', 'issued')->count(),
         ];
@@ -418,7 +419,7 @@ class InventoryRequestController extends Controller
             'requestData' => $inventoryRequest,
             'canApproveInventoryRequest' => $canApproveInventoryRequest,
             'tracksSourceWarehouse' => $tracksSourceWarehouse,
-            'sourceWarehouseOptions' => $inventoryRequest->status === 'approved'
+            'sourceWarehouseOptions' => $inventoryRequest->isReadyToIssue()
                 ? $stockService->eligibleSourceWarehouses($inventoryRequest)
                 : collect(),
         ]);
@@ -619,13 +620,20 @@ class InventoryRequestController extends Controller
         try {
             $item = \App\Models\InventoryRequestItem::with('inventoryRequest')->findOrFail($itemId);
             $requestStatus = $item->inventoryRequest->status;
+            // Request approved lama yang sudah punya gudang diperlakukan sebagai processing.
+            if ($item->inventoryRequest->isReadyToIssue()) {
+                $requestStatus = InventoryRequest::STATUS_PROCESSING;
+            }
             $field = $request->field;
-            
+
             // Validasi: hanya bisa edit field sesuai status request
             $allowedFieldsByStatus = [
                 'draft' => ['quantity'],
                 'pending' => ['approved_qty'],
-                'approved' => ['issued_qty'],
+                // Catatan klien #3: Qty Issued diisi Logistik setelah gudang di-assign (processing).
+                // Approved tanpa gudang belum bisa di-issue, jadi Qty Issued-nya juga dikunci.
+                'approved' => [],
+                'processing' => ['issued_qty'],
                 'issued' => [], // Locked: auto-filled from inventory receiving
                 'shipped' => [], // Locked as per user request
                 // returned_qty juga terkunci: angkanya turunan (issued_qty - received_qty)
@@ -640,13 +648,18 @@ class InventoryRequestController extends Controller
                     'draft' => 'Draft',
                     'pending' => 'Pending',
                     'approved' => 'Approved',
+                    'processing' => 'Processing',
                     'issued' => 'Issued',
                     'shipped' => 'Shipped',
                     'completed' => 'Completed'
                 ];
+                $statusLabel = $statusLabels[$requestStatus] ?? ucfirst((string) $requestStatus);
+                $hint = ($requestStatus === 'approved' && $field === 'issued_qty')
+                    ? ' Assign Warehouse dulu agar status menjadi Processing.'
+                    : '';
                 return response()->json([
                     'status' => 'error',
-                    'message' => "Tidak dapat mengedit {$field} saat status {$statusLabels[$requestStatus]}."
+                    'message' => "Tidak dapat mengedit {$field} saat status {$statusLabel}.{$hint}"
                 ], 422);
             }
             
@@ -755,7 +768,8 @@ class InventoryRequestController extends Controller
             'warehouse_id' => 'required|exists:warehouses,id',
         ]);
 
-        if ($inventoryRequest->status !== 'approved') {
+        // Processing ikut diterima supaya gudang masih bisa diganti sebelum Complete Issue.
+        if (! in_array($inventoryRequest->status, InventoryRequest::AWAITING_ISSUE_STATUSES, true)) {
             return back()->with('error', 'Can only assign warehouse to approved requests.');
         }
 
@@ -766,11 +780,13 @@ class InventoryRequestController extends Controller
         }
 
         try {
+            // Catatan klien #3: status Processing dimulai saat gudang di-assign.
             $inventoryRequest->update([
                 'warehouse_id' => $request->warehouse_id,
+                'status' => InventoryRequest::STATUS_PROCESSING,
             ]);
 
-            return back()->with('success', 'Warehouse assigned successfully.');
+            return back()->with('success', 'Warehouse assigned successfully. Status request menjadi Processing.');
         } catch (\Exception $e) {
             return back()->with('error', 'Failed to assign warehouse: ' . $e->getMessage());
         }
@@ -828,8 +844,11 @@ class InventoryRequestController extends Controller
                 return back()->with('error', $message);
             }
 
+            // Approve tidak memilih gudang. Bila gudang sudah terisi (mis. request di-Back to
+            // Pending dari Processing lalu di-approve lagi), langsung Processing.
+            $alreadyHasWarehouse = ! empty($inventoryRequest->warehouse_id);
             $inventoryRequest->update([
-                'status' => 'approved',
+                'status' => $alreadyHasWarehouse ? InventoryRequest::STATUS_PROCESSING : InventoryRequest::STATUS_APPROVED,
                 'approved_by' => Auth::id(),
                 'approved_at' => now(),
             ]);
@@ -838,7 +857,9 @@ class InventoryRequestController extends Controller
 
             DB::commit();
 
-            return back()->with('success', 'Inventory request approved successfully.');
+            return back()->with('success', $alreadyHasWarehouse
+                ? 'Inventory request approved successfully. Gudang sudah ter-assign, status menjadi Processing.'
+                : 'Inventory request approved successfully.');
         } catch (\Exception $e) {
             DB::rollback();
             return back()->with('error', 'Failed to approve request: ' . $e->getMessage());
@@ -919,8 +940,12 @@ class InventoryRequestController extends Controller
      */
     public function completeIssue(Request $request, InventoryRequest $inventoryRequest)
     {
-        if ($inventoryRequest->status !== 'approved') {
-            return back()->with('error', 'Hanya bisa complete issue untuk request yang sudah approved.');
+        // Catatan klien #3: Complete Issue dari Processing (gudang sudah di-assign). Request
+        // approved lama yang sudah punya gudang ikut diterima (lihat InventoryRequest::isReadyToIssue).
+        if (! $inventoryRequest->isReadyToIssue()) {
+            return back()->with('error', $inventoryRequest->status === InventoryRequest::STATUS_APPROVED
+                ? 'Assign Warehouse dulu sebelum Complete Issue (status harus Processing).'
+                : 'Hanya bisa complete issue untuk request yang berstatus Processing.');
         }
 
         $stockService = app(\App\Services\Warehouse\InventoryRequestStockService::class);
@@ -1239,6 +1264,7 @@ class InventoryRequestController extends Controller
             'total' => InventoryRequest::count(),
             'pending' => InventoryRequest::where('status', 'pending')->count(),
             'approved' => InventoryRequest::where('status', 'approved')->count(),
+            'processing' => InventoryRequest::where('status', InventoryRequest::STATUS_PROCESSING)->count(),
             'rejected' => InventoryRequest::where('status', 'rejected')->count(),
             'issued' => InventoryRequest::where('status', 'issued')->count(),
             'recent_requests' => InventoryRequest::with(['warehouse', 'requestedBy'])
@@ -1310,12 +1336,16 @@ class InventoryRequestController extends Controller
     }
 
     /**
-     * Revert status from approved to pending.
+     * Revert status from approved/processing to pending.
+     *
+     * Processing belum menyentuh stok (stok gudang pusat baru berkurang di Complete Issue),
+     * jadi boleh dikembalikan. Gudang dan Qty Issued yang sudah diisi tidak dihapus; saat
+     * di-approve lagi request langsung masuk Processing karena gudangnya masih ada.
      */
     public function backToPending(InventoryRequest $inventoryRequest)
     {
-        if ($inventoryRequest->status !== 'approved') {
-            return back()->with('error', 'Only approved requests can be reverted to pending.');
+        if (! in_array($inventoryRequest->status, InventoryRequest::AWAITING_ISSUE_STATUSES, true)) {
+            return back()->with('error', 'Only approved or processing requests can be reverted to pending.');
         }
 
         try {

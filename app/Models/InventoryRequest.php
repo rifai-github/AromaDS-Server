@@ -14,6 +14,20 @@ class InventoryRequest extends Model
 {
     use HasFactory, SoftDeletes, AutoFilterable, HasComprehensiveAuditTrail;
 
+    /**
+     * Catatan klien #3 (Des 2026): status `processing` dimulai saat gudang di-assign.
+     * Alur: draft → pending → approved → processing → issued → shipped → completed.
+     */
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_PROCESSING = 'processing';
+
+    /**
+     * Status "sudah disetujui, menunggu di-issue". `approved` tetap ikut agar request lama
+     * (sebelum status processing ada) tidak hilang dari dropdown Issuing/Logistik.
+     */
+    public const AWAITING_ISSUE_STATUSES = ['approved', 'processing'];
+
     protected $fillable = [
         'request_number',
         'warehouse_id',
@@ -217,7 +231,21 @@ class InventoryRequest extends Model
      */
     public function canBeCompleted(): bool
     {
-        return $this->status === 'approved';
+        return $this->isReadyToIssue();
+    }
+
+    /**
+     * Sudah processing (gudang sudah di-assign) dan siap di-Complete Issue.
+     * Request `approved` lama yang sudah punya warehouse_id diperlakukan sama, supaya data
+     * sebelum status processing ada tetap bisa diproses tanpa harus menjalankan command dulu.
+     */
+    public function isReadyToIssue(): bool
+    {
+        if ($this->status === self::STATUS_PROCESSING) {
+            return true;
+        }
+
+        return $this->status === self::STATUS_APPROVED && ! empty($this->warehouse_id);
     }
 
     /**
@@ -242,6 +270,7 @@ class InventoryRequest extends Model
         return match ($this->status) {
             'pending' => 'badge-warning',
             'approved' => 'badge-success',
+            'processing' => 'badge-primary',
             'rejected' => 'badge-danger',
             'completed' => 'badge-info',
             default => 'badge-secondary',

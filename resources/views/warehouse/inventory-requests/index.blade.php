@@ -1007,10 +1007,11 @@
                                 {{ $request->status == 'draft' ? 'bg-gray-100 text-gray-800' : '' }}
                                 {{ $request->status == 'pending' ? 'bg-yellow-100 text-yellow-800' : '' }}
                                 {{ $request->status == 'approved' ? 'bg-green-100 text-green-800' : '' }}
+                                {{ $request->status == 'processing' ? 'bg-indigo-100 text-indigo-800' : '' }}
                                 {{ $request->status == 'rejected' ? 'bg-red-100 text-red-800' : '' }}
                                 {{ $request->status == 'shipped' ? 'bg-blue-100 text-blue-800' : '' }}
                                 {{ $request->status == 'completed' ? 'bg-purple-100 text-purple-800' : '' }}
-                                {{ !in_array($request->status, ['draft', 'pending', 'approved', 'rejected', 'shipped', 'completed']) ? 'bg-gray-100 text-gray-800' : '' }}">
+                                {{ !in_array($request->status, ['draft', 'pending', 'approved', 'processing', 'rejected', 'shipped', 'completed']) ? 'bg-gray-100 text-gray-800' : '' }}">
                                 {{ ucfirst($request->status ?? 'N/A') }}
                             </span>
                         </td>

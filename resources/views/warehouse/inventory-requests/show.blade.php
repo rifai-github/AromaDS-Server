@@ -139,7 +139,8 @@
                                 {{ $requestData->request_number }} - <span style="font-size: 0.9rem; font-weight: normal;">{{ ucfirst($requestData->status) ?: 'Draft' }}</span>
                             </h3>
                             
-                            @if($requestData->status === 'approved' && $requestData->warehouse_id)
+                            {{-- Catatan klien #3: Complete Issue dari Processing (gudang sudah di-assign); approved lama + gudang ikut. --}}
+                            @if($requestData->isReadyToIssue())
                             <div class="mt-2 d-flex align-items-center justify-content-center" style="gap: 8px; flex-wrap: wrap;">
                                 {{-- Tim 6 Des 2026: stok Gudang Asal (gudang pusat) berkurang saat Complete Issue. --}}
                                 @if($tracksSourceWarehouse ?? false)
@@ -183,7 +184,7 @@
                             </div>
                             @endif
                             
-                            @if($requestData->status === 'approved')
+                            @if(in_array($requestData->status, ['approved', 'processing'], true))
                             <div style="display: inline-flex; gap: 10px;">
                                 <form method="POST" action="{{ route('warehouse.inventory-requests.back-to-pending', $requestData->id) }}" style="display: inline;" onsubmit="return submitBackToPending(event, this)">
                                     @csrf
@@ -225,7 +226,7 @@
                         <div>
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Status</div>
                             <div>
-                                <span class="badge" style="background-color: {{ $requestData->status === 'approved' ? '#059669' : ($requestData->status === 'pending' ? '#d97706' : ($requestData->status === 'draft' ? '#6b7280' : '#2563eb')) }}; color: white; padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+                                <span class="badge" style="background-color: {{ $requestData->status === 'approved' ? '#059669' : ($requestData->status === 'processing' ? '#4f46e5' : ($requestData->status === 'pending' ? '#d97706' : ($requestData->status === 'draft' ? '#6b7280' : '#2563eb'))) }}; color: white; padding: 0.35rem 0.75rem; font-size: 0.8rem;">
                                     {{ ucfirst($requestData->status) }}
                                 </span>
                             </div>
@@ -364,7 +365,7 @@
                                 <i class="fas fa-check-double"></i> Approve All
                             </button>
                             @endif
-                            @if($requestData->status === 'approved')
+                            @if($requestData->isReadyToIssue())
                             <button class="btn btn-info btn-sm" onclick="bulkIssue()">
                                 <i class="fas fa-dolly"></i> Issue All
                             </button>
@@ -423,7 +424,8 @@
                                     $status = $requestData->status;
                                     $canEditQtyRequest = ($status === 'draft');
                                     $canEditApproved = ($status === 'pending');
-                                    $canEditIssued = ($status === 'approved');
+                                    // Catatan klien #3: Qty Issued diisi saat Processing (gudang sudah di-assign).
+                                    $canEditIssued = $requestData->isReadyToIssue();
                                     $canEditReceived = false; // Always read-only, auto-filled from receiving
                                     // Returned juga turunan, bukan isian: InventoryReceivingController
                                     // menulis returned_qty = issued_qty - received_qty saat penerimaan

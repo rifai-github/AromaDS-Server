@@ -205,7 +205,7 @@ class InventoryIssuingController extends Controller
 
     public function create()
     {
-        $inventoryRequests = InventoryRequest::where('status', 'approved')->get();
+        $inventoryRequests = InventoryRequest::whereIn('status', InventoryRequest::AWAITING_ISSUE_STATUSES)->get();
         $branches = Branch::where('is_active', true)->get();
         $warehouses = Warehouse::where('is_active', true)->get();
         $products = MasterProduct::where('is_active', true)->stockableGoods()->get();
@@ -364,7 +364,7 @@ class InventoryIssuingController extends Controller
     public function edit($id)
     {
         $issuing = InventoryIssuing::with(['items'])->findOrFail($id);
-        $inventoryRequests = InventoryRequest::where('status', 'approved')->get();
+        $inventoryRequests = InventoryRequest::whereIn('status', InventoryRequest::AWAITING_ISSUE_STATUSES)->get();
         $branches = Branch::where('is_active', true)->get();
         $warehouses = Warehouse::where('is_active', true)->get();
         $products = MasterProduct::where('is_active', true)->stockableGoods()->get();
@@ -867,7 +867,7 @@ class InventoryIssuingController extends Controller
     {
         try {
             $user = Auth::user();
-            $inventoryRequests = InventoryRequest::where('status', 'approved')
+            $inventoryRequests = InventoryRequest::whereIn('status', InventoryRequest::AWAITING_ISSUE_STATUSES)
                 ->select('id', 'request_number', 'branch_id')
                 ->with('branch:id,name')
                 ->get();
