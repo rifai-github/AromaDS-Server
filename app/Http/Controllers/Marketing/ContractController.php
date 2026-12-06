@@ -1066,6 +1066,8 @@ class ContractController extends Controller
                 'contractRentals.masterRental',
                 'customerSigning1',
                 'internalSigning',
+                // Catatan klien #19: halaman 1 per Billing Group (NPWP, alamat penagihan, gedung).
+                'billingGroups.buildings',
             ]);
 
             // Generate PDF using DomPDF
@@ -1146,6 +1148,8 @@ class ContractController extends Controller
                 'contractRentals.masterRental',
                 'customerSigning1',
                 'internalSigning',
+                // Catatan klien #19: halaman 1 per Billing Group (NPWP, alamat penagihan, gedung).
+                'billingGroups.buildings',
             ]);
 
             // Generate PDF using DomPDF

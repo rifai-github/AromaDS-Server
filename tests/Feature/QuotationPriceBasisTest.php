@@ -175,12 +175,33 @@ class QuotationPriceBasisTest extends TestCase
     {
         $html = $this->renderPdf('room');
 
-        $this->assertStringContainsString('<th style="width: 50%;">Room</th>', $html);
+        // Catatan klien #6 (Des 2026): basis ruangan = Room dulu, baru Item.
+        $this->assertMatchesRegularExpression('/<th style="width: 50%;">Room<\/th> <th style="width: 30%;">Item<\/th>/', $html);
         $this->assertStringNotContainsString('>Qty</th>', $html);
-        $this->assertStringContainsString('<td>ADS 100 12 Bln</td> <td>Lobby Utama</td> <td class="right">300,000</td>', $html);
-        $this->assertStringContainsString('<td>ADS 100 12 Bln</td> <td>Ruang Rapat</td> <td class="right">600,000</td>', $html);
-        $this->assertStringContainsString('<td>Diffuser 200</td> <td>Toilet Pria</td> <td class="right">334,567</td>', $html);
+        $this->assertStringContainsString('<td>Lobby Utama</td> <td>ADS 100 12 Bln</td> <td class="right">300,000</td>', $html);
+        $this->assertStringContainsString('<td>Ruang Rapat</td> <td>ADS 100 12 Bln</td> <td class="right">600,000</td>', $html);
+        $this->assertStringContainsString('<td>Toilet Pria</td> <td>Diffuser 200</td> <td class="right">334,567</td>', $html);
         $this->assertStringContainsString('1,234,567', $html);
+    }
+
+    public function test_pdf_room_basis_prints_room_then_alias_and_hides_real_name(): void
+    {
+        if (! Schema::hasTable('companies')) {
+            Schema::create('companies', function (Blueprint $t) {
+                $t->id();
+                $t->string('name')->nullable();
+                $t->timestamps();
+                $t->softDeletes();
+            });
+        }
+
+        $quotation = $this->quotationForPdf('room');
+        $quotation->quotationDetails->each(fn ($detail) => $detail->rental_alias = 'Aroma Delivery Sys Svc');
+        $html = preg_replace('/\s+/', ' ', view('marketing.quotations.pdf', compact('quotation'))->render());
+
+        $this->assertStringContainsString('<td>Lobby Utama</td> <td>Aroma Delivery Sys Svc</td> <td class="right">300,000</td>', $html);
+        $this->assertStringNotContainsString('ADS 100 12 Bln', $html);
+        $this->assertStringNotContainsString('Diffuser 200', $html);
     }
 
     public function test_pdf_rental_basis_groups_rows_by_rental_without_room_column(): void

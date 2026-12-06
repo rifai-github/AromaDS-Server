@@ -107,17 +107,39 @@
             $headerRefValue = $isInstallFreeReport
                 ? ($mainJob->quotation_number ?: ($mainJob->jobAdvice->quotation->quotation_number ?? '-'))
                 : $contractNo;
-            // UAT 24 Nov 2026: Item = rental alias SQ, QTY = jumlah room bila SQ/kontrak berbasis room.
-            $priceBasis = strtolower((string) ($mainJob->jobAdvice->contract->price_basis
-                ?? $mainJob->jobAdvice->quotation->price_basis
-                ?? 'rental'));
+            // UAT 24 Nov 2026: QTY = jumlah room bila SQ/kontrak berbasis room.
+            // Basis harga kontrak menang atas basis SQ; kosong = 'rental'.
+            $priceBasis = strtolower(trim((string) (
+                trim((string) ($mainJob->jobAdvice->contract->price_basis ?? ''))
+                    ?: (trim((string) ($mainJob->jobAdvice->quotation->price_basis ?? '')) ?: 'rental')
+            )));
             $rentalAliasOf = function ($jobAdviceRoom): ?string {
-                $alias = trim((string) ($jobAdviceRoom?->contractRental?->rental_alias ?? ''));
+                $contractRental = $jobAdviceRoom?->contractRental ?? null;
+                $quotationDetail = $jobAdviceRoom?->quotationDetail ?? null;
+                $alias = trim((string) ($contractRental?->rental_alias ?? ''));
                 if ($alias === '') {
-                    $alias = trim((string) ($jobAdviceRoom?->quotationDetail?->rental_alias ?? ''));
+                    $alias = trim((string) ($quotationDetail?->rental_alias ?? ''));
+                }
+                // Baris kontrak/SQ tak tertaut (mis. JA hasil import): pakai alias default master rental.
+                if ($alias === '' && ! $contractRental && ! $quotationDetail) {
+                    $alias = trim((string) ($jobAdviceRoom?->rentalProduct?->alias ?? ''));
                 }
 
                 return $alias !== '' ? $alias : null;
+            };
+            // Catatan klien #6 (Des 2026): semua cetakan job (IR, IF, CSR, Check, Remove, Change,
+            // Complain) seragam dengan SQ — kolom Room dulu baru Rental; basis ruangan mencetak
+            // rental alias, basis rental nama rental asli (MasterRental::printLabel). Nama
+            // komponen/unit/kategori produk BOM tidak boleh tercetak sebagai pengganti rental.
+            $rentalPrintLabelOf = function ($jobAdviceRoom) use ($rentalAliasOf, $priceBasis): string {
+                $rental = $jobAdviceRoom?->rentalProduct ?? null;
+
+                return \App\Models\MasterRental::printLabel(
+                    $rentalAliasOf($jobAdviceRoom),
+                    data_get($rental, 'rental_name') ?: data_get($jobAdviceRoom, 'rental_name'),
+                    data_get($rental, 'rental_code'),
+                    $priceBasis,
+                );
             };
 
             // UAT 24 Nov 2026: kotak tanda tangan customer = PIC yang diinput di aplikasi beserta
@@ -419,16 +441,13 @@
                                 continue;
                             }
 
-                            $itemName = $resolveRentalCategory($jobAdviceRoom, $sch->type ?? $mainJob->type ?? null);
-
-                            if ($itemName === null) {
+                            // Kategori BOM hanya dipakai untuk menyaring rental yang tak relevan
+                            // (mis. rental unit-only di job service); yang dicetak selalu label rental.
+                            if ($resolveRentalCategory($jobAdviceRoom, $sch->type ?? $mainJob->type ?? null) === null) {
                                 continue;
                             }
 
-                            // UAT 24 Nov 2026: laporan instalasi (IR/IF) memakai rental alias dari SQ.
-                            if (($isInstallReport || $isInstallFreeReport) && ($alias = $rentalAliasOf($jobAdviceRoom))) {
-                                $itemName = $alias;
-                            }
+                            $itemName = $rentalPrintLabelOf($jobAdviceRoom);
 
                             $roomName = $roomPivot->room->room_name ?? $roomPivot->room_name ?? 'Unknown Room';
                             $rentalKey = implode('|', [
@@ -565,9 +584,10 @@
         <table class="rooms-table">
             <thead>
                 <tr>
+                    {{-- Catatan klien #6 (Des 2026): Room dulu, baru Rental (seragam dengan SQ). --}}
                     <th style="width: 18%;">Reference</th>
-                    <th style="width: 27%;">Item</th>
-                    <th style="width: 31%;">Room</th>
+                    <th style="width: 27%;">Room</th>
+                    <th style="width: 31%;">Rental</th>
                     <th style="width: 8%;" class="center">Qty</th>
                     <th style="width: 8%;" class="center">Type</th>
                     <th style="width: 8%;" class="center">Period</th>
@@ -577,8 +597,8 @@
                 @foreach($rooms as $index => $room)
                 <tr class="item-row">
                     <td>{{ $room['reference'] }}</td>
-                    <td>{{ $room['item'] }}</td>
                     <td>{{ $room['name'] }}</td>
+                    <td>{{ $room['item'] }}</td>
                     <td class="center">{{ $room['qty'] }}</td>
                     <td class="center">{{ $room['type'] }}</td>
                     <td class="center">{{ $room['period'] }}</td>

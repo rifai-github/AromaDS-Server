@@ -7,6 +7,7 @@ use App\Models\Contract;
 use App\Models\ContractRental;
 use App\Models\ContractRoom;
 use App\Models\Customer;
+use App\Models\Finance\BillingGroup;
 use App\Models\MasterRental;
 use App\Models\MasterRoom;
 use Illuminate\Database\Schema\Blueprint;
@@ -114,8 +115,109 @@ class ContractPdfCatalystLayoutTest extends TestCase
         $this->assertStringNotContainsString('25,956,000', $text);
 
         // Halaman ruangan: satu baris per ruangan, rental satu ruangan digabung.
-        $this->assertStringContainsString('ADS 303 12 SVC / YR PCKG + ADS 005S 12 SVC / YR PCKG', $text);
-        $this->assertStringContainsString('GROUND, LOBBY - LOBBY ADS 924,000', $text);
-        $this->assertStringContainsString('GROUND, TOILET - MALE TOILET 225,750', $text);
+        // Catatan klien #6 (Des 2026): Room dulu, baru rental (seragam dengan SQ).
+        $this->assertStringContainsString('GROUND, LOBBY - LOBBY ADS&nbsp;&nbsp;&nbsp;&nbsp;ADS 303 12 SVC / YR PCKG + ADS 005S 12 SVC / YR PCKG 924,000', $text);
+        $this->assertStringContainsString('GROUND, TOILET - MALE TOILET&nbsp;&nbsp;&nbsp;&nbsp;ADS 105 12 SVC / YR PCKG 225,750', $text);
+
+        // Tanpa billing group: satu blok cadangan dengan identitas customer.
+        $this->assertStringContainsString('Billing To : PT. WIJAYA KARYA BANGUNAN GEDUNG NPWP : - Alamat Penagihan : Jl. Braga No.10, Braga De Braga Hotel', $text);
+    }
+
+    public function test_room_basis_prints_room_then_alias_on_room_page(): void
+    {
+        $contract = $this->contract();
+        $contract->price_basis = 'room';
+        $contract->contractRentals->each(function ($rental) {
+            $rental->rental_alias = 'Alias '.$rental->room_id;
+            $rental->masterRental->rental_code = 'CODE'.$rental->room_id;
+        });
+        $contract->contractRentals->firstWhere('room_id', 22)->rental_alias = null;
+
+        $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
+
+        $this->assertStringContainsString('GROUND, LOBBY - LOBBY ADS&nbsp;&nbsp;&nbsp;&nbsp;Alias 11 924,000', $text);
+        $this->assertStringContainsString('GROUND, TOILET - FEMALE TOILET&nbsp;&nbsp;&nbsp;&nbsp;Alias 21 225,750', $text);
+        $this->assertStringNotContainsString('ADS 303 12 SVC / YR PCKG', $text);
+        // Alias kosong: printLabel jatuh ke nama rental asli (perilaku 3 Des dipertahankan).
+        $this->assertStringContainsString('GROUND, TOILET - MALE TOILET&nbsp;&nbsp;&nbsp;&nbsp;ADS 105 12 SVC / YR PCKG 225,750', $text);
+
+        $contract->price_basis = 'rental';
+        $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
+        $this->assertStringContainsString('GROUND, LOBBY - LOBBY ADS&nbsp;&nbsp;&nbsp;&nbsp;ADS 303 12 SVC / YR PCKG + ADS 005S 12 SVC / YR PCKG 924,000', $text);
+        $this->assertStringNotContainsString('Alias 11', $text);
+    }
+
+    /**
+     * Catatan klien #19 (Des 2026): halaman 1 per Billing Group — nama, NPWP dan Alamat
+     * Penagihan milik billing group (bukan customer), lalu gedung anggotanya beserta total.
+     * Gedung yang tak masuk billing group mana pun tetap tercetak di blok cadangan customer.
+     */
+    public function test_page_one_groups_buildings_per_billing_group_with_its_own_npwp_and_address(): void
+    {
+        $contract = $this->contract();
+        $contract->customer->npwp = '01.111.111.1-111.000';
+
+        $braga = $contract->contractRooms->first()->room->building;
+        $wika = $contract->contractRooms->last()->room->building;
+        $kantor = (new Building)->forceFill(['id' => 3, 'nama_gedung' => 'Kantor Pusat WIKA', 'alamat_1' => 'Jl. MT Haryono']);
+        $orphan = (new ContractRoom)->forceFill(['room_id' => 31]);
+        $orphan->setRelation('room', $this->room(31, 'RESEPSIONIS', 'Lobby', $kantor));
+        $contract->setRelation('contractRooms', $contract->contractRooms->push($orphan));
+        $orphanRental = (new ContractRental)->forceFill(['room_id' => 31, 'quantity' => 1, 'unit_price' => 100000, 'total_price' => 100000]);
+        $orphanRental->setRelation('masterRental', (new MasterRental)->forceFill(['rental_name' => 'ADS 100 12 SVC / YR PCKG']));
+        $contract->setRelation('contractRentals', $contract->contractRentals->push($orphanRental));
+
+        $groupHotel = (new BillingGroup)->forceFill([
+            'id' => 7,
+            'billing_group_name' => 'ADS-BIL-11/0007',
+            'npwp' => '02.222.222.2-222.000',
+            'npwp_name' => 'PT WIKA Hotel Braga',
+            'pic_address' => 'Jl. Braga No.99 (Finance)',
+        ]);
+        $groupHotel->setRelation('buildings', collect([$braga]));
+        $groupWika = (new BillingGroup)->forceFill([
+            'id' => 8,
+            'billing_group_name' => 'ADS-BIL-11/0008',
+            'tax_type' => 'NIK,NPWP',
+            'tax_number' => '3171000000000001,03.333.333.3-333.000',
+            'pic_address' => null,
+        ]);
+        $groupWika->setRelation('buildings', collect([$wika]));
+        $contract->setRelation('billingGroups', collect([$groupWika, $groupHotel]));
+
+        $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
+
+        $this->assertStringContainsString(
+            'Billing To : ADS-BIL-11/0007 &nbsp;(a.n. PT WIKA Hotel Braga) NPWP : 02.222.222.2-222.000 Alamat Penagihan : Jl. Braga No.99 (Finance) De Braga Hotel Jl. Braga No.10 1,711,500',
+            $text
+        );
+        // NPWP dari tax_type/tax_number; alamat penagihan kosong -> alamat customer.
+        $this->assertStringContainsString(
+            'Billing To : ADS-BIL-11/0008 NPWP : 03.333.333.3-333.000 Alamat Penagihan : Jl. Braga No.10, Braga Wijaya Karya Bangunan Gedung - De Braga Hotel Jl. Braga No.10, Braga 451,500',
+            $text
+        );
+        // Gedung tanpa billing group: blok cadangan dengan NPWP & alamat customer.
+        $this->assertStringContainsString(
+            'Billing To : PT. WIJAYA KARYA BANGUNAN GEDUNG NPWP : 01.111.111.1-111.000 Alamat Penagihan : Jl. Braga No.10, Braga Kantor Pusat WIKA Jl. MT Haryono 100,000',
+            $text
+        );
+        // Urutan blok mengikuti id billing group; NPWP customer tak dipakai untuk blok BG.
+        $this->assertLessThan(strpos($text, 'ADS-BIL-11/0008'), strpos($text, 'ADS-BIL-11/0007'));
+        $this->assertSame(1, substr_count($text, '01.111.111.1-111.000'));
+        $this->assertMatchesRegularExpression('/TOTAL \/ TOP :\S*\s*2,263,000/', $text);
+    }
+
+    public function test_single_billing_group_without_building_pivot_covers_all_buildings(): void
+    {
+        $contract = $this->contract();
+        $group = (new BillingGroup)->forceFill(['id' => 9, 'billing_group_name' => 'ADS-BIL-11/0009', 'npwp' => '04.444.444.4-444.000', 'pic_address' => 'Jl. Tagihan 1']);
+        $group->setRelation('buildings', collect());
+        $contract->setRelation('billingGroups', collect([$group]));
+
+        $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
+
+        $this->assertSame(1, substr_count($text, 'Billing To :'));
+        $this->assertStringContainsString('Billing To : ADS-BIL-11/0009 NPWP : 04.444.444.4-444.000 Alamat Penagihan : Jl. Tagihan 1 De Braga Hotel', $text);
+        $this->assertStringContainsString('Jl. Braga No.10, Braga 451,500', $text);
     }
 }

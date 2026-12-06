@@ -351,6 +351,7 @@ class ContractSignatureService
             'customerSigning3',
             'customerSigning4',
             'internalSigning',
+            'billingGroups.buildings',
         ]);
 
         return view('marketing.contracts.pdf', compact('contract'))->render();

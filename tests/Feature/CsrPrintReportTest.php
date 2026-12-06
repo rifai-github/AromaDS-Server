@@ -510,12 +510,150 @@ class CsrPrintReportTest extends TestCase
         $this->assertStringNotContainsString('Contract No', $html);
         $this->assertStringContainsString('Diffuser Signature 300ml', $html);
         $this->assertStringContainsString('Install Free', $html);
-        $this->assertMatchesRegularExpression('/Lobby<\/td>\s*<td[^>]*>\s*1\s*</', $html);
+        // Catatan klien #6: Room dulu, lalu Rental (alias karena basis ruangan), lalu Qty 1.
+        $this->assertMatchesRegularExpression('/Lobby<\/td>\s*<td>Diffuser Signature 300ml<\/td>\s*<td[^>]*>\s*1\s*</', $html);
         $this->assertStringContainsString('<p>Budi PIC</p>', $html);
         // QA 25 Nov 2026: kotak tanda tangan teknisi dihapus, hanya tanda tangan PIC.
         $this->assertStringNotContainsString('Technician Signature', $html);
         $this->assertStringNotContainsString('<p>Andi Teknisi</p>', $html);
         $this->assertStringNotContainsString('<p>Cahaya Mandiri Utama</p>', $html);
+    }
+
+    /**
+     * Catatan klien #6 (Des 2026): "komponennya ga boleh muncul. Jadi csr atau IR sama saja."
+     * Semua cetakan job seragam dengan SQ: Reference | Room | Rental; basis ruangan mencetak
+     * rental alias, basis rental nama rental asli; kategori BOM (unit/refill) tak pernah tercetak.
+     */
+    private function jobWithBomRental(string $type, ?string $contractBasis, ?string $quotationBasis): object
+    {
+        $category = fn (string $name, bool $isUnit) => (object) [
+            'masterProduct' => null,
+            'productType' => null,
+            'productCategory' => (object) ['name' => $name, 'is_unit' => $isUnit],
+        ];
+
+        return (object) [
+            'id' => 31, 'type' => $type, 'period' => 2, 'schedule_date' => '2026-12-05', 'completed_at' => null,
+            'company_name' => 'PT Uji', 'building_name' => 'Gedung Uji',
+            'jobAdvice' => (object) [
+                'customer' => (object) ['name' => 'PT Uji'],
+                'contract' => (object) ['contract_number' => 'JKT-CA/26-12/0001', 'price_basis' => $contractBasis],
+                'quotation' => (object) ['quotation_number' => 'JKT-SQ/26-12/0001', 'price_basis' => $quotationBasis],
+            ],
+            'building' => null, 'assignedTechnician' => null, 'jobAssignSchedules' => collect([]),
+            'jobScheduleRooms' => collect([(object) [
+                'id' => 1,
+                'room' => (object) ['room_name' => 'Ruang Rapat'],
+                'jobAdviceRoom' => (object) [
+                    'id' => 501,
+                    'quantity' => 3,
+                    'rental_name' => null,
+                    'contractRental' => (object) ['rental_alias' => 'Aroma Delivery Sys Svc'],
+                    'quotationDetail' => null,
+                    'rentalProduct' => (object) [
+                        'rental_name' => 'ADS 005 1Bln 1x 100ml',
+                        'rental_code' => 'ADS005100',
+                        'rental_type' => 'unit_refill',
+                        'rentalDetails' => collect([
+                            $category('Diffuser Unit XL', true),
+                            $category('Aroma Refill 100ml', false),
+                        ]),
+                    ],
+                ],
+            ]]),
+        ];
+    }
+
+    private function renderJob(object $job, string $jobNumber): string
+    {
+        return view('operational.job-schedules.pdf-csr', [
+            'groupedJobs' => collect([$jobNumber => collect([$job])]),
+            'selectedRoomIds' => null,
+        ])->render();
+    }
+
+    public function test_room_basis_prints_room_then_alias_for_every_job_type_without_component(): void
+    {
+        foreach ([
+            'service_routine' => 'JKT-CSR/26-12/0001',
+            'install' => 'JKT-IR/26-12/0001',
+            'remove' => 'JKT-RV/26-12/0001',
+            'complain' => 'JKT-CP/26-12/0001',
+            'change_rental' => 'JKT-CR/26-12/0001',
+        ] as $type => $jobNumber) {
+            $html = $this->renderJob($this->jobWithBomRental($type, 'room', 'rental'), $jobNumber);
+
+            $this->assertMatchesRegularExpression(
+                '/<th[^>]*>Reference<\/th>\s*<th[^>]*>Room<\/th>\s*<th[^>]*>Rental<\/th>/',
+                $html,
+                $type
+            );
+            $this->assertMatchesRegularExpression(
+                '/Ruang Rapat<\/td>\s*<td>Aroma Delivery Sys Svc<\/td>\s*<td[^>]*>\s*1\s*</',
+                $html,
+                $type
+            );
+            $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html, $type);
+            $this->assertStringNotContainsString('Diffuser Unit XL', $html, $type);
+            $this->assertStringNotContainsString('Aroma Refill 100ml', $html, $type);
+        }
+
+        // Job Check (Unit Only): dulu tercetak nama kategori unit.
+        $check = $this->jobWithBomRental('check', 'room', null);
+        $check->jobScheduleRooms->first()->jobAdviceRoom->rentalProduct->rental_type = 'unit_only';
+        $html = $this->renderJob($check, 'JKT-IR/26-12/0009');
+        $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>Aroma Delivery Sys Svc<\/td>/', $html);
+        $this->assertStringNotContainsString('Diffuser Unit XL', $html);
+    }
+
+    public function test_rental_basis_prints_real_rental_name_not_alias_or_component(): void
+    {
+        foreach (['service_first' => 'JKT-CSR/26-12/0002', 'install' => 'JKT-IR/26-12/0002'] as $type => $jobNumber) {
+            // Basis kontrak (rental) menang atas basis SQ (room).
+            $html = $this->renderJob($this->jobWithBomRental($type, 'rental', 'room'), $jobNumber);
+
+            $this->assertMatchesRegularExpression(
+                '/Ruang Rapat<\/td>\s*<td>ADS 005 1Bln 1x 100ml<\/td>\s*<td[^>]*>\s*3\s*</',
+                $html,
+                $type
+            );
+            $this->assertStringNotContainsString('Aroma Delivery Sys Svc', $html, $type);
+            $this->assertStringNotContainsString('Diffuser Unit XL', $html, $type);
+            $this->assertStringNotContainsString('Aroma Refill 100ml', $html, $type);
+        }
+    }
+
+    public function test_empty_contract_basis_falls_back_to_quotation_basis(): void
+    {
+        $html = $this->renderJob($this->jobWithBomRental('service_routine', '', 'room'), 'JKT-CSR/26-12/0003');
+
+        $this->assertStringContainsString('<td>Aroma Delivery Sys Svc</td>', $html);
+        $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html);
+    }
+
+    public function test_invoice_csr_attachment_prints_room_then_rental_label(): void
+    {
+        $job = $this->jobWithBomRental('service_routine', 'room', null);
+        $job->status = 'done_job';
+
+        $html = view('operational.job-schedules.pdf-csr-invoice', [
+            'groupedJobs' => collect(['JKT-CSR/26-12/0004' => collect([$job])]),
+            'selectedRoomIds' => null,
+        ])->render();
+
+        $this->assertMatchesRegularExpression('/<th[^>]*>Room<\/th>\s*<th[^>]*>Rental<\/th>/', $html);
+        $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>Aroma Delivery Sys Svc<\/td>\s*<td[^>]*>\s*1\s*</', $html);
+        $this->assertStringNotContainsString('Aroma Refill 100ml', $html);
+        $this->assertStringNotContainsString('Diffuser Unit XL', $html);
+
+        $job = $this->jobWithBomRental('service_routine', 'rental', 'room');
+        $html = view('operational.job-schedules.pdf-csr-invoice', [
+            'groupedJobs' => collect(['JKT-CSR/26-12/0005' => collect([$job])]),
+            'selectedRoomIds' => null,
+        ])->render();
+
+        $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>ADS 005 1Bln 1x 100ml<\/td>\s*<td[^>]*>\s*3\s*</', $html);
+        $this->assertStringNotContainsString('Aroma Delivery Sys Svc', $html);
     }
 
     public function test_service_first_report_is_titled_customer_service_report(): void

@@ -610,8 +610,9 @@ $qrFooterSrc = $qrPng($companyWebsite !== '' ? $companyWebsite : 'https://www.ad
                     <th style="width: 15%;" class="center">Qty</th>
                     <th style="width: 25%;" class="right">Total / TOP</th>
                 @else
-                    <th style="width: 30%;">Item</th>
+                    {{-- Catatan klien #6 (Des 2026): basis ruangan = Room dulu, baru Item (alias). --}}
                     <th style="width: 50%;">Room</th>
+                    <th style="width: 30%;">Item</th>
                     <th style="width: 20%;" class="right">Total / TOP</th>
                 @endif
             </tr>
@@ -637,8 +638,8 @@ $qrFooterSrc = $qrPng($companyWebsite !== '' ? $companyWebsite : 'https://www.ad
                         $itemLabel = $itemLabelOf($detail);
                     @endphp
                     <tr>
-                        <td>{{ $itemLabel }}</td>
                         <td>{{ $detail->room_name ?: '-' }}</td>
+                        <td>{{ $itemLabel }}</td>
                         <td class="right">{{ number_format($detail->total_price ?? 0, 0) }}</td>
                     </tr>
                 @endforeach

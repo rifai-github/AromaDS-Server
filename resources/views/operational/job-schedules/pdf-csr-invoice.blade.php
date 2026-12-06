@@ -401,6 +401,31 @@
                                 $fallback)));
             };
 
+            // Catatan klien #6 (Des 2026): seragam dengan pdf-csr & SQ — kolom Room dulu baru Rental;
+            // basis ruangan = rental alias, basis rental = nama rental asli (MasterRental::printLabel).
+            // Kategori komponen/unit BOM hanya menyaring rental, tidak pernah dicetak.
+            $priceBasis = strtolower(trim((string) (
+                trim((string) ($mainJob->jobAdvice->contract->price_basis ?? ''))
+                    ?: (trim((string) ($mainJob->jobAdvice->quotation->price_basis ?? '')) ?: 'rental')
+            )));
+            $rentalPrintLabelOf = function ($jobAdviceRoom) use ($priceBasis): string {
+                $rental = $jobAdviceRoom?->rentalProduct ?? null;
+                $contractRental = $jobAdviceRoom?->contractRental ?? null;
+                $quotationDetail = $jobAdviceRoom?->quotationDetail ?? null;
+                $alias = trim((string) ($contractRental?->rental_alias ?? ''))
+                    ?: trim((string) ($quotationDetail?->rental_alias ?? ''));
+                if ($alias === '' && ! $contractRental && ! $quotationDetail) {
+                    $alias = trim((string) ($rental?->alias ?? ''));
+                }
+
+                return \App\Models\MasterRental::printLabel(
+                    $alias,
+                    data_get($rental, 'rental_name') ?: data_get($jobAdviceRoom, 'rental_name'),
+                    data_get($rental, 'rental_code'),
+                    $priceBasis,
+                );
+            };
+
             // Single-letter Type code (matches operational pdf-csr convention: R / S / C).
             $resolveTypeCode = function (?string $type): string {
                 $jobType = strtolower((string) $type);
@@ -458,10 +483,10 @@
                             if (!$rentalBelongsToJob($sch, $jobAdviceRoom, $entry['linked_through_schedule_room'])) {
                                 continue;
                             }
-                            $itemName = $resolveRentalCategory($jobAdviceRoom, $sch->type ?? ($mainJob->type ?? null));
-                            if ($itemName === null) {
+                            if ($resolveRentalCategory($jobAdviceRoom, $sch->type ?? ($mainJob->type ?? null)) === null) {
                                 continue;
                             }
+                            $itemName = $rentalPrintLabelOf($jobAdviceRoom);
                             $roomName = $roomPivot->room->room_name ?? ($roomPivot->room_name ?? 'Unknown Room');
                             $rentalKey = implode('|', [
                                 $sch->id ?? ($sch->job_number ?? $jobNumber),
@@ -475,7 +500,8 @@
                             $printedRentalKeys[$rentalKey] = true;
                             $rooms->push([
                                 'item' => $itemName,
-                                'qty' => $jobAdviceRoom?->quantity ?? 1,
+                                // Sama dengan pdf-csr: berbasis room satu baris = satu room.
+                                'qty' => $priceBasis === 'room' ? 1 : ($jobAdviceRoom?->quantity ?? 1),
                                 'name' => $roomName,
                                 'type' => $typeCode,
                             ]);
@@ -590,8 +616,9 @@
         <table class="rooms-table">
             <thead>
                 <tr>
-                    <th style="width: 28%;">Item</th>
-                    <th style="width: 52%;">Room</th>
+                    {{-- Catatan klien #6 (Des 2026): Room dulu, baru Rental (seragam dengan SQ). --}}
+                    <th style="width: 44%;">Room</th>
+                    <th style="width: 36%;">Rental</th>
                     <th style="width: 10%;" class="center">Qty</th>
                     <th style="width: 10%;" class="center">Type</th>
                 </tr>
@@ -599,8 +626,8 @@
             <tbody>
                 @foreach ($rooms as $room)
                     <tr>
-                        <td>{{ $room['item'] }}</td>
                         <td>{{ $room['name'] }}</td>
+                        <td>{{ $room['item'] }}</td>
                         <td class="center">{{ $room['qty'] }}</td>
                         <td class="center">{{ $room['type'] }}</td>
                     </tr>

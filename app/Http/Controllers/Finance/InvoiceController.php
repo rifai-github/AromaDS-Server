@@ -975,6 +975,12 @@ class InvoiceController extends Controller
         return [
             'jobAdvice.customer',
             'jobAdvice.contract',
+            // Catatan klien #6: kolom Rental lampiran CSR = alias (basis ruangan) / nama asli.
+            'jobAdvice.quotation',
+            'jobScheduleRooms.rentals.jobAdviceRoom.contractRental',
+            'jobScheduleRooms.rentals.jobAdviceRoom.quotationDetail',
+            'jobScheduleRooms.jobAdviceRoom.contractRental',
+            'jobScheduleRooms.jobAdviceRoom.quotationDetail',
             'building.city',
             'building.province',
             'building.district',

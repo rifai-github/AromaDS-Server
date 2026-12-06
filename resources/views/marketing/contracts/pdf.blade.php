@@ -154,6 +154,18 @@
             font-size: 10px;
         }
 
+        /* Catatan klien #19: satu blok per Billing Group (nama, NPWP, Alamat Penagihan). */
+        .items-table tr.billing-group-row td {
+            padding-top: 12px;
+            font-size: 10px;
+            line-height: 1.45;
+            border-bottom: 1px solid #bbb;
+        }
+
+        .items-table tr.billing-group-row .bg-name {
+            font-weight: bold;
+        }
+
         /* ===== Totals ===== */
         .totals-wrap {
             width: 100%;
@@ -613,6 +625,105 @@
             return strtoupper($prefix !== '' ? $prefix.' - '.$name : $name);
         };
 
+        /* ===== Halaman 1 per Billing Group (catatan klien #19, Des 2026) =====
+         * Tiap Billing Group kontrak dicetak sebagai satu blok: nama, NPWP dan Alamat Penagihan
+         * MILIK billing group itu (bukan customer) — sumber sama dengan tab Billing Group di
+         * detail kontrak (alamat = pic_address, fallback alamat customer) — lalu gedung-gedung
+         * anggotanya (pivot billing_group_buildings, sama dengan tab Building) beserta total.
+         * Gedung kontrak yang tidak masuk billing group mana pun tetap dicetak di blok cadangan
+         * dengan NPWP/alamat customer, sehingga total per gedung & TOTAL / TOP tidak berubah. */
+        $contractBillingGroups = $contract->relationLoaded('billingGroups')
+            ? $contract->billingGroups
+            : (($contract->exists && \Illuminate\Support\Facades\Schema::hasTable('billing_groups'))
+                ? $contract->billingGroups()->with('buildings')->get()
+                : collect());
+        $contractBillingGroups = collect($contractBillingGroups)->sortBy('id')->values();
+        $billingGroupBuildingIds = $contractBillingGroups->mapWithKeys(function ($group) {
+            $buildings = $group->relationLoaded('buildings')
+                ? $group->buildings
+                : ($group->exists ? $group->buildings()->get() : collect());
+
+            return [$group->id => collect($buildings)->pluck('id')->filter()->map(fn ($id) => (int) $id)->values()->all()];
+        });
+        // Kontrak lama dengan SATU billing group yang pivot gedungnya belum terisi: seluruh gedung
+        // dianggap milik billing group itu (dulu NPWP cetakan juga diambil dari BG pertama).
+        $singleGroupCoversAll = $contractBillingGroups->count() === 1
+            && empty($billingGroupBuildingIds->first());
+        $billingGroupIdForBuilding = function ($buildingId) use ($billingGroupBuildingIds, $singleGroupCoversAll, $contractBillingGroups) {
+            if ($singleGroupCoversAll) {
+                return $contractBillingGroups->first()->id;
+            }
+            foreach ($billingGroupBuildingIds as $groupId => $ids) {
+                if ($buildingId && in_array((int) $buildingId, $ids, true)) {
+                    return $groupId;
+                }
+            }
+
+            return null;
+        };
+        $billingGroupNpwp = function ($group): array {
+            $types = array_map(fn ($t) => strtoupper(trim($t)), explode(',', (string) ($group->tax_type ?? '')));
+            $numbers = array_map('trim', explode(',', (string) ($group->tax_number ?? '')));
+            $taxMap = [];
+            foreach ($types as $idx => $type) {
+                if ($type !== '' && filled($numbers[$idx] ?? null)) {
+                    $taxMap[$type] = $numbers[$idx];
+                }
+            }
+            $npwp = trim((string) ($group->npwp ?? '')) ?: ($taxMap['NPWP'] ?? '') ?: trim((string) ($group->npwp_number ?? ''));
+            if ($npwp !== '') {
+                return ['NPWP', $npwp];
+            }
+            $nik = trim((string) ($group->nik ?? '')) ?: ($taxMap['NIK'] ?? '');
+
+            return $nik !== '' ? ['NIK', $nik] : ['NPWP', '-'];
+        };
+        $buildingRowsOf = fn ($contractRooms) => collect($contractRooms)
+            ->groupBy(fn ($r) => $r->building?->id ? 'id:'.$r->building->id : 'name:'.trim((string) ($r->building->building_name ?? '')))
+            ->map(fn ($rooms) => [
+                'name' => trim((string) ($rooms->first()->building->building_name ?? '')),
+                'address' => trim((string) ($rooms->first()->building->alamat_1 ?? '')),
+                'total' => $rooms->sum(fn ($contractRoom) => $roomTotal($contractRoom)),
+            ])
+            ->values();
+        $roomsByBillingGroup = $contract->contractRooms->groupBy(
+            fn ($r) => $billingGroupIdForBuilding($r->building?->id) ?? 'fallback',
+        );
+        $billingBlocks = $contractBillingGroups
+            ->filter(fn ($group) => $roomsByBillingGroup->has($group->id))
+            ->map(function ($group) use ($roomsByBillingGroup, $buildingRowsOf, $billingGroupNpwp, $billToName, $billToAddress) {
+                $name = trim((string) ($group->billing_group_name ?? '')) ?: $group->display_transaction_number;
+                $npwpName = trim((string) ($group->npwp_name ?? ''));
+                [$taxLabel, $taxNumber] = $billingGroupNpwp($group);
+
+                return [
+                    'name' => $name,
+                    'npwp_name' => ($npwpName !== '' && strcasecmp($npwpName, $name) !== 0) ? $npwpName : null,
+                    'tax_label' => $taxLabel,
+                    'tax_number' => $taxNumber,
+                    'address' => trim((string) ($group->pic_address ?? '')) ?: ($billToAddress ?: '-'),
+                    'buildings' => $buildingRowsOf($roomsByBillingGroup->get($group->id)),
+                    'is_fallback' => false,
+                ];
+            })
+            ->values();
+        if ($roomsByBillingGroup->has('fallback') || $billingBlocks->isEmpty()) {
+            // Tanpa billing group sama sekali: perilaku lama (print_npwp). Ada billing group tetapi
+            // gedung ini tak terdaftar: NPWP kontrak/customer, bukan NPWP billing group lain.
+            $fallbackNpwp = $contractBillingGroups->isEmpty()
+                ? $contract->print_npwp
+                : (trim((string) ($contract->npwp_number ?? '')) ?: trim((string) ($contract->customer->npwp ?? '')));
+            $billingBlocks->push([
+                'name' => $billToName,
+                'npwp_name' => null,
+                'tax_label' => 'NPWP',
+                'tax_number' => $fallbackNpwp ?: '-',
+                'address' => $billToAddress ?: '-',
+                'buildings' => $buildingRowsOf($roomsByBillingGroup->get('fallback', collect())),
+                'is_fallback' => true,
+            ]);
+        }
+
         /* ===== Signatories ===== */
         $companySignatoryName = trim((string) ($contract->signatory_name ?: $contract->internalSigning->name ?? ''));
         $companySignatoryPosition = trim(
@@ -655,11 +766,15 @@
         // Page 1: letterhead + doc-title + info block + intro + items table + totals + billing/catatan.
         // Base (740px) measured with 2 buildings / 4 rooms — subtract that baseline so the
         // per-row additions below aren't double counted for other row counts.
+        // Catatan klien #19: baris gedung kini per blok Billing Group; kepala blok (±3 baris)
+        // menggantikan blok "Billing To" lama di bawah total, jadi blok kedua dst. menambah tinggi.
+        $page1BuildingRowCount = $billingBlocks->sum(fn ($block) => $block['buildings']->count());
         $page1ContentHeight = 740
             - (2 * 22)
             - (4 * 22)
-            + ($buildingGroupCount * 22)
-            + ($roomGroups->count() * 22);
+            + ($page1BuildingRowCount * 22)
+            + ($page1BuildingRowCount * 22)
+            + (max(0, $billingBlocks->count() - 1) * 60);
         $page1SpacerHeight = max(0, 850 - $page1ContentHeight);
 
         // Page 2: letterhead + intro + payment-info + signature date + signature table.
@@ -759,22 +874,26 @@
             </tr>
         </thead>
         <tbody>
-            @forelse ($roomGroups as $buildingName => $rooms)
-                @php
-                    $buildingAddress = trim((string) ($rooms->first()->building->alamat_1 ?? ''));
-                    $buildingTotal = $rooms->sum(fn ($contractRoom) => $roomTotal($contractRoom));
-                @endphp
-                @if (trim((string) $buildingName) !== '')
-                    <tr class="building-row">
-                        <td colspan="2">{{ $buildingName }}</td>
-                    </tr>
-                @endif
-                <tr>
-                    <td>{{ $buildingAddress !== '' ? $buildingAddress : '-' }}</td>
-                    <td class="right">{{ number_format($buildingTotal, 0) }}</td>
+            @foreach ($billingBlocks as $billingBlock)
+                <tr class="billing-group-row">
+                    <td colspan="2">
+                        <div><span class="billing-label">Billing To</span> : <span class="bg-name">{{ strtoupper($billingBlock['name']) }}</span>@if ($billingBlock['npwp_name']) &nbsp;(a.n. {{ $billingBlock['npwp_name'] }})@endif</div>
+                        <div>{{ $billingBlock['tax_label'] }} : {{ $billingBlock['tax_number'] }}</div>
+                        <div>Alamat Penagihan : {{ $billingBlock['address'] }}</div>
+                    </td>
                 </tr>
-            @empty
-            @endforelse
+                @foreach ($billingBlock['buildings'] as $buildingRow)
+                    @if ($buildingRow['name'] !== '')
+                        <tr class="building-row">
+                            <td colspan="2">{{ $buildingRow['name'] }}</td>
+                        </tr>
+                    @endif
+                    <tr>
+                        <td>{{ $buildingRow['address'] !== '' ? $buildingRow['address'] : '-' }}</td>
+                        <td class="right">{{ number_format($buildingRow['total'], 0) }}</td>
+                    </tr>
+                @endforeach
+            @endforeach
         </tbody>
     </table>
 
@@ -795,13 +914,8 @@
         </tr>
     </table>
 
-    <div class="billing-block">
-        <div><span class="billing-label">Billing To</span> :</div>
-        <div>&nbsp;</div>
-        <div>NPWP : {{ $contract->print_npwp ?: '-' }}</div>
-        <div>{{ $billToAddress }}</div>
-    </div>
-
+    {{-- Catatan klien #19: blok "Billing To" (nama kosong + NPWP BG pertama + alamat customer)
+         dipindah ke kepala tiap blok Billing Group di tabel GEDUNG di atas. --}}
     <div class="catatan-block">
         Catatan&nbsp;&nbsp;:
     </div>
@@ -1123,9 +1237,11 @@
                     </tr>
                 @endif
                 @foreach ($rooms as $contractRoom)
-                    {{-- QA 23 Nov: ruangan tanpa baris rental (room_id sama) tetap dicetak dengan harga 0. --}}
+                    {{-- QA 23 Nov: ruangan tanpa baris rental (room_id sama) tetap dicetak dengan harga 0.
+                         Catatan klien #6 (Des 2026): seragam dengan SQ — Room dulu, baru rental
+                         (basis ruangan = alias, basis rental = nama rental asli). --}}
                     <tr>
-                        <td>{{ $roomRentalLabel($contractRoom) }}&nbsp;&nbsp;&nbsp;&nbsp;{{ $roomLocationLabel($contractRoom) }}</td>
+                        <td>{{ $roomLocationLabel($contractRoom) }}&nbsp;&nbsp;&nbsp;&nbsp;{{ $roomRentalLabel($contractRoom) }}</td>
                         <td class="right">{{ number_format($roomTotal($contractRoom), 0) }}</td>
                     </tr>
                 @endforeach
