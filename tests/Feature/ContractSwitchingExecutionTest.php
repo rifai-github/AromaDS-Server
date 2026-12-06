@@ -234,6 +234,22 @@ class ContractSwitchingExecutionTest extends TestCase
             ['id' => 1, 'name' => 'Customer Lama', 'created_at' => now(), 'updated_at' => now()],
             ['id' => 2, 'name' => 'Customer Baru', 'created_at' => now(), 'updated_at' => now()],
         ]);
+
+        // #32: switching mensyaratkan NPWP Customer Tax customer baru = customer lama.
+        Schema::create('customer_tax_settings', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('customer_id')->nullable();
+            $table->string('tax_number')->nullable();
+            $table->string('status')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->date('expiry_date')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        DB::table('customer_tax_settings')->insert([
+            ['customer_id' => 1, 'tax_number' => '01.234.567.8-901.000', 'status' => 'active', 'is_active' => true],
+            ['customer_id' => 2, 'tax_number' => '0012345678901000', 'status' => 'active', 'is_active' => true],
+        ]);
     }
 
     protected function tearDown(): void
@@ -241,6 +257,7 @@ class ContractSwitchingExecutionTest extends TestCase
         Carbon::setTestNow();
 
         foreach ([
+            'customer_tax_settings',
             'contract_switchings',
             'master_rooms',
             'invoices',

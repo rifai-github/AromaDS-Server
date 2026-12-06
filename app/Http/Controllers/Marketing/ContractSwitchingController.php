@@ -110,6 +110,18 @@ class ContractSwitchingController extends Controller
                 ], 422);
             }
 
+            // Klien 6 Des 2026 (#32): switching hanya mengganti nama customer - NPWP (Customer
+            // Tax) customer baru wajib ada dan sama dengan customer lama.
+            if ($npwpReason = ContractSwitching::customerNpwpBlockReason($oldContract->customer_id, $request->new_customer_id)) {
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => $npwpReason,
+                    'code' => 'npwp_mismatch',
+                ], 422);
+            }
+
             $switching = ContractSwitching::create([
                 'switching_number' => ContractSwitching::generateSwitchingNumber(),
                 'old_contract_id' => $oldContract->id,
@@ -211,6 +223,18 @@ class ContractSwitchingController extends Controller
                 return response()->json([
                     'status' => 'error',
                     'message' => 'New customer must be different from current customer'
+                ], 422);
+            }
+
+            // Klien 6 Des 2026 (#32): switching hanya mengganti nama customer - NPWP (Customer
+            // Tax) customer baru wajib ada dan sama dengan customer lama.
+            if ($npwpReason = ContractSwitching::customerNpwpBlockReason($oldContract->customer_id, $request->new_customer_id)) {
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => $npwpReason,
+                    'code' => 'npwp_mismatch',
                 ], 422);
             }
 
@@ -372,6 +396,18 @@ class ContractSwitchingController extends Controller
      */
     public function execute(ContractSwitching $contractSwitching)
     {
+        // Klien 6 Des 2026 (#32): NPWP customer baru harus sama dengan customer lama.
+        if ($npwpReason = ContractSwitching::customerNpwpBlockReason(
+            $contractSwitching->old_customer_id ?: $contractSwitching->oldContract?->customer_id,
+            $contractSwitching->new_customer_id
+        )) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $npwpReason,
+                'code' => 'npwp_mismatch',
+            ], 422);
+        }
+
         try {
             $newContract = $contractSwitching->execute(auth()->id());
 

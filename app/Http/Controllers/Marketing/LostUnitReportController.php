@@ -231,6 +231,26 @@ class LostUnitReportController extends Controller
             'items.*.master_rental_id' => 'required|exists:master_rentals,id',
         ]);
 
+        // Klien 6 Des 2026 (#29a): hanya ruangan + rental yang unitnya masih terpasang (Unit On
+        // Wall aktif milik kontrak ini) yang bisa dilaporkan hilang - sama dengan picker.
+        $candidatePairs = $this->lostUnitCandidateUnits(Contract::findOrFail($request->contract_id))
+            ->map(fn ($unit) => (int) $unit->room_id.':'.(int) $unit->rental_id)
+            ->unique();
+        $invalidItem = collect($request->items)->first(
+            fn ($item) => ! $candidatePairs->contains((int) ($item['room_id'] ?? 0).':'.(int) ($item['master_rental_id'] ?? 0))
+        );
+        if ($invalidItem) {
+            $message = $candidatePairs->isEmpty()
+                ? self::NO_UNIT_ON_WALL_MESSAGE
+                : 'Ruangan / rental yang dipilih tidak punya unit terpasang (Unit On Wall) milik kontrak ini.';
+
+            if ($request->expectsJson() || $request->header('Accept') === 'application/json') {
+                return response()->json(['status' => 'error', 'message' => $message], 422);
+            }
+
+            return back()->withInput()->with('error', $message);
+        }
+
         try {
             DB::beginTransaction();
 
@@ -1242,42 +1262,92 @@ class LostUnitReportController extends Controller
      */
     public function getRentalsByRoom(Contract $contract, MasterRoom $room)
     {
-        // Get rentals from contract_rentals for this specific room
-        $rentals = ContractRental::with('masterRental')
-            ->where('contract_id', $contract->id)
-            ->where('room_id', $room->id)
-            ->get();
+        // Klien 6 Des 2026 (#29a): rental yang bisa dilaporkan hilang = rental unit yang masih
+        // terpasang (Unit On Wall aktif) milik kontrak ini di ruangan itu - sama dengan yang
+        // nanti dipensiunkan retireLostUnits() saat approve.
+        $rentalIds = $this->lostUnitCandidateUnits($contract)
+            ->where('room_id', (int) $room->id)
+            ->pluck('rental_id')
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
 
-        // If no room-specific rentals, try to load rentals that have room_id = NULL
-        if ($rentals->isEmpty()) {
-            $rentals = ContractRental::with('masterRental')
-                ->where('contract_id', $contract->id)
-                ->whereNull('room_id')
-                ->get();
-        }
-
-        // If still empty and contract only has one rental, use that
-        if ($rentals->isEmpty()) {
-            $allRentals = ContractRental::with('masterRental')
-                ->where('contract_id', $contract->id)
-                ->get();
-            if ($allRentals->count() === 1) {
-                $rentals = $allRentals;
-            }
-        }
-
-        $data = $rentals->map(function ($detail) {
-            return [
-                'id' => $detail->master_rental_id,
-                'name' => $detail->masterRental->name ?? $detail->masterRental->rental_name ?? 'Unknown Rental',
-                'rental_type' => $detail->masterRental->rental_type ?? null,
-            ];
-        })->unique('id')->values();
+        $data = MasterRental::whereIn('id', $rentalIds->all())
+            ->get()
+            ->sortBy(fn ($rental) => $rentalIds->search((int) $rental->id))
+            ->map(function ($rental) {
+                return [
+                    'id' => $rental->id,
+                    'name' => $rental->name ?? $rental->rental_name ?? 'Unknown Rental',
+                    'rental_type' => $rental->rental_type ?? null,
+                ];
+            })
+            ->values();
 
         return response()->json([
             'status' => 'success',
-            'data' => $data
+            'data' => $data,
+            'message' => $data->isEmpty() ? self::NO_UNIT_ON_WALL_ROOM_MESSAGE : null,
         ]);
+    }
+
+    private const NO_UNIT_ON_WALL_MESSAGE = 'Belum ada unit terpasang (Unit On Wall) di kontrak ini.';
+
+    private const NO_UNIT_ON_WALL_ROOM_MESSAGE = 'Belum ada unit terpasang (Unit On Wall) kontrak ini di ruangan ini.';
+
+    /**
+     * Klien 6 Des 2026 (#29a): Unit On Wall aktif yang PASTI milik kontrak ini, dasar picker
+     * Room & Rental Lost Unit Report.
+     *
+     * - contract_id unit ada di rantai kontrak ini (renewal + sumber Contract Switching,
+     *   Contract::unitOwnershipLineageIds - sama dengan scope retireLostUnits()).
+     * - customer unit = customer kontrak (retireLostUnits() juga menyaring customer), jadi unit
+     *   yang sudah dipindah ke customer lain lewat switching tidak ikut di kontrak lamanya.
+     * - Unit tanpa contract_id (data lama) hanya dipakai bila tidak ambigu: ruangannya tidak
+     *   juga tercatat di kontrak LAIN milik customer yang sama. Kalau ambigu, tidak ditampilkan.
+     *
+     * @return \Illuminate\Support\Collection<int, UnitOnWall>
+     */
+    private function lostUnitCandidateUnits(Contract $contract): \Illuminate\Support\Collection
+    {
+        if (! $contract->id) {
+            return collect();
+        }
+
+        $lineageIds = Contract::unitOwnershipLineageIds([(int) $contract->id]);
+        $customerId = $contract->customer_id ? (int) $contract->customer_id : null;
+
+        $units = UnitOnWall::query()
+            ->active()
+            ->whereNotNull('room_id')
+            ->when($customerId, fn ($query) => $query->where('customer_id', $customerId))
+            ->where(function ($query) use ($lineageIds, $customerId) {
+                $query->whereIn('contract_id', $lineageIds);
+
+                if ($customerId) {
+                    $query->orWhereNull('contract_id');
+                }
+            })
+            ->orderBy('id')
+            ->get(['id', 'room_id', 'rental_id', 'contract_id', 'customer_id']);
+
+        $unboundRoomIds = $units->whereNull('contract_id')->pluck('room_id')->map(fn ($id) => (int) $id)->unique()->values();
+        if ($unboundRoomIds->isEmpty()) {
+            return $units->values();
+        }
+
+        $ambiguousRoomIds = ContractRoom::query()
+            ->whereIn('room_id', $unboundRoomIds->all())
+            ->whereNotIn('contract_id', $lineageIds)
+            ->whereIn('contract_id', Contract::query()->where('customer_id', $customerId)->select('id'))
+            ->pluck('room_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique();
+
+        return $units
+            ->reject(fn ($unit) => $unit->contract_id === null && $ambiguousRoomIds->contains((int) $unit->room_id))
+            ->values();
     }
 
     /**
@@ -1353,37 +1423,41 @@ class LostUnitReportController extends Controller
 
     public function getRoomsByContract(Contract $contract)
     {
-        // Ruangan kontrak. Dulu disyaratkan punya Unit On Wall aktif, tapi kontrak migrasi Catalyst
-        // tidak punya Unit On Wall (prod 3 Des 2026: 6 baris untuk 3.197 kontrak di dropdown),
-        // jadi Room & Rental tidak pernah muncul. Syarat "sudah terpasang" sudah dijaga di level
-        // kontrak (harus ada BA date) dan ruangan yang Remove-nya selesai dibuang; retireLostUnits() tetap hanya
-        // menyentuh Unit On Wall yang memang ada.
-        // Tim 3 Des 2026: ruangan yang job Remove-nya sudah selesai tidak bisa dilaporkan hilang.
-        $removedRoomIds = $this->removedRoomIds($contract);
-        $rooms = ContractRoom::with(['room.building'])
-            ->where('contract_id', $contract->id)
-            ->whereHas('room')
+        // Klien 6 Des 2026 (#29a): ruangan diambil dari Unit On Wall aktif milik kontrak ini
+        // (lihat lostUnitCandidateUnits), bukan lagi semua contract_rooms. Sejak cdd8321c semua
+        // ruangan kontrak ditampilkan karena kontrak Catalyst belum punya Unit On Wall; unit
+        // kontrak Catalyst kini masuk Unit On Wall saat teknisi scan SN di service. Kontrak tanpa
+        // unit terpasang (atau yang unitnya ambigu) tidak menampilkan ruangan sama sekali, jadi
+        // yang dipilih selalu unit yang memang akan dipensiunkan retireLostUnits().
+        $roomIds = $this->lostUnitCandidateUnits($contract)
+            ->pluck('room_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $rooms = MasterRoom::with('building')
+            ->whereIn('id', $roomIds->all())
             ->get()
-            ->reject(fn ($contractRoom) => $removedRoomIds->contains((int) $contractRoom->room_id))
-            ->map(function ($contractRoom) {
-                $roomName = $contractRoom->room->room_name ?? $contractRoom->room_name ?? 'Unknown Room';
-                $buildingName = $contractRoom->room->building->building_name ?? null;
-                
+            ->sortBy(fn ($room) => mb_strtolower(($room->building->building_name ?? '').'|'.($room->room_name ?? '')), SORT_NATURAL)
+            ->map(function ($room) {
+                $roomName = $room->room_name ?? 'Unknown Room';
+                $buildingName = $room->building->building_name ?? null;
+
                 if ($buildingName) {
                     $roomName .= " ({$buildingName})";
                 }
-                
+
                 return [
-                    'id' => $contractRoom->room_id,
+                    'id' => $room->id,
                     'name' => $roomName,
                 ];
             })
-            ->unique('id')
             ->values();
 
         return response()->json([
             'status' => 'success',
-            'data' => $rooms
+            'data' => $rooms,
+            'message' => $rooms->isEmpty() ? self::NO_UNIT_ON_WALL_MESSAGE : null,
         ]);
     }
 

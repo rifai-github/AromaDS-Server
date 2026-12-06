@@ -1057,6 +1057,9 @@ function submitCreateForm() {
             location.reload();
         },
         error: function(xhr) {
+            if (showNpwpMismatchWarning(xhr)) {
+                return;
+            }
             let message = xhr.responseJSON?.message || 'Gagal membuat switching';
             if (xhr.responseJSON?.errors) {
                 message = Object.values(xhr.responseJSON.errors).flat().join('\n');
@@ -1064,6 +1067,27 @@ function submitCreateForm() {
             alert('Gagal: ' + message);
         }
     });
+}
+
+// Klien 6 Des 2026 (#32): NPWP (Customer Tax) customer baru kosong / beda dengan customer lama.
+function showNpwpMismatchWarning(xhr) {
+    if (xhr.responseJSON?.code !== 'npwp_mismatch') {
+        return false;
+    }
+
+    const message = xhr.responseJSON.message || 'Data customer baru belum sama dengan customer lama, harap lengkapi';
+    if (typeof Swal !== 'undefined') {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Switching Ditolak',
+            html: `<p>${$('<div>').text(message).html()}</p><p class="text-muted" style="font-size: 0.9em;">Samakan NPWP di Customer Tax customer baru dengan customer lama.</p>`,
+            confirmButtonText: 'OK'
+        });
+    } else {
+        alert(message);
+    }
+
+    return true;
 }
 
 // View switching
@@ -1232,6 +1256,9 @@ function executeSwitching(id) {
             location.reload();
         },
         error: function(xhr) {
+            if (showNpwpMismatchWarning(xhr)) {
+                return;
+            }
             alert('Gagal: ' + (xhr.responseJSON?.message || 'Gagal menjalankan switching'));
         }
     });

@@ -259,6 +259,88 @@ class ContractSwitching extends Model
     }
 
     /**
+     * Klien 6 Des 2026 (#32): switching hanya mengganti nama customer; semua data, terutama
+     * NPWP di Customer Tax, harus sama dengan customer lama.
+     */
+    public const NPWP_MISMATCH_MESSAGE = 'Data customer baru belum sama dengan customer lama, harap lengkapi';
+
+    /**
+     * NPWP -> kunci pembanding: hanya digit. NPWP 16 digit "0" + 15 digit lama dianggap sama
+     * dengan bentuk 15 digitnya (format DJP 2024). NPWP kosong / semua nol (placeholder
+     * "tanpa NPWP") dianggap tidak ada.
+     */
+    public static function normalizeNpwp($value): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $value);
+
+        if ($digits === '' || trim($digits, '0') === '') {
+            return null;
+        }
+
+        if (strlen($digits) === 16 && $digits[0] === '0') {
+            $digits = substr($digits, 1);
+        }
+
+        return $digits;
+    }
+
+    /**
+     * NPWP (sudah dinormalisasi) dari baris Customer Tax yang aktif: belum dihapus,
+     * is_active / status aktif, dan belum lewat expiry_date.
+     *
+     * @return array<int, string>
+     */
+    public static function customerTaxNpwps(?int $customerId): array
+    {
+        if (! $customerId || ! Schema::hasTable('customer_tax_settings')) {
+            return [];
+        }
+
+        $hasIsActive = Schema::hasColumn('customer_tax_settings', 'is_active');
+        $hasStatus = Schema::hasColumn('customer_tax_settings', 'status');
+
+        return DB::table('customer_tax_settings')
+            ->where('customer_id', $customerId)
+            ->when(Schema::hasColumn('customer_tax_settings', 'deleted_at'), fn ($query) => $query->whereNull('deleted_at'))
+            ->when($hasIsActive || $hasStatus, function ($query) use ($hasIsActive, $hasStatus) {
+                $query->where(function ($activeQuery) use ($hasIsActive, $hasStatus) {
+                    if ($hasIsActive) {
+                        $activeQuery->orWhere('is_active', true);
+                    }
+                    if ($hasStatus) {
+                        $activeQuery->orWhereRaw('LOWER(TRIM(status)) = ?', ['active']);
+                    }
+                });
+            })
+            ->when(Schema::hasColumn('customer_tax_settings', 'expiry_date'), fn ($query) => $query->where(
+                fn ($expiryQuery) => $expiryQuery->whereNull('expiry_date')->orWhereDate('expiry_date', '>=', now()->toDateString())
+            ))
+            ->pluck('tax_number')
+            ->map(fn ($npwp) => self::normalizeNpwp($npwp))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Pesan penolakan bila NPWP customer baru kosong atau tidak sama dengan customer lama,
+     * atau null bila boleh. Customer bisa punya beberapa baris Customer Tax: cukup satu NPWP
+     * aktif yang sama di kedua customer.
+     */
+    public static function customerNpwpBlockReason($oldCustomerId, $newCustomerId): ?string
+    {
+        $newNpwps = self::customerTaxNpwps($newCustomerId ? (int) $newCustomerId : null);
+        if (empty($newNpwps)) {
+            return self::NPWP_MISMATCH_MESSAGE;
+        }
+
+        $oldNpwps = self::customerTaxNpwps($oldCustomerId ? (int) $oldCustomerId : null);
+
+        return empty(array_intersect($oldNpwps, $newNpwps)) ? self::NPWP_MISMATCH_MESSAGE : null;
+    }
+
+    /**
      * Execute contract switching - Transfer customer (PT ABC → PT DGH)
      * This will:
      * 1. Clone old contract
@@ -271,6 +353,14 @@ class ContractSwitching extends Model
     {
         if (!$this->isApproved) {
             throw new \Exception('Switching must be approved before execution');
+        }
+
+        // #32: NPWP Customer Tax dicek ulang saat eksekusi (data customer bisa berubah sejak draft).
+        if ($npwpReason = self::customerNpwpBlockReason(
+            $this->old_customer_id ?: $this->oldContract?->customer_id,
+            $this->new_customer_id
+        )) {
+            throw new \DomainException($npwpReason);
         }
 
         try {

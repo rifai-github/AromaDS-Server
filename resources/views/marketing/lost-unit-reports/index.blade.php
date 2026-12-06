@@ -1290,6 +1290,13 @@ function onContractChange(contractId) {
                 roomSelect.appendChild(option);
             });
             roomSelect.disabled = false;
+        } else if (data.status === 'success') {
+            // #29a: ruangan diambil dari Unit On Wall aktif kontrak ini; kosong = belum ada unit terpasang.
+            const option = document.createElement('option');
+            option.value = '';
+            option.disabled = true;
+            option.textContent = data.message || 'Belum ada unit terpasang (Unit On Wall) di kontrak ini.';
+            roomSelect.appendChild(option);
         }
     })
     .catch(error => console.error('Error loading rooms:', error));
