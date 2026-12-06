@@ -145,6 +145,52 @@ class MobileJobListRoomAssignmentTest extends TestCase
         $this->assertContains('BDG-CSR/26-06/0003', collect($payload['data'])->pluck('job_number')->all());
     }
 
+    /**
+     * Item 23: the JA header "Catatan Tambahan" (job_advices.notes) reaches the technician app
+     * as the additive job_advice_notes field; the existing notes key is untouched.
+     */
+    public function test_mobile_job_payload_carries_the_job_advice_notes(): void
+    {
+        DB::table('job_advices')->where('id', 30)->update(['notes' => "  Bawa tangga 3 meter.\nLapor satpam lobby.  "]);
+        DB::table('job_schedules')->insert([
+            'id' => 40,
+            'job_number' => 'BDG-CSR/26-06/0003',
+            'job_advice_id' => 30,
+            'type' => 'service',
+            'status' => 'barang_siap_diambil',
+            'room_name' => 'Ruang Melati',
+            'schedule_date' => '2026-06-01',
+            'material_checked' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('job_schedule_rooms')->insert([
+            'id' => 50, 'job_schedule_id' => 40, 'room_name' => 'Ruang Melati', 'room_id' => 500,
+            'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('job_schedule_room_assignments')->insert([
+            'id' => 60, 'job_schedule_id' => 40, 'job_schedule_room_id' => 50, 'team_id' => 10,
+            'status' => 'assigned', 'assigned_date' => '2026-06-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $request = Request::create('/api/v1/mobile/jobs/today', 'GET');
+        $request->setUserResolver(fn () => User::find(1));
+        Cache::flush();
+
+        $job = collect(app(JobController::class)->getTodayJobs($request)->getData(true)['data'])
+            ->firstWhere('job_number', 'BDG-CSR/26-06/0003');
+
+        $this->assertNotNull($job);
+        $this->assertSame("Bawa tangga 3 meter.\nLapor satpam lobby.", $job['job_advice_notes']);
+        $this->assertArrayHasKey('notes', $job, 'Existing keys keep their shape.');
+
+        DB::table('job_advices')->where('id', 30)->update(['notes' => '   ']);
+        Cache::flush();
+        $job = collect(app(JobController::class)->getTodayJobs($request)->getData(true)['data'])
+            ->firstWhere('job_number', 'BDG-CSR/26-06/0003');
+        $this->assertNull($job['job_advice_notes'], 'Blank JA notes are sent as null, so the app hides the row.');
+    }
+
     public function test_mobile_job_list_includes_remove_job_with_assign_team_status(): void
     {
         DB::table('job_schedules')->insert([
@@ -1433,6 +1479,7 @@ class MobileJobListRoomAssignmentTest extends TestCase
             $table->foreignId('customer_id')->nullable();
             $table->foreignId('customer_contact_id')->nullable();
             $table->foreignId('contract_id')->nullable();
+            $table->text('notes')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });

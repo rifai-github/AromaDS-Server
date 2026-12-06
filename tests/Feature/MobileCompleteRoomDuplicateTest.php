@@ -868,4 +868,40 @@ class MobileCompleteRoomDuplicateTest extends TestCase
         // Install without a job advice has nothing to create either.
         $this->assertFalse($controller->createUnitOnWallForCompletedRooms(new \App\Models\JobSchedule(['type' => 'install'])));
     }
+
+    /**
+     * Item 23: the per-room JA note (job_advice_rooms.notes, APK "Catatan", web "Rental Remark")
+     * was overwritten by the technician's completion note. The technician note belongs to
+     * job_schedule_rooms.completion_notes (web "Catatan Teknisi").
+     */
+    public function test_technician_notes_do_not_overwrite_the_job_advice_room_notes(): void
+    {
+        DB::table('job_advices')->insert(['id' => 70, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_advice_rooms')->insert([
+            'id' => 80, 'job_advice_id' => 70, 'room_name' => 'Room A', 'status' => 'pending',
+            'notes' => 'Catatan JA: unit di atas pintu', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('job_schedules')->insert([
+            'id' => 10, 'job_advice_id' => 70, 'job_number' => 'BDG-IR/26-06/0001', 'type' => 'install',
+            'status' => 'barang_diambil', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('job_schedule_rooms')->insert([
+            'id' => 90, 'job_schedule_id' => 10, 'job_advice_room_id' => 80, 'room_name' => 'Room A',
+            'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->seedMaterialReadyForJob(10, 20);
+
+        $response = app(JobController::class)->completeRoom(Request::create('/api/v1/mobile/rooms/80/complete', 'POST', [
+            'job_schedule_id' => 10,
+            'notes' => 'Teknisi: kabel dirapikan',
+        ], [], [
+            'before_photos' => [UploadedFile::fake()->image('before.jpg')],
+            'after_photos' => [UploadedFile::fake()->image('after.jpg')],
+        ]), 80);
+
+        $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+        $this->assertSame('Catatan JA: unit di atas pintu', DB::table('job_advice_rooms')->where('id', 80)->value('notes'));
+        $this->assertSame('completed', DB::table('job_advice_rooms')->where('id', 80)->value('status'));
+        $this->assertSame('Teknisi: kabel dirapikan', DB::table('job_schedule_rooms')->where('id', 90)->value('completion_notes'));
+    }
 }

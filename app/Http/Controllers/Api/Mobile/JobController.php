@@ -775,17 +775,31 @@ class JobController extends Controller
             return $pivotRoom;
         }
 
-        $newRoom = \App\Models\JobScheduleRoom::create([
+        // Item 21: baris induk yang sudah selesai sebelum baris rental ini ada (Done dari web, atau
+        // job lama) sudah menyelesaikan semua rental di pivot-nya. Baris rental yang baru dibuat
+        // mewarisi status itu; kalau tidak, membuka job selesai di APK memunculkan kartu rental
+        // "pending" baru dan areAllRoomsCompleted() job itu berubah false.
+        $inheritCompletion = $pivotRoom && $pivotRoom->status === \App\Models\JobScheduleRoom::STATUS_COMPLETED;
+
+        $newRoom = \App\Models\JobScheduleRoom::create(array_merge([
             'job_schedule_id' => $jobSchedule->id,
             'job_advice_room_id' => $jobAdviceRoom->id,
             'room_name' => $jobAdviceRoom->room_name ?? $pivotRoom?->room_name,
             'room_id' => $roomId ?? $pivotRoom?->room_id,
-            'status' => \App\Models\JobScheduleRoom::STATUS_PENDING,
+            'status' => $inheritCompletion
+                ? \App\Models\JobScheduleRoom::STATUS_COMPLETED
+                : \App\Models\JobScheduleRoom::STATUS_PENDING,
             'material_return_status' => \App\Models\JobScheduleRoom::MATERIAL_RETURN_NOT_REQUIRED,
             'notes' => self::MOBILE_TRACKING_ROOM_NOTE,
             'created_by' => auth()->id(),
             'updated_by' => auth()->id(),
-        ]);
+        ], $inheritCompletion ? array_merge([
+            'completed_at' => $pivotRoom->completed_at ?? now(),
+            'completed_by' => $pivotRoom->completed_by,
+            'completion_notes' => $pivotRoom->completion_notes,
+        ], \App\Models\JobScheduleRoom::supportsCompletionSource()
+            ? ['completion_source' => $pivotRoom->completion_source]
+            : []) : []));
 
         \App\Models\JobScheduleRoomRental::firstOrCreate(
             [
@@ -1095,6 +1109,9 @@ class JobController extends Controller
             'requires_start_work' => $this->isServiceLikeJob($job),
             'pic_name' => $picName,
             'pic_phone' => $picPhone,
+            // Item 23: "Catatan Tambahan" dari header JA (job_advices.notes), ditampilkan APK
+            // sebagai "Catatan JA". Field tambahan; key lain tidak berubah.
+            'job_advice_notes' => filled($jobAdvice?->notes) ? trim((string) $jobAdvice->notes) : null,
         ];
     }
 
@@ -3149,10 +3166,11 @@ class JobController extends Controller
 
             // Update JobAdviceRoom status to completed
             $room->status = 'completed';
-            
-            if ($request->filled('notes')) {
-                $room->notes = trim($request->notes);
-            }
+
+            // Item 23: catatan teknisi TIDAK lagi ditulis ke job_advice_rooms.notes - kolom itu
+            // catatan per ruangan dari JA (APK "Catatan", web "Rental Remark") dan dulu tertimpa.
+            // Catatan teknisi disimpan di job_schedule_rooms.completion_notes lewat
+            // markAsCompleted() di bawah (web: kolom "Catatan Teknisi").
 
             $room->save();
 
@@ -4865,6 +4883,31 @@ class JobController extends Controller
     public function webJobMissingUnitScanMessages(JobSchedule $job): array
     {
         return $this->missingUnitScanMessagesForJob($job);
+    }
+
+    /**
+     * Item 21: baris per rental yang dibuat APK (ensureMobileRentalScheduleRoom) untuk satu
+     * baris ruangan yang memegang beberapa rental di pivot job_schedule_room_rentals. Web
+     * memanggil ini saat Done supaya hasilnya sama dengan APK: satu baris per rental. Yang
+     * dikembalikan hanya baris rental LAIN, bukan $scheduleRoom sendiri.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\JobScheduleRoom>
+     */
+    public function webRentalScheduleRoomsFor(JobSchedule $job, \App\Models\JobScheduleRoom $scheduleRoom): \Illuminate\Support\Collection
+    {
+        $scheduleRoom->loadMissing('rentals.jobAdviceRoom');
+
+        if ($scheduleRoom->rentals->count() < 2) {
+            return collect();
+        }
+
+        return $scheduleRoom->rentals
+            ->filter(fn ($link) => $link->jobAdviceRoom
+                && (int) $link->job_advice_room_id !== (int) $scheduleRoom->job_advice_room_id)
+            ->map(fn ($link) => $this->ensureMobileRentalScheduleRoom($job, $link->jobAdviceRoom, $scheduleRoom->room_id))
+            ->filter(fn ($row) => $row && (int) $row->id !== (int) $scheduleRoom->id)
+            ->unique('id')
+            ->values();
     }
 
     private function jobScheduleRoomHasPhotoType(?int $jobScheduleRoomId, string $photoType, ?int $jobScheduleUnitId = null): bool
@@ -6782,6 +6825,7 @@ class JobController extends Controller
                     ->lockForUpdate()
                     ->get();
 
+                $cascadedSiblings = collect();
                 foreach ($siblingSchedules as $sibling) {
                     $sibling->unsetRelation('jobScheduleRooms');
                     if (!$sibling->areAllRoomsCompleted()) {
@@ -6794,7 +6838,13 @@ class JobController extends Controller
                     $sibling->ba_number = $sibling->ba_number ?: $job->ba_number;
                     $sibling->updated_by = Auth::id();
                     $sibling->save();
+                    $cascadedSiblings->push($sibling);
                 }
+
+                // Item 21 (MARS-CSR/26-12/0001): saudara yang ikut ditutup di sini dulu done_job
+                // tanpa job_reports (tanpa PIC/TTD). Bagikan laporan kunjungan job ini ke mereka.
+                app(\App\Services\Operational\JobWebCompletionService::class)
+                    ->shareVisitReportWithSiblings($job, $cascadedSiblings, Auth::id());
 
                 $this->finalizeMobileJobMaterials($job);
                 // Note: verified_at column doesn't exist in job_schedules table

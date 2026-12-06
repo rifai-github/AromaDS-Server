@@ -530,49 +530,17 @@ class JobScheduleController extends Controller
                     continue;
                 }
                 if ($normalizedKey === 'status') {
-                    $searchValues = [$value];
-                    $valLower = strtolower($value);
-
-                    if (str_contains($valLower, 'new') || str_contains($valLower, 'schedul')) {
-                        $searchValues = array_unique(array_merge($searchValues, ['new_job', 'scheduled']));
-                    }
-                    if (str_contains($valLower, 'done') || str_contains($valLower, 'complete')) {
-                        $searchValues = array_unique(array_merge($searchValues, ['done_job', 'completed']));
-                    }
-                    if (str_contains($valLower, 'material')) {
-                        $searchValues = array_unique(array_merge($searchValues, ['assign_material', 'barang_dipersiapkan', 'barang_siap_diambil', 'barang_diambil', 'material_issue']));
-                    }
-                    if (str_contains($valLower, 'prep')) {
-                        $searchValues = array_unique(array_merge($searchValues, ['material_issue', 'barang_dipersiapkan']));
-                    }
-                    if (str_contains($valLower, 'issue')) {
-                        // Matches both 'Material in Prep' (internal code material_issue) 
-                        // and 'Material Issued' (internal code barang_diambil)
-                        $searchValues = array_unique(array_merge($searchValues, ['material_issue', 'barang_diambil']));
-                    }
-                    if (str_contains($valLower, 'ready')) {
-                        $searchValues = array_unique(array_merge($searchValues, ['barang_siap_diambil']));
-                    }
-                    if (str_contains($valLower, 'assign')) {
-                        $searchValues = array_unique(array_merge($searchValues, ['assign_material', 'assign_team']));
-                    }
-                    
+                    // Dropdown mengirim kode status -> dicocokkan persis (JobSchedule::scopeStatusColumnFilter);
+                    // teks bebas dari pemanggil lain tetap memakai pencocokan LIKE lama.
+                    // Room View: filter pada status job induk.
                     if ($viewMode === 'room') {
-                        $query->whereHas('jobSchedule', function($jq) use ($searchValues) {
-                            $jq->where(function($sub) use ($searchValues) {
-                                foreach ($searchValues as $sv) {
-                                    $sub->orWhere('status', 'like', "%{$sv}%");
-                                }
-                            });
+                        $query->whereHas('jobSchedule', function($jq) use ($value) {
+                            $jq->statusColumnFilter((string) $value);
                         });
                     } else {
-                        $query->where(function($sub) use ($searchValues) {
-                            foreach ($searchValues as $sv) {
-                                $sub->orWhere('status', 'like', "%{$sv}%");
-                            }
-                        });
+                        $query->statusColumnFilter((string) $value);
                     }
-                    continue; 
+                    continue;
                 }
 
                 if ($normalizedKey === 'contract_number') {
@@ -3353,10 +3321,20 @@ class JobScheduleController extends Controller
         }
 
         // 2. Process from job_reports (Record at verification step)
+        $processedVisitReportKeys = [];
         foreach ($unitDetailsFromReports as $report) {
             // Check if this report's mac is already processed via job_schedule_units
             $macAlreadyProcessed = $report->unit_mac_address && in_array($report->unit_mac_address, $processedMacs);
-            
+
+            // Item 21: laporan kunjungan disalin ke ruangan saudara. Salinan tanpa data unit
+            // jangan menambah baris "NO MAC" kedua dan seterusnya.
+            if (!$macAlreadyProcessed && !$report->unit_mac_address && empty($report->device_snapshot)
+                && ($report->signature_file || $report->photo_pic)) {
+                $visitReportKey = $report->signature_file . '|' . $report->photo_pic . '|' . $report->pic_name;
+                $macAlreadyProcessed = in_array($visitReportKey, $processedVisitReportKeys, true);
+                $processedVisitReportKeys[] = $visitReportKey;
+            }
+
             if (!$macAlreadyProcessed) {
                 // Determine room name
                 $roomName = '-';
@@ -5642,6 +5620,15 @@ class JobScheduleController extends Controller
 
             // Mark as completed using existing model method
             $jobScheduleRoom->markAsCompleted(Auth::id(), $request->input('notes') ?: 'Completed manually via web admin', \App\Models\JobScheduleRoom::SOURCE_WEB);
+
+            // Item 21: baris ruangan dengan 2+ rental di pivot - buat baris per rental seperti APK,
+            // selesaikan bersama, dan beri foto before/after yang sama supaya tampil per rental.
+            $webCompletion->completeRentalRowsWithParent(
+                $jobScheduleRoom,
+                app(\App\Http\Controllers\Api\Mobile\JobController::class)->webRentalScheduleRoomsFor($jobSchedule, $jobScheduleRoom),
+                Auth::id(),
+                $request->input('notes') ?: 'Completed manually via web admin'
+            );
 
             // Optional: Check if all rooms are now completed and update job schedule status
             if ($jobSchedule->areAllRoomsCompleted()) {
@@ -8675,16 +8662,29 @@ class JobScheduleController extends Controller
             ]
         );
 
-        $queuedQty = $serialNumber
-            ? \App\Models\SerialNumber::where('inventory_receiving_id', $receiving->id)
-                ->where('master_product_id', $productId)
-                ->count()
-            : ((int) $item->quantity + 1);
+        $linkedSerialCount = \App\Models\SerialNumber::where('inventory_receiving_id', $receiving->id)
+            ->where('master_product_id', $productId)
+            ->count();
 
-        if ((int) $item->quantity !== (int) $queuedQty) {
+        $queuedQty = $serialNumber
+            ? $linkedSerialCount
+            : ((int) $item->quantity + 1);
+        $newQuantity = max(1, (int) $queuedQty);
+
+        // Item 22 (MARS-IRC/26-12/0009): SN unit remove sudah terpasang ke receiving ini, jadi
+        // Qty Received = jumlah SN terpasang (maks. quantity), sama seperti scan manual
+        // (InventoryReceivingController::syncReceivedQuantitiesForProduct) dan fix Inventory
+        // Transfer 9a67d04. Dulu ditulis 0 sehingga layar menampilkan Qty Received kosong.
+        // Stok tetap baru bertambah saat Finalize, yang menyinkronkan ulang dari jumlah SN.
+        $newQuantityReceived = $linkedSerialCount > 0
+            ? min($newQuantity, $linkedSerialCount)
+            : 0;
+
+        if ((int) $item->quantity !== (int) $queuedQty
+            || (float) $item->quantity_received !== (float) $newQuantityReceived) {
             $item->update([
-                'quantity' => max(1, (int) $queuedQty),
-                'quantity_received' => 0,
+                'quantity' => $newQuantity,
+                'quantity_received' => $newQuantityReceived,
             ]);
         }
     }
@@ -13208,12 +13208,23 @@ class JobScheduleController extends Controller
         try {
             $baFile->verify(Auth::id(), $request->notes);
 
-            // Link to existing invoice if any
-            $this->linkBaFileToExistingInvoice($baFile);
+            // Link to existing invoice if any. verify() sudah tersimpan, jadi kegagalan menautkan
+            // ke invoice tidak boleh membuat approve terlihat gagal (dulu: 500 "Unknown column
+            // 'file_size'" padahal BA sudah verified setelah refresh).
+            $linkWarning = null;
+            try {
+                $this->linkBaFileToExistingInvoice($baFile);
+            } catch (\Throwable $linkError) {
+                \Log::warning('BA file #' . $baFile->id . ' verified, but linking to invoice failed: ' . $linkError->getMessage());
+                $linkWarning = 'File BA belum tertaut ke invoice (detail di log server).';
+            }
 
             return response()->json([
                 'status' => 'success',
-                'message' => 'BA File berhasil di-approve.',
+                'message' => $linkWarning
+                    ? 'BA File berhasil di-approve, tetapi gagal ditautkan ke invoice. Silakan lampirkan manual di invoice bila perlu.'
+                    : 'BA File berhasil di-approve.',
+                'warning' => $linkWarning,
                 'data' => $baFile->fresh(['uploader', 'verifier'])
             ]);
 
@@ -13346,17 +13357,32 @@ class JobScheduleController extends Controller
                         ->exists();
 
                     if (!$exists) {
-                        \App\Models\InvoiceFile::create([
+                        // Kolom inti sama dengan InvoiceGenerationService::attachApprovedBaFiles.
+                        // Tabel invoice_files di prod TIDAK punya file_size/mime_type/uploaded_by/
+                        // uploaded_at, jadi kolom opsional hanya diisi bila memang ada.
+                        $attributes = [
                             'invoice_id' => $invoice->id,
                             'file_type' => 'attachment',
                             'file_name' => 'BA File - ' . ($baFile->room_name ?: 'Unknown Room') . ' - ' . $baFile->file_name,
                             'file_path' => $cleanPath,
+                            'description' => "BA File dari Job #{$jobSchedule->job_number} Ruangan {$baFile->room_name}",
+                        ];
+                        $optionalAttributes = [
+                            'created_by' => Auth::id(),
                             'file_size' => $baFile->file_size,
                             'mime_type' => $baFile->mime_type,
-                            'description' => "BA File dari Job #{$jobSchedule->job_number} Ruangan {$baFile->room_name}",
                             'uploaded_by' => $baFile->uploaded_by,
                             'uploaded_at' => $baFile->uploaded_at,
-                        ]);
+                        ];
+                        $invoiceFileColumns = \Illuminate\Support\Facades\Schema::getColumnListing('invoice_files');
+                        foreach ($optionalAttributes as $column => $optionalValue) {
+                            if (in_array($column, $invoiceFileColumns, true)) {
+                                $attributes[$column] = $optionalValue;
+                            }
+                        }
+
+                        // forceFill: created_by tidak ada di $fillable InvoiceFile.
+                        (new \App\Models\InvoiceFile())->forceFill($attributes)->save();
                         \Log::info("BA File #{$baFile->id} linked to existing Invoice #{$invoice->id}");
                     }
                 }
@@ -13435,6 +13461,19 @@ class JobScheduleController extends Controller
         $now = now();
         $userId = Auth::id() ?: $jobSchedule->updated_by ?: $jobSchedule->created_by;
 
+        // Item 21: baris ruangan dengan 2+ rental di pivot dipecah dulu menjadi baris per rental
+        // (sama seperti APK), supaya Done Job menyelesaikan setiap rental di barisnya sendiri.
+        $mobileJobs = app(\App\Http\Controllers\Api\Mobile\JobController::class);
+        $rentalRowsByParent = $jobSchedule->jobScheduleRooms()
+            ->where('status', '!=', \App\Models\JobScheduleRoom::STATUS_CANCELLED)
+            ->with('rentals.jobAdviceRoom')
+            ->get()
+            ->filter(fn ($scheduleRoom) => $scheduleRoom->rentals->count() >= 2)
+            ->map(fn ($scheduleRoom) => [
+                'parent' => $scheduleRoom,
+                'rows' => $mobileJobs->webRentalScheduleRoomsFor($jobSchedule, $scheduleRoom),
+            ]);
+
         $jobSchedule->jobScheduleRooms()
             ->where('status', '!=', \App\Models\JobScheduleRoom::STATUS_COMPLETED)
             ->update(array_merge([
@@ -13448,6 +13487,20 @@ class JobScheduleController extends Controller
                 // UAT 24 Nov 2026: kolom "Done" di tab Rental & Team.
                 ? ['completion_source' => \App\Models\JobScheduleRoom::SOURCE_WEB]
                 : []));
+
+        $webCompletion = app(\App\Services\Operational\JobWebCompletionService::class);
+        foreach ($rentalRowsByParent as $entry) {
+            $webCompletion->completeRentalRowsWithParent(
+                $entry['parent']->fresh(),
+                $entry['rows']->map(fn ($row) => $row->fresh())->filter(),
+                $userId
+            );
+        }
+
+        // Item 21 (MARS-CSR/26-12/0001): semua jalur Done web (BA, tombol Done Job, propagasi
+        // status, cascade saudara) lewat sini. Job yang ditutup tanpa job_reports sendiri ikut
+        // mendapat PIC/TTD dari laporan kunjungan saudaranya (no-op bila belum ada laporan).
+        $webCompletion->shareVisitReportWithSiblings($jobSchedule, [$jobSchedule], $userId);
     }
 
     /**

@@ -196,6 +196,171 @@ class JobWebCompletionService
     }
 
     /**
+     * Laporan kunjungan (PIC/TTD/BA) milik satu nomor job.
+     *
+     * Satu nomor job disimpan sebagai satu job_schedules per ruangan (JobAdviceController::
+     * createJobScheduleForRoom), tetapi PIC, tanda tangan, dan foto PIC hanya diisi sekali
+     * per kunjungan - di job yang dibuka saat BA dibuat. Laporan job itu sendiri dipakai bila
+     * sudah berisi PIC/TTD; kalau belum, laporan saudara (job_number + type sama) yang
+     * paling akhir ditandatangani.
+     */
+    public function visitReportFor(JobSchedule $job): ?JobReport
+    {
+        $hasVisitData = fn (?JobReport $report) => $report
+            && (filled($report->pic_name) || filled($report->signature_file) || filled($report->signature_data) || filled($report->photo_pic));
+
+        $own = JobReport::where('job_schedule_id', $job->id)->first();
+        if ($hasVisitData($own)) {
+            return $own;
+        }
+
+        if (! $job->job_number) {
+            return null;
+        }
+
+        $siblingIds = JobSchedule::where('job_number', $job->job_number)
+            ->where('type', $job->type)
+            ->where('id', '!=', $job->id)
+            ->pluck('id');
+
+        if ($siblingIds->isEmpty()) {
+            return null;
+        }
+
+        return JobReport::whereIn('job_schedule_id', $siblingIds)
+            ->get()
+            ->filter($hasVisitData)
+            ->sortByDesc(fn (JobReport $report) => optional($report->signature_at ?? $report->completed_at ?? $report->updated_at)->getTimestamp() ?? 0)
+            ->first();
+    }
+
+    /**
+     * Item 21 (MARS-CSR/26-12/0001): job saudara yang ikut ditutup bersama (cascade done_job dari
+     * APK verifyJob maupun web Done/BA) dulu selesai TANPA job_reports, sehingga detail job ruangan
+     * itu tidak punya PIC/TTD. Salin data kunjungan (nama & jabatan PIC, foto PIC, tanda tangan,
+     * catatan, foto verifikasi) ke setiap saudara yang belum punya. Isian yang sudah ada di laporan
+     * saudara tidak ditimpa; foto before/after dan data unit tetap milik saudara itu sendiri.
+     *
+     * Disalin (bukan dibaca dari saudara saat tampil) karena semua pembaca job_reports - detail
+     * job mode ruangan, Job Report, cetak CSR/IR, APK - membaca per job_schedule_id.
+     *
+     * @param  iterable<JobSchedule>  $schedules  job yang baru ditutup; pemilik laporan dilewati
+     * @return int jumlah laporan saudara yang dibuat/dilengkapi
+     */
+    public function shareVisitReportWithSiblings(JobSchedule $source, iterable $schedules, ?int $userId): int
+    {
+        $visitReport = $this->visitReportFor($source);
+        if (! $visitReport) {
+            return 0;
+        }
+
+        $shared = 0;
+        foreach ($schedules as $schedule) {
+            if (! $schedule instanceof JobSchedule || (int) $schedule->id === (int) $visitReport->job_schedule_id) {
+                continue;
+            }
+
+            $report = JobReport::firstOrNew(['job_schedule_id' => $schedule->id]);
+
+            $copy = [
+                'technician_id' => $visitReport->technician_id ?: $userId,
+                'job_type' => $schedule->type,
+                'notes' => $visitReport->notes,
+                'pic_name' => $visitReport->pic_name,
+                'photo_pic' => $visitReport->photo_pic,
+                'signature_file' => $visitReport->signature_file,
+                'signature_data' => $visitReport->signature_data,
+                'signature_at' => $visitReport->signature_at,
+                'photos' => $visitReport->photos ?: null,
+                'completed_at' => $visitReport->completed_at ?? now(),
+            ];
+            if (JobReport::supportsPicPosition()) {
+                $copy['pic_position'] = $visitReport->pic_position;
+            }
+
+            // Before/after milik ruangan saudara sendiri, bukan ruangan pemilik BA.
+            $copy['photo_before'] = JobPhoto::where('job_schedule_id', $schedule->id)
+                ->where('photo_type', 'Before Work')
+                ->latest('id')
+                ->value('photo_path');
+            $copy['photo_after'] = JobPhoto::where('job_schedule_id', $schedule->id)
+                ->where('photo_type', 'After Work')
+                ->latest('id')
+                ->value('photo_path');
+
+            $changed = false;
+            foreach ($copy as $column => $value) {
+                if (blank($report->{$column}) && filled($value)) {
+                    $report->{$column} = $value;
+                    $changed = true;
+                }
+            }
+
+            if (! $changed && $report->exists) {
+                continue;
+            }
+
+            $report->save();
+            $this->syncJobReportFromScannedUnit($report);
+            $shared++;
+        }
+
+        return $shared;
+    }
+
+    /**
+     * Item 21 (MARS-CSR/26-12/0001), ruangan dengan 2 rental: job dibuat dengan SATU
+     * job_schedule_rooms per ruangan fisik dan semua rentalnya di pivot
+     * job_schedule_room_rentals (aturan SOP "1 job per room"). APK memecahnya menjadi baris per
+     * rental saat dikerjakan (JobController::ensureMobileRentalScheduleRoom), web tidak - sehingga
+     * Done dari web hanya menyelesaikan baris induk dan rental kedua tidak punya baris/foto sendiri.
+     * Setelah baris rental dibuat (lewat jembatan APK yang sama), tandai selesai bersama induknya
+     * dan beri foto before/after induk supaya foto tampil per rental, seperti hasil APK.
+     *
+     * @param  iterable<JobScheduleRoom>  $rentalRows
+     */
+    public function completeRentalRowsWithParent(JobScheduleRoom $parent, iterable $rentalRows, ?int $userId, ?string $notes = null): int
+    {
+        $parentPhotos = [];
+        foreach (['Before Work', 'After Work'] as $photoType) {
+            $parentPhotos[$photoType] = JobPhoto::where('job_schedule_room_id', $parent->id)
+                ->where('photo_type', $photoType)
+                ->latest('id')
+                ->first();
+        }
+
+        $completed = 0;
+        foreach ($rentalRows as $row) {
+            if (! $row instanceof JobScheduleRoom || (int) $row->id === (int) $parent->id
+                || $row->status === JobScheduleRoom::STATUS_CANCELLED) {
+                continue;
+            }
+
+            if ($row->status !== JobScheduleRoom::STATUS_COMPLETED) {
+                $row->markAsCompleted($userId, $notes ?: ($parent->completion_notes ?: 'Completed via web Done Job'), JobScheduleRoom::SOURCE_WEB);
+                $completed++;
+            }
+
+            foreach ($parentPhotos as $photoType => $photo) {
+                if (! $photo || JobPhoto::where('job_schedule_room_id', $row->id)->where('photo_type', $photoType)->exists()) {
+                    continue;
+                }
+
+                JobPhoto::create([
+                    'job_schedule_id' => $row->job_schedule_id,
+                    'job_schedule_room_id' => $row->id,
+                    'photo_path' => $photo->photo_path,
+                    'photo_type' => $photoType,
+                    'description' => $photo->description,
+                    'uploaded_by' => $photo->uploaded_by ?? $userId,
+                ]);
+            }
+        }
+
+        return $completed;
+    }
+
+    /**
      * device_liquid_level holds the device-API int code; the refill input stores
      * bucket strings. Same mapping as mobile JobController::normalizeLiquidLevel().
      */

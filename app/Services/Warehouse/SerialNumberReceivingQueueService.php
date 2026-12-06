@@ -72,8 +72,14 @@ class SerialNumberReceivingQueueService
                 continue;
             }
 
-            if ((int) $item->quantity !== $queuedQty) {
-                $item->update(['quantity' => $queuedQty]);
+            // Qty Received ikut jumlah SN yang masih terpasang (lihat queueRemovedUnitReceiving),
+            // supaya tidak tertinggal lebih besar dari quantity setelah SN dilepas.
+            if ((int) $item->quantity !== $queuedQty
+                || (float) $item->quantity_received !== (float) $queuedQty) {
+                $item->update([
+                    'quantity' => $queuedQty,
+                    'quantity_received' => $queuedQty,
+                ]);
             }
         }
     }

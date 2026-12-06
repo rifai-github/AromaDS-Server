@@ -986,10 +986,15 @@
                                             foreach ($relatedJobScheduleRooms as $jsr) {
                                                 $rpt = isset($allJobReportsPerJS) ? ($allJobReportsPerJS[$jsr->job_schedule_id] ?? null) : null;
                                                 if ($rpt && ($rpt->pic_name || $rpt->notes || $rpt->photo_pic || $rpt->signature_file)) {
-                                                    if (in_array($rpt->id, $seenReportIds, true)) {
+                                                    // Item 21: laporan kunjungan disalin ke setiap ruangan saudara
+                                                    // (PIC/TTD sama). Tampilkan sekali per kunjungan, bukan per salinan.
+                                                    $reportKey = ($rpt->signature_file || $rpt->photo_pic)
+                                                        ? 'visit:' . $rpt->signature_file . '|' . $rpt->photo_pic . '|' . $rpt->pic_name
+                                                        : 'id:' . $rpt->id;
+                                                    if (in_array($reportKey, $seenReportIds, true)) {
                                                         continue;
                                                     }
-                                                    $seenReportIds[] = $rpt->id;
+                                                    $seenReportIds[] = $reportKey;
                                                     $reportsToDisplay->push([
                                                         'report' => $rpt,
                                                         'room_name' => $jsr->room_name,
@@ -2687,7 +2692,8 @@ $(document).ready(function() {
                     },
                     success: function(data) {
                         if (data.status === 'success') {
-                            Swal.fire('Berhasil', data.message, 'success').then(() => {
+                            // Approve sukses tapi tautan ke invoice gagal -> tampilkan sebagai peringatan.
+                            Swal.fire(data.warning ? 'Berhasil (dengan catatan)' : 'Berhasil', data.message, data.warning ? 'warning' : 'success').then(() => {
                                 location.reload();
                             });
                         } else {
@@ -2696,7 +2702,8 @@ $(document).ready(function() {
                         }
                     },
                     error: function(xhr) {
-                        Swal.fire('Error', 'Gagal melakukan approval.', 'error');
+                        const serverMessage = xhr.responseJSON && xhr.responseJSON.message;
+                        Swal.fire('Error', serverMessage || 'Gagal melakukan approval.', 'error');
                         btn.prop('disabled', false).html('<i class="fas fa-check"></i>');
                     }
                 });

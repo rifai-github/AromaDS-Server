@@ -640,38 +640,147 @@ class JobSchedule extends Model
         return $badges[$this->force_majeure_status] ?? 'badge-secondary';
     }
 
+    /**
+     * Label status yang tampil di Job Schedule. Satu-satunya sumber label: dipakai
+     * getStatusTextAttribute() dan dropdown filter kolom Status di list Job Schedule.
+     * Beberapa kode berbagi label (mis. scheduled/new_job = New Job).
+     */
+    public const STATUS_LABELS = [
+        'scheduled' => 'New Job',
+        'new_job' => 'New Job',
+        'assign_team' => 'Assign Team',
+        'assign_material' => 'Material Assign', // User requested label
+
+        // Refactored Statuses
+        'material_issue' => 'Material Prepare',     // Permintaan harmonisasi
+
+        // Legacy Statuses
+        'barang_dipersiapkan' => 'Material Prepare',
+        'barang_siap_diambil' => 'Material Ready',
+        'barang_diambil' => 'Material Issued',     // Sesuai permintaan: "material telah di issue"
+
+        'teknisi_tiba_dilokasi' => 'Teknisi tiba dilokasi',
+        'teknisi_sedang_pengerjaan' => 'Teknisi sedang pengerjaan',
+        'teknisi_selesai_pengerjaan' => 'Teknisi selesai pengerjaan',
+        'meninggalkan_lokasi' => 'Meninggalkan lokasi',
+        'done_job' => 'Done Job',
+        'completed' => 'Done Job',
+        'undone' => 'Undone',
+        'in_progress' => 'In Progress',
+        'cancelled' => 'Cancelled',
+        'pending' => 'Pending',
+        'force_majeure' => 'Force Majeure',
+        'rescheduled' => 'Rescheduled',
+        'suspend' => 'Suspend (No Invoice)',
+        'dpf' => 'DPF (Done but Force-charged)',
+        'terminated' => 'Terminated',
+    ];
+
+    public static function statusLabel(?string $status): string
+    {
+        $status = (string) $status;
+
+        return self::STATUS_LABELS[$status] ?? ucfirst(str_replace('_', ' ', $status));
+    }
+
+    /**
+     * Opsi dropdown filter Status: satu opsi per label (kode pertama sebagai value),
+     * supaya label yang sama tidak muncul dua kali.
+     *
+     * @return array<string, string> kode => label
+     */
+    public static function statusFilterOptions(): array
+    {
+        $options = [];
+        foreach (self::STATUS_LABELS as $code => $label) {
+            if (! in_array($label, $options, true)) {
+                $options[$code] = $label;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * Kode status yang cocok dengan nilai filter bila nilainya kode status yang dikenal
+     * (atau persis label-nya, tanpa beda huruf besar/kecil). Semua kode yang berbagi
+     * label ikut, karena tampil sama di list. Null = bukan kode/label yang dikenal.
+     *
+     * @return array<int, string>|null
+     */
+    public static function statusCodesForFilter(?string $value): ?array
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+
+        $label = self::STATUS_LABELS[$value] ?? null;
+        if ($label === null) {
+            foreach (self::STATUS_LABELS as $knownLabel) {
+                if (strcasecmp($knownLabel, $value) === 0) {
+                    $label = $knownLabel;
+                    break;
+                }
+            }
+        }
+
+        if ($label === null) {
+            return null;
+        }
+
+        return array_keys(self::STATUS_LABELS, $label, true);
+    }
+
+    /**
+     * Filter kolom Status di list Job Schedule. Kode/label yang dikenal dicocokkan persis
+     * (dropdown mengirim kode). Teks bebas lain tetap memakai pencocokan LIKE lama.
+     */
+    public function scopeStatusColumnFilter($query, ?string $value)
+    {
+        $codes = self::statusCodesForFilter($value);
+        if ($codes !== null) {
+            return $query->whereIn($query->qualifyColumn('status'), $codes);
+        }
+
+        $value = trim((string) $value);
+        $searchValues = [$value];
+        $valLower = strtolower($value);
+
+        if (str_contains($valLower, 'new') || str_contains($valLower, 'schedul')) {
+            $searchValues = array_unique(array_merge($searchValues, ['new_job', 'scheduled']));
+        }
+        if (str_contains($valLower, 'done') || str_contains($valLower, 'complete')) {
+            $searchValues = array_unique(array_merge($searchValues, ['done_job', 'completed']));
+        }
+        if (str_contains($valLower, 'material')) {
+            $searchValues = array_unique(array_merge($searchValues, ['assign_material', 'barang_dipersiapkan', 'barang_siap_diambil', 'barang_diambil', 'material_issue']));
+        }
+        if (str_contains($valLower, 'prep')) {
+            $searchValues = array_unique(array_merge($searchValues, ['material_issue', 'barang_dipersiapkan']));
+        }
+        if (str_contains($valLower, 'issue')) {
+            // Matches both 'Material in Prep' (internal code material_issue)
+            // and 'Material Issued' (internal code barang_diambil)
+            $searchValues = array_unique(array_merge($searchValues, ['material_issue', 'barang_diambil']));
+        }
+        if (str_contains($valLower, 'ready')) {
+            $searchValues = array_unique(array_merge($searchValues, ['barang_siap_diambil']));
+        }
+        if (str_contains($valLower, 'assign')) {
+            $searchValues = array_unique(array_merge($searchValues, ['assign_material', 'assign_team']));
+        }
+
+        return $query->where(function ($sub) use ($searchValues, $query) {
+            foreach ($searchValues as $sv) {
+                $sub->orWhere($query->qualifyColumn('status'), 'like', "%{$sv}%");
+            }
+        });
+    }
+
     public function getStatusTextAttribute()
     {
-        $statusTexts = [
-            'scheduled' => 'New Job',
-            'new_job' => 'New Job',
-            'assign_team' => 'Assign Team',
-            'assign_material' => 'Material Assign', // User requested label
-
-            // Refactored Statuses
-            'material_issue' => 'Material Prepare',     // Permintaan harmonisasi
-
-            // Legacy Statuses
-            'barang_dipersiapkan' => 'Material Prepare',
-            'barang_siap_diambil' => 'Material Ready',
-            'barang_diambil' => 'Material Issued',     // Sesuai permintaan: "material telah di issue"
-
-            'teknisi_tiba_dilokasi' => 'Teknisi tiba dilokasi',
-            'teknisi_sedang_pengerjaan' => 'Teknisi sedang pengerjaan',
-            'teknisi_selesai_pengerjaan' => 'Teknisi selesai pengerjaan',
-            'meninggalkan_lokasi' => 'Meninggalkan lokasi',
-            'done_job' => 'Done Job',
-            'completed' => 'Done Job',
-            'in_progress' => 'In Progress',
-            'cancelled' => 'Cancelled',
-            'pending' => 'Pending',
-            'force_majeure' => 'Force Majeure',
-            'rescheduled' => 'Rescheduled',
-            'suspend' => 'Suspend (No Invoice)',
-            'dpf' => 'DPF (Done but Force-charged)',
-        ];
-
-        return $statusTexts[$this->status] ?? ucfirst(str_replace('_', ' ', $this->status));
+        return self::statusLabel($this->status);
     }
 
     /**

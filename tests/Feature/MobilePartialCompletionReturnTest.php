@@ -1033,6 +1033,81 @@ class MobilePartialCompletionReturnTest extends TestCase
         );
     }
 
+    /**
+     * Item 21 (MARS-CSR/26-12/0001): sibling 52381 became done_job through the verifyJob
+     * cascade without any job_reports row, so its job detail had no PIC/TTD.
+     */
+    public function test_sibling_closed_by_verify_job_cascade_gets_the_visit_report(): void
+    {
+        $this->seedPartialCompletionScenario();
+
+        DB::table('job_advices')->insert(['id' => 70, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_advice_rooms')->insert([
+            ['id' => 80, 'job_advice_id' => 70, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 81, 'job_advice_id' => 70, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 82, 'job_advice_id' => 70, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        DB::table('job_schedules')->where('id', 10)->update([
+            'job_advice_id' => 70,
+            'status' => 'in_progress',
+            'type' => 'Install (IR)',
+        ]);
+        DB::table('job_schedules')->insert([
+            [
+                'id' => 11, 'job_number' => 'BDG-IR/26-05/0002', 'type' => 'Install (IR)', 'status' => 'teknisi_selesai_pengerjaan',
+                'job_advice_id' => 70, 'building_id' => 10, 'branch_id' => 1, 'created_at' => now(), 'updated_at' => now(),
+            ],
+            [
+                // Its own room is still pending: the cascade must leave it open and report-less.
+                'id' => 12, 'job_number' => 'BDG-IR/26-05/0002', 'type' => 'Install (IR)', 'status' => 'in_progress',
+                'job_advice_id' => 70, 'building_id' => 10, 'branch_id' => 1, 'created_at' => now(), 'updated_at' => now(),
+            ],
+        ]);
+
+        DB::table('job_schedule_rooms')->insert([
+            ['id' => 90, 'job_schedule_id' => 10, 'job_advice_room_id' => 80, 'room_name' => 'Office', 'room_id' => 800, 'status' => 'completed', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 91, 'job_schedule_id' => 11, 'job_advice_room_id' => 81, 'room_name' => 'Receptionis', 'room_id' => 801, 'status' => 'completed', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 92, 'job_schedule_id' => 12, 'job_advice_room_id' => 82, 'room_name' => 'Toilet', 'room_id' => 802, 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        DB::table('job_photos')->insert([
+            ['job_schedule_id' => 10, 'job_schedule_room_id' => 90, 'photo_path' => 'job-verifications/before-90.jpg', 'photo_type' => 'Before Work', 'created_at' => now(), 'updated_at' => now()],
+            ['job_schedule_id' => 10, 'job_schedule_room_id' => 90, 'photo_path' => 'job-verifications/after-90.jpg', 'photo_type' => 'After Work', 'created_at' => now(), 'updated_at' => now()],
+            ['job_schedule_id' => 11, 'job_schedule_room_id' => 91, 'photo_path' => 'job-verifications/before-91.jpg', 'photo_type' => 'Before Work', 'created_at' => now(), 'updated_at' => now()],
+            ['job_schedule_id' => 11, 'job_schedule_room_id' => 91, 'photo_path' => 'job-verifications/after-91.jpg', 'photo_type' => 'After Work', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $request = Request::create('/api/v1/mobile/jobs/10/verify', 'POST', [
+            'pic_name' => 'Ibu Mars',
+            'notes' => 'Semua ruangan beres.',
+            'signature' => 'data:image/png;base64,'.base64_encode('test-signature'),
+        ], [], [
+            'pic_photo' => UploadedFile::fake()->image('pic.jpg'),
+        ]);
+
+        $response = app(JobController::class)->verifyJob($request, 10);
+        $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+
+        $this->assertSame('done_job', DB::table('job_schedules')->where('id', 11)->value('status'));
+
+        $own = DB::table('job_reports')->where('job_schedule_id', 10)->first();
+        $sibling = DB::table('job_reports')->where('job_schedule_id', 11)->first();
+
+        $this->assertNotNull($sibling, 'The cascaded sibling must not end up done_job without a job report.');
+        $this->assertSame('Ibu Mars', $sibling->pic_name);
+        $this->assertSame($own->photo_pic, $sibling->photo_pic);
+        $this->assertSame($own->signature_file, $sibling->signature_file);
+        $this->assertSame($own->signature_data, $sibling->signature_data);
+        $this->assertSame('Semua ruangan beres.', $sibling->notes);
+        $this->assertSame('Install (IR)', $sibling->job_type);
+        $this->assertSame('job-verifications/before-91.jpg', $sibling->photo_before, 'Before/after stay the sibling room\'s own.');
+        $this->assertSame('job-verifications/after-91.jpg', $sibling->photo_after);
+
+        $this->assertNull(DB::table('job_reports')->where('job_schedule_id', 12)->first());
+        $this->assertSame('in_progress', DB::table('job_schedules')->where('id', 12)->value('status'));
+    }
+
     public function test_csr_final_verification_waits_until_ir_is_done_job(): void
     {
         DB::table('job_advices')->insert([

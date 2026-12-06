@@ -1067,7 +1067,24 @@
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="job_number" placeholder="Job No..." value="{{ request('filter.job_number') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="type" placeholder="Type..." value="{{ request('filter.type') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="reference_number" placeholder="Ref..." value="{{ request('filter.reference_number') }}"></th>
-                        <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="status" placeholder="Status..." value="{{ request('filter.status') }}"></th>
+                        <th>
+                            @php
+                                $statusFilterValue = trim((string) request('filter.status', ''));
+                                $statusFilterCodes = \App\Models\JobSchedule::statusCodesForFilter($statusFilterValue) ?? [];
+                                $statusFilterOptions = \App\Models\JobSchedule::statusFilterOptions();
+                                $statusFilterIsKnown = !empty($statusFilterCodes);
+                            @endphp
+                            <select class="column-filter w-full px-1 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none bg-white" data-column="status">
+                                <option value="">Semua Status</option>
+                                @foreach($statusFilterOptions as $statusCode => $statusLabel)
+                                    <option value="{{ $statusCode }}" {{ in_array($statusCode, $statusFilterCodes, true) ? 'selected' : '' }}>{{ $statusLabel }}</option>
+                                @endforeach
+                                @if($statusFilterValue !== '' && !$statusFilterIsKnown)
+                                    {{-- Filter teks lama dari URL: tetap tampil supaya filter aktif terlihat. --}}
+                                    <option value="{{ $statusFilterValue }}" selected>"{{ $statusFilterValue }}"</option>
+                                @endif
+                            </select>
+                        </th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="jobAssignSchedules__team__team_name" placeholder="Team..." value="{{ request('filter.jobAssignSchedules__team__team_name') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="company_name" placeholder="Customer..." value="{{ request('filter.company_name') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="contract_number" placeholder="Contract..." value="{{ request('filter.contract_number') }}"></th>
@@ -4942,9 +4959,17 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
                     }
                 });
             } else if (filter.tagName === 'SELECT') {
-                filter.addEventListener('change', function() {
-                    applyFilters();
-                });
+                // Select dibungkus select2 secara global (layouts/app); select2 memicu 'change'
+                // lewat jQuery yang tidak sampai ke addEventListener biasa, jadi pakai jQuery bila ada.
+                if (window.jQuery) {
+                    window.jQuery(filter).on('change', function() {
+                        applyFilters();
+                    });
+                } else {
+                    filter.addEventListener('change', function() {
+                        applyFilters();
+                    });
+                }
             }
         });
     });
