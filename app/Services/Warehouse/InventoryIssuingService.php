@@ -420,7 +420,7 @@ class InventoryIssuingService
         return SerialNumber::whereIn('id', $serialNumberIds)->get();
     }
 
-    public function moveSerialNumbersToCustomerForItems(Collection $items, ?int $customerId, ?int $actorId = null, ?string $reissuedToJobNumber = null): int
+    public function moveSerialNumbersToCustomerForItems(Collection $items, ?int $customerId, ?int $actorId = null, ?string $reissuedToJobNumber = null, array $excludedSerialNumberIds = []): int
     {
         // QA "1 Rental banyak Qty": serialLinks carries every SN linked to a qty>1 unit row.
         $items->load(['product.productCategory', 'product.productType', 'serialNumber', 'serialLinks.serialNumber']);
@@ -429,6 +429,15 @@ class InventoryIssuingService
             $items,
             ['on_hand', 'ready', 'available', 'in_use']
         );
+
+        // Klien 6 Des 2026 (#14 / #13b): SN yang terpasang di job lain, atau unit sisa yang
+        // diantre kembali ke gudang, tidak ikut dipindah ke customer job ini.
+        if (!empty($excludedSerialNumberIds)) {
+            $serialNumberIds = array_values(array_diff(
+                $serialNumberIds,
+                array_map('intval', $excludedSerialNumberIds)
+            ));
+        }
 
         if (empty($serialNumberIds)) {
             return 0;

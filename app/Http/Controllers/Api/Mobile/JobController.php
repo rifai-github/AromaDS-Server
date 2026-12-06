@@ -6270,6 +6270,15 @@ class JobController extends Controller
                 ], 409);
             }
 
+            // Klien 6 Des 2026 (#14 / #13b): unit yang bukan dari issuing job ini harus On Hand
+            // teknisi tim job ini (juga berlaku untuk scan offline yang diputar ulang APK).
+            $registeredUnitSerial = $this->guardTeamHeldUnitOnSave($jobSchedule, $targetRoomId, (string) $request->mac);
+            if ($registeredUnitSerial instanceof \Illuminate\Http\JsonResponse) {
+                \DB::rollBack();
+
+                return $registeredUnitSerial;
+            }
+
             // NOTE: Photos are NOT saved here in saveScannedUnit
             // Photos will be saved separately via completeRoom endpoint with before_photos and after_photos
             // This prevents duplicate photo saving (photos would be saved twice if we save here)
@@ -6346,7 +6355,24 @@ class JobController extends Controller
             // SN lifecycle is finalized by completeRoom/verifyJob after photos and
             // room completion are saved. Keep this scan-save step data-only so a
             // frozen app cannot leave the job pending while the SN is locked.
-            
+
+            // Klien 6 Des 2026 (#14): unit yang disiapkan gudang untuk job lain kini terdaftar di
+            // job ini - pindahkan tautan issuing-nya ke slot job ini (status SN tidak berubah).
+            if ($registeredUnitSerial instanceof \App\Models\SerialNumber) {
+                try {
+                    $relinkRoom = \App\Models\JobAdviceRoom::with('contractRoom.room')->find($targetRoomId);
+                    $this->technicianUnitSerials()->relinkToJobSlot(
+                        $jobSchedule,
+                        $registeredUnitSerial,
+                        $relinkRoom?->contractRoom?->room?->room_name ?? $relinkRoom?->room_name,
+                        Auth::id(),
+                        fn (\App\Models\SerialNumber $prepared) => $this->serialBelongsToSiblingRentalMessage($jobSchedule, $targetRoomId, (string) $prepared->serial_number) === null
+                    );
+                } catch (\Throwable $relinkError) {
+                    \Log::error('saveScannedUnit: gagal memindah tautan issuing SN '.$request->mac.': '.$relinkError->getMessage());
+                }
+            }
+
             \DB::commit();
 
             $this->recordMobileSync($request, 'save_scanned_unit', (int) $request->job_schedule_id);
@@ -7909,6 +7935,12 @@ class JobController extends Controller
             }
         }
 
+        // Klien 6 Des 2026 (#14): unit yang sudah didaftarkan teknisi ke job lain yang belum
+        // selesai tidak boleh didaftarkan lagi di sini - satu unit, satu job.
+        if ($conflict = $this->unitSerialRegisteredElsewhereResponse($job, $serialNumberInput)) {
+            return $conflict;
+        }
+
         // STEP 1: PRIORITY - Check in inventory_issuing_items first (SN yang sudah terdaftar saat verifikasi material)
         // Ini adalah SN yang sudah di-scan dan terverifikasi saat verifikasi material via apps
         
@@ -8076,6 +8108,19 @@ class JobController extends Controller
                         || str_starts_with($selectedRoomNormalized, $snRoomNormalized . ' ')
                         || str_starts_with($snRoomNormalized, $selectedRoomNormalized . ' ');
 
+                    // Klien 6 Des 2026 (#14): SN yang disiapkan gudang untuk ruangan lain di job
+                    // yang SAMA boleh didaftarkan di ruangan ini, asal unitnya sesuai BOM rental
+                    // ruangan ini. (SN yang sudah DIDAFTARKAN di ruangan lain tetap ditolak oleh
+                    // serialRegisteredInOtherRoom di awal method.)
+                    if (!$roomMatches && $this->serialFitsRoomBom(
+                        $job,
+                        $serialNumber,
+                        $this->candidateAdviceRoomsForSerial($job, $selectedRoomName, $request->filled('room_id') ? (int) $request->room_id : null)
+                    ) === true) {
+                        $roomMatches = true;
+                        $snRoomName = $selectedRoomName;
+                    }
+
                     if (!$roomMatches) {
                         \Log::warning("❌ Room mismatch for serial number", [
                             'serial_number' => $serialNumberInput,
@@ -8118,8 +8163,32 @@ class JobController extends Controller
         } else {
             \Log::warning("No inventory issuings found for job {$job->id}. Material issue numbers searched: " . implode(', ', $materialIssueNumbers));
         }
-        
+
+        // STEP 1b - Klien 6 Des 2026 (#14 / #13b): unit yang sedang On Hand teknisi tim yang
+        // ditugaskan ke job ini (disiapkan gudang untuk job lain, atau dari Inventory Issuing
+        // manual untuk teknisi pengganti) boleh didaftarkan ke job ini, asal unitnya sesuai BOM
+        // rental ruangan ini. Unit yang masih di gudang / dipegang tim lain tetap ditolak.
+        $teamHeldRejection = null;
         if (!$serialNumber) {
+            $teamHeld = $this->resolveTeamHeldUnitSerial(
+                $job,
+                $serialNumberInput,
+                $selectedRoomName,
+                $request->filled('room_id') ? (int) $request->room_id : null
+            );
+
+            if ($teamHeld instanceof \Illuminate\Http\JsonResponse) {
+                return $teamHeld;
+            }
+
+            if (is_array($teamHeld)) {
+                $serialNumber = $teamHeld['serial'];
+                $serialNumber->load(['masterProduct.productType', 'warehouse']);
+                $snRoomName = $teamHeld['room_name'];
+                $source = 'team_on_hand';
+            } elseif (is_string($teamHeld)) {
+                $teamHeldRejection = $teamHeld;
+            }
         }
         
         // STEP 2: [DISABLED Strict Enforcement] 
@@ -8182,7 +8251,9 @@ class JobController extends Controller
 
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Serial number tidak terdaftar di material job ini. Untuk job INSTALL, SN harus sudah terverifikasi saat verifikasi material di gudang.',
+                    'message' => $teamHeldRejection
+                        ? "Serial number tidak bisa dipasang di job ini: {$teamHeldRejection}"
+                        : 'Serial number tidak terdaftar di material job ini. Untuk job INSTALL, SN harus sudah terverifikasi saat verifikasi material di gudang.',
                     'expected_serial_numbers' => isset($inventoryIssuingItems)
                         ? $inventoryIssuingItems->pluck('serialNumber.serial_number')->filter()->values()->toArray()
                         : [],
@@ -8525,7 +8596,9 @@ class JobController extends Controller
         
         return response()->json([
             'status' => 'error',
-            'message' => 'Serial number tidak terdaftar untuk job ini. Pastikan SN sudah terverifikasi saat verifikasi material.'
+            'message' => $teamHeldRejection
+                ? "Serial number tidak bisa dipakai di job ini: {$teamHeldRejection}"
+                : 'Serial number tidak terdaftar untuk job ini. Pastikan SN sudah terverifikasi saat verifikasi material.'
         ], 404);
     }
 
@@ -8611,15 +8684,7 @@ class JobController extends Controller
             ]);
         } else {
             $rental = $jaRoom->rental_product_id ? \App\Models\MasterRental::find($jaRoom->rental_product_id) : null;
-            $unitProduct = $rental ? \Illuminate\Support\Facades\DB::table('rental_details as rd')
-                ->join('master_products as p', 'p.id', '=', 'rd.master_product_id')
-                ->leftJoin('product_categories as pc', 'pc.id', '=', 'p.product_category_id')
-                ->leftJoin('product_types as pt', 'pt.id', '=', 'p.product_type_id')
-                ->where('rd.master_rental_id', $rental->id)
-                ->whereNull('rd.deleted_at')
-                ->whereRaw('COALESCE(pc.is_unit, pt.is_unit, 0) = 1')
-                ->select('p.id', 'p.name')
-                ->first() : null;
+            $unitProduct = $this->unitProductForRental($rental?->id);
 
             $unit = \App\Models\UnitOnWall::create([
                 'customer_id' => $customerId,
@@ -8641,13 +8706,330 @@ class JobController extends Controller
             ]);
         }
 
+        // Klien 6 Des 2026 (#14 / #29): "SN di unit tercatat langsung pada unit on wall" - catat
+        // juga sebagai Serial Number (In Customer) supaya unit ini bisa dilacak seperti unit lain
+        // (Ganti Unit, Remove, laporan SN). Butuh produk unit + gudang (kolom wajib); bila salah
+        // satunya tak diketahui, SN tetap hanya di Unit On Wall seperti sebelumnya.
+        $serialRecord = $this->createSerialRecordForUnitWithoutSn($job, $unit, $serial, (int) $customerId, $jaRoom->rental_product_id ? (int) $jaRoom->rental_product_id : null);
+        if ($serialRecord) {
+            $unit->update(['serial_number_id' => $serialRecord->id]);
+        }
+
         \Log::warning('SN baru dicatat dari input teknisi (unit belum punya SN)', [
             'serial_number' => $serial,
             'job_id' => $job->id,
             'unit_on_wall_id' => $unit->id,
+            'serial_number_id' => $serialRecord?->id,
         ]);
 
         return $unit->fresh(['room', 'building']);
+    }
+
+    /** Produk unit pertama di BOM rental (untuk Unit On Wall / Serial Number unit lama). */
+    private function unitProductForRental(?int $rentalId): ?object
+    {
+        if (! $rentalId) {
+            return null;
+        }
+
+        return \Illuminate\Support\Facades\DB::table('rental_details as rd')
+            ->join('master_products as p', 'p.id', '=', 'rd.master_product_id')
+            ->leftJoin('product_categories as pc', 'pc.id', '=', 'p.product_category_id')
+            ->leftJoin('product_types as pt', 'pt.id', '=', 'p.product_type_id')
+            ->where('rd.master_rental_id', $rentalId)
+            ->whereNull('rd.deleted_at')
+            ->whereRaw('COALESCE(pc.is_unit, pt.is_unit, 0) = 1')
+            ->select('p.id', 'p.name')
+            ->first();
+    }
+
+    /**
+     * Klien 6 Des 2026 (#14 / #29): baris serial_numbers untuk unit lama (hasil import Catalyst)
+     * yang SN-nya baru dicatat teknisi saat service. Status In Customer di customer job ini,
+     * gudang = gudang default cabang job (kolom wajib; unit tidak pernah melewati gudang ini).
+     * NULL bila produk unit atau gudang tidak bisa ditentukan.
+     */
+    private function createSerialRecordForUnitWithoutSn(JobSchedule $job, \App\Models\UnitOnWall $unit, string $serial, int $customerId, ?int $rentalId): ?\App\Models\SerialNumber
+    {
+        try {
+            $productId = $unit->product_id;
+            if (! $productId) {
+                $unitProduct = $this->unitProductForRental($unit->rental_id ?: $rentalId);
+                if ($unitProduct) {
+                    $productId = $unitProduct->id;
+                    $unit->update(['product_id' => $unitProduct->id, 'product_name' => $unit->product_name ?: $unitProduct->name]);
+                }
+            }
+            if (! $productId) {
+                \Log::info("SN {$serial} unit lama dicatat di Unit On Wall saja: produk unit tidak diketahui.", ['unit_on_wall_id' => $unit->id]);
+
+                return null;
+            }
+
+            $resolver = app(\App\Services\Warehouse\BranchWarehouseResolver::class);
+            $branchIds = collect([
+                $job->building?->branch_id ?? null,
+                $job->branch_id ?? null,
+            ]);
+            if (\Illuminate\Support\Facades\Schema::hasColumn('teams', 'branch_office')) {
+                $branchIds = $branchIds->merge(
+                    DB::table('job_assign_schedules as jas')
+                        ->join('teams as t', 't.id', '=', 'jas.team_id')
+                        ->where('jas.job_schedule_id', $job->id)
+                        ->pluck('t.branch_office')
+                );
+            }
+            $warehouse = $branchIds->filter()->unique()
+                ->map(fn ($branchId) => $resolver->findDefaultForBranch($branchId))
+                ->filter()
+                ->first();
+            if (! $warehouse) {
+                \Log::info("SN {$serial} unit lama dicatat di Unit On Wall saja: gudang cabang job tidak diketahui.", ['unit_on_wall_id' => $unit->id]);
+
+                return null;
+            }
+
+            return \App\Models\SerialNumber::create([
+                'serial_number' => $serial,
+                'master_product_id' => $productId,
+                'warehouse_id' => $warehouse->id,
+                'status' => 'in_use',
+                'location_type' => 'customer',
+                'location_id' => $customerId,
+                'notes' => 'Dicatat dari input teknisi job '.($job->job_number ?: '#'.$job->id).' untuk unit terpasang yang belum punya SN (Unit On Wall #'.$unit->id.').',
+                'created_by' => Auth::id(),
+                'updated_by' => Auth::id(),
+            ]);
+        } catch (\Throwable $e) {
+            \Log::error("Gagal membuat Serial Number untuk unit lama {$serial}: ".$e->getMessage(), ['unit_on_wall_id' => $unit->id]);
+
+            return null;
+        }
+    }
+
+    private function technicianUnitSerials(): \App\Services\Operational\TechnicianUnitSerialService
+    {
+        return app(\App\Services\Operational\TechnicianUnitSerialService::class);
+    }
+
+    /**
+     * Klien 6 Des 2026 (#14): 409 bila SN unit (belum terpasang) ini sudah didaftarkan teknisi
+     * ke job lain yang belum selesai. NULL = tidak ada konflik / tidak berlaku.
+     */
+    private function unitSerialRegisteredElsewhereResponse(JobSchedule $job, string $serialInput): ?\Illuminate\Http\JsonResponse
+    {
+        $service = $this->technicianUnitSerials();
+        if (! $service->acceptsTeamHeldUnits($job)) {
+            return null;
+        }
+
+        $serialNumber = $service->findUnitSerial($serialInput);
+        if (! $serialNumber || $service->isOnActiveWall($serialNumber)) {
+            return null;
+        }
+
+        $other = $service->otherOpenJobRegisteredWith($job, $serialInput);
+        if (! $other) {
+            return null;
+        }
+
+        $otherLabel = $other->job_number ?: '#'.$other->id;
+
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Serial Number '.trim($serialInput)." sudah didaftarkan ke job {$otherLabel} yang belum selesai. Satu unit hanya bisa didaftarkan ke satu job.",
+            'serial_rejected' => true,
+            'registered_job_number' => $other->job_number,
+        ], 409);
+    }
+
+    /**
+     * Ruangan Job Advice yang sedang dikerjakan: kartu yang dipilih (room_id), atau semua kartu
+     * dengan nama ruangan itu, atau - tanpa pilihan - semua ruangan job ini.
+     */
+    private function candidateAdviceRoomsForSerial(JobSchedule $job, ?string $roomName, ?int $adviceRoomId): \Illuminate\Support\Collection
+    {
+        if (! $job->job_advice_id) {
+            return collect();
+        }
+
+        $rooms = \App\Models\JobAdviceRoom::with(['contractRoom.room', 'rentalProduct'])
+            ->where('job_advice_id', $job->job_advice_id)
+            ->get();
+
+        if ($adviceRoomId) {
+            $selected = $rooms->where('id', $adviceRoomId)->values();
+            if ($selected->isNotEmpty()) {
+                return $selected;
+            }
+        }
+
+        $roomName = $roomName !== null ? trim($roomName) : '';
+        if ($roomName !== '') {
+            return $rooms->filter(function ($room) use ($roomName) {
+                return collect([$room->room_name, $room->contractRoom?->room?->room_name])
+                    ->filter()
+                    ->contains(fn ($name) => $this->serialRoomNamesMatch($name, $roomName));
+            })->values();
+        }
+
+        $jobAdviceRoomIds = \Illuminate\Support\Facades\Schema::hasColumn('job_schedule_rooms', 'job_advice_room_id')
+            ? DB::table('job_schedule_rooms')->where('job_schedule_id', $job->id)->pluck('job_advice_room_id')->filter()->map(fn ($id) => (int) $id)->all()
+            : [];
+
+        return $jobAdviceRoomIds !== [] ? $rooms->whereIn('id', $jobAdviceRoomIds)->values() : $rooms;
+    }
+
+    /**
+     * Apakah SN unit ini sesuai BOM unit rental ruangan-ruangan ini (kategori unit, sama
+     * seperti unitScanMismatchForRental). true = cocok, false = tidak cocok, null = tidak bisa
+     * dipastikan (bukan unit, atau rental tanpa BOM unit dan Material Issue job tanpa produk ini).
+     */
+    private function serialFitsRoomBom(JobSchedule $job, ?\App\Models\SerialNumber $serialNumber, \Illuminate\Support\Collection $rooms): ?bool
+    {
+        if (! $serialNumber || $rooms->isEmpty() || ! $this->technicianUnitSerials()->isUnitSerial($serialNumber->loadMissing(['masterProduct.productCategory', 'masterProduct.productType']))) {
+            return null;
+        }
+
+        $categoryIds = [];
+        foreach ($rooms as $room) {
+            $categoryIds = array_merge($categoryIds, array_keys($this->unitQuantitiesRequiredForRentalRoom($room)));
+        }
+        $categoryIds = array_map('intval', array_unique($categoryIds));
+
+        if ($categoryIds !== []) {
+            $categoryId = (int) ($serialNumber->masterProduct?->product_category_id ?? 0);
+
+            return $categoryId > 0 && in_array($categoryId, $categoryIds, true);
+        }
+
+        // Rental tanpa baris BOM unit: cocokkan ke produk Material Issue job ini di ruangan itu.
+        $roomNames = $rooms->flatMap(fn ($room) => [$room->room_name, $room->contractRoom?->room?->room_name])
+            ->filter()
+            ->map(fn ($name) => strtolower(trim($name)))
+            ->unique()
+            ->values()
+            ->all();
+        $productIds = \App\Models\MaterialIssueItem::whereHas('materialIssue.jobAssignMaterialIssues.jobAssignSchedule', function ($query) use ($job) {
+            $query->where('job_schedule_id', $job->id);
+        })
+            ->when($roomNames !== [], fn ($query) => $query->whereIn(DB::raw('LOWER(TRIM(room_name))'), $roomNames))
+            ->pluck('product_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->all();
+
+        if ($productIds === []) {
+            return null;
+        }
+
+        return in_array((int) $serialNumber->master_product_id, $productIds, true);
+    }
+
+    /**
+     * STEP 1b validateSerialNumber - Klien 6 Des 2026 (#14 / #13b).
+     *
+     * @return array{serial: \App\Models\SerialNumber, room_name: ?string}|\Illuminate\Http\JsonResponse|string|null
+     *         array = diterima; JsonResponse = langsung ditolak; string = alasan penolakan (dipakai
+     *         bila langkah lain juga gagal); null = aturan ini tidak berlaku untuk SN/job ini.
+     */
+    private function resolveTeamHeldUnitSerial(JobSchedule $job, string $serialInput, ?string $selectedRoomName, ?int $adviceRoomId)
+    {
+        $service = $this->technicianUnitSerials();
+        if (! $service->acceptsTeamHeldUnits($job)) {
+            return null;
+        }
+
+        $serialNumber = $service->findUnitSerial($serialInput);
+        if (! $serialNumber || $service->isOnActiveWall($serialNumber)) {
+            return null;
+        }
+
+        if ($rejection = $service->teamHoldingRejection($serialNumber, $job, (int) Auth::id())) {
+            return $rejection;
+        }
+
+        if (! $serialNumber->can_install) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Serial Number '.trim($serialInput)." dalam kondisi {$serialNumber->condition_label}. Tidak dapat dipasang.",
+                'code' => 'INVALID_CONDITION',
+                'data' => $this->serialConditionPayload($serialNumber),
+            ], 400);
+        }
+
+        $rooms = $this->candidateAdviceRoomsForSerial($job, $selectedRoomName, $adviceRoomId);
+        $fits = $this->serialFitsRoomBom($job, $serialNumber, $rooms);
+        $productName = $serialNumber->masterProduct?->name ?? trim($serialInput);
+        if ($fits === false) {
+            return 'Serial Number '.trim($serialInput)." ({$productName}) bukan unit untuk rental ruangan ini.";
+        }
+        if ($fits === null) {
+            return 'Unit '.trim($serialInput)." ({$productName}) tidak bisa dicocokkan dengan BOM rental ruangan ini.";
+        }
+
+        $roomName = $selectedRoomName;
+        if (! $roomName) {
+            // Tanpa pilihan ruangan (scan pemilih ruangan): sebut ruangan hanya bila satu-satunya
+            // ruangan yang BOM-nya cocok.
+            $matching = $rooms->filter(fn ($room) => $this->serialFitsRoomBom($job, $serialNumber, collect([$room])) === true)
+                ->map(fn ($room) => $room->contractRoom?->room?->room_name ?? $room->room_name)
+                ->filter()
+                ->unique(fn ($name) => strtolower(trim($name)))
+                ->values();
+            $roomName = $matching->count() === 1 ? $matching->first() : null;
+        }
+
+        return ['serial' => $serialNumber, 'room_name' => $roomName];
+    }
+
+    /**
+     * Penjagaan saveScannedUnit (juga untuk antrean offline yang diputar ulang): SN unit yang
+     * BUKAN dari issuing job ini harus On Hand teknisi tim job ini dan sesuai BOM kartu ini.
+     *
+     * @return \App\Models\SerialNumber|\Illuminate\Http\JsonResponse|null SerialNumber = boleh,
+     *         tautan issuing-nya dipindah setelah tersimpan; JsonResponse = tolak (409); null = di
+     *         luar aturan ini (perilaku lama).
+     */
+    private function guardTeamHeldUnitOnSave(JobSchedule $job, int $targetAdviceRoomId, string $mac)
+    {
+        $service = $this->technicianUnitSerials();
+        if (! $service->acceptsTeamHeldUnits($job)) {
+            return null;
+        }
+
+        $serialNumber = $service->findUnitSerial($mac);
+        if (! $serialNumber || $service->isOnActiveWall($serialNumber)) {
+            return null;
+        }
+
+        if ($conflict = $this->unitSerialRegisteredElsewhereResponse($job, $mac)) {
+            return $conflict;
+        }
+
+        if ($service->isLinkedToIssuings($serialNumber, $service->jobIssuingIds($job, null))
+            || DB::table('job_schedule_units')->where('job_schedule_id', $job->id)->whereRaw('TRIM(mac) = ?', [trim($mac)])->exists()) {
+            return $serialNumber;
+        }
+
+        $resolved = $this->resolveTeamHeldUnitSerial($job, $mac, null, $targetAdviceRoomId ?: null);
+        if (is_array($resolved)) {
+            return $resolved['serial'];
+        }
+
+        if ($resolved instanceof \Illuminate\Http\JsonResponse) {
+            return response()->json(array_merge($resolved->getData(true), ['serial_rejected' => true]), 409);
+        }
+
+        if (is_string($resolved)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $resolved,
+                'serial_rejected' => true,
+            ], 409);
+        }
+
+        return null;
     }
 
     /**

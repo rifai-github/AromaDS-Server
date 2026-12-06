@@ -10,6 +10,7 @@ use App\Models\MaterialIssueItem;
 use App\Services\Warehouse\InventoryIssuingService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 class JobMaterialCompletionService
@@ -71,7 +72,7 @@ class JobMaterialCompletionService
             ->values()
             ->all();
 
-        $this->moveIssuedSerialNumbersToCustomer($jobSchedule, $assignmentIds, $issueNumbers);
+        $this->moveIssuedSerialNumbersToCustomer($jobSchedule, $assignmentIds, $issueNumbers, $jobIds);
 
         if (!$this->isInstallFree($jobSchedule)) {
             return;
@@ -199,7 +200,7 @@ class JobMaterialCompletionService
         return 'used';
     }
 
-    protected function moveIssuedSerialNumbersToCustomer(JobSchedule $jobSchedule, array $assignmentIds, array $issueNumbers): void
+    protected function moveIssuedSerialNumbersToCustomer(JobSchedule $jobSchedule, array $assignmentIds, array $issueNumbers, array $jobIds = []): void
     {
         $serialNumberQuery = InventoryIssuingItem::query()
             ->whereNotNull('serial_number_id');
@@ -233,11 +234,33 @@ class JobMaterialCompletionService
             return;
         }
 
+        // Klien 6 Des 2026 (#14 / #13b): teknisi mendaftarkan unit yang benar-benar dipasang,
+        // jadi SN yang disiapkan untuk job ini belum tentu terpasang di sini. SN yang terpasang
+        // di job lain tidak dipindah ke customer job ini, dan unit sisa (slotnya dipakai unit
+        // lain, masih On Hand teknisi) diantre ke Inventory Receiving PENDING.
+        $unitSerialService = app(TechnicianUnitSerialService::class);
+        $plan = ['exclude' => [], 'leftover' => collect()];
+        try {
+            $plan = $unitSerialService->completionPlan($jobIds ?: [(int) $jobSchedule->id], $items);
+        } catch (\Throwable $e) {
+            Log::error("finalizeForCompletedJob: gagal menyusun rencana SN unit Job {$jobSchedule->job_number}: ".$e->getMessage());
+        }
+        $leftoverIds = $plan['leftover']->map(fn ($entry) => (int) $entry['serial']->id)->all();
+
         app(InventoryIssuingService::class)->moveSerialNumbersToCustomerForItems(
             $items,
             $jobSchedule->jobAdvice?->customer_id,
             Auth::id(),
-            $jobSchedule->job_number
+            $jobSchedule->job_number,
+            array_merge($plan['exclude'], $leftoverIds)
         );
+
+        if ($plan['leftover']->isNotEmpty()) {
+            try {
+                $unitSerialService->queueLeftoverUnitsForReturn($jobSchedule, $plan['leftover'], Auth::id());
+            } catch (\Throwable $e) {
+                Log::error("finalizeForCompletedJob: gagal mengantre unit sisa Job {$jobSchedule->job_number} ke Inventory Receiving: ".$e->getMessage());
+            }
+        }
     }
 }

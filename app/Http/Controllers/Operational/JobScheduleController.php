@@ -8131,6 +8131,11 @@ class JobScheduleController extends Controller
                                     if (in_array($candidateSerial->id, $serialNumberIds, true)) {
                                         continue;
                                     }
+                                    // Klien 6 Des 2026 (#13b): unit sisa yang sudah diantre ke
+                                    // Inventory Receiving (status pending) tidak terpasang di sini.
+                                    if ($candidateSerial->status === 'pending' && $candidateSerial->inventory_receiving_id) {
+                                        continue;
+                                    }
                                     $serialNumberIds[] = $candidateSerial->id;
                                     $serialNumberStrings[$candidateSerial->id] = $candidateSerial->serial_number;
                                     $serialProductIds[$candidateSerial->id] = $candidateSerial->master_product_id ?? null;
