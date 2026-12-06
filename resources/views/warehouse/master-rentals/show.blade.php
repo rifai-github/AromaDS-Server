@@ -874,7 +874,6 @@
                             </button>
                         </div>
                     </div>
-                    <small class="text-gray-500">Produk Material Type ini tampil paling atas; grup "Produk lain" berisi semua Master Product, jadi bisa pilih kategori + produk satuan dari kategori lain (mis. kategori coklat + 1 strawberry).</small>
                 </div>
             </div>
             <div class="modal-footer">
@@ -1001,7 +1000,7 @@
                     <h4 class="text-md font-semibold">2. Pilih Produk Satuan (semua Master Product)</h4>
                     <span id="materialSelectedCount" class="text-sm text-gray-600"></span>
                 </div>
-                <p class="text-sm text-gray-600 mb-3">Daftar ini berisi semua Master Product dari kategori mana pun, jadi produk satuan bisa ditambahkan di samping kategori di bagian 1 (mis. kategori coklat + 1 strawberry). Saring per kategori atau cari bila perlu; pilihan yang tersaring tetap tersimpan.</p>
+                <p class="text-sm text-gray-600 mb-3">Daftar ini berisi semua Master Product. Saring per kategori atau cari bila perlu; pilihan yang tersaring tetap tersimpan.</p>
 
                 <div class="mb-3">
                     <select class="form-select" id="materialCategoryFilter" onchange="handleMaterialCategoryFilterChange()">
@@ -1647,7 +1646,7 @@ function openMaterialList(detailId) {
     .catch(error => {
         console.error('Error loading material list:', error);
         tbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger">Error loading products: ${error.message}</td></tr>`;
-        showErrorDialog('Gagal', 'Material list tidak berhasil dimuat: ' + error.message);
+        showErrorDialog('Material list tidak berhasil dimuat: ' + error.message, 'Gagal');
     });
     
     document.getElementById('materialListModal').classList.add('show');
@@ -1801,16 +1800,11 @@ function handleProductTypeCheck(checkbox) {
         }
     });
 
-    // Jump the list to the category just ticked, otherwise the rows it changed may all sit
-    // outside the current filter and the click looks like it did nothing.
-    const select = document.getElementById('materialCategoryFilter');
-    if (select && isChecked && select.value !== checkbox.value) {
-        select.value = Array.from(select.options).some(option => option.value === checkbox.value)
-            ? checkbox.value
-            : select.value;
-        handleMaterialCategoryFilterChange();
-    }
-
+    // Tim 6 Des 2026: mencentang kategori TIDAK lagi memindah filter daftar produk di bawah.
+    // Daftar tetap semua Master Product (filter bawaan "Semua Kategori"), supaya kategori dan
+    // produk satuan dari kategori mana pun bisa dicentang bersamaan. Re-run filter yang sedang
+    // aktif saja: baris yang baru dicentang tetap tampil (lihat filterMaterials()).
+    filterMaterials();
     updateMaterialSelectedCount();
 }
 
@@ -1972,7 +1966,7 @@ function applyMaterialListConfirmed(detailId, productIds) {
     })
     .catch(error => {
         console.error('Error:', error);
-        showErrorDialog('Gagal', 'Material list tidak berhasil disimpan.');
+        showErrorDialog('Material list tidak berhasil disimpan.', 'Gagal');
     });
 }
 

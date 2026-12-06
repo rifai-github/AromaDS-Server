@@ -1460,6 +1460,25 @@ function formatDateWithThreeDigitMonth(date) {
     return `${day}/${month}/${year}`;
 }
 
+// Tim 6 Des 2026: "Dibuat Oleh" / "Diupdate Oleh" di detail Pipeline. Relasi createdBy/updatedBy
+// diserialisasi sebagai created_by/updated_by (objek user, menimpa kolom FK); bila user-nya
+// tidak ada nilainya null atau masih angka FK, jadi nama dibaca dengan aman.
+function formatPipelineAuditStamp(user, timestamp) {
+    const name = user && typeof user === 'object' ? (user.name || '') : '';
+    let when = '';
+    if (timestamp) {
+        const date = new Date(timestamp);
+        if (!isNaN(date.getTime())) {
+            const pad = value => String(value).padStart(2, '0');
+            when = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+        }
+    }
+    if (!name && !when) {
+        return '-';
+    }
+    return [escapePicAttr(name || '-'), when].filter(Boolean).join(' &middot; ');
+}
+
 // Global functions that need to be accessible from HTML onclick handlers
 function openViewModal(id) {
     console.log('Global openViewModal called with ID:', id);
@@ -1623,6 +1642,21 @@ function openViewModal(id) {
                 <div class="detail-item">
                     <label class="form-label">Additional Notes</label>
                     <p class="detail-value">${data.notes || '-'}</p>
+                </div>
+
+                <div class="row mb-2">
+                    <div class="col-md-6 mb-3">
+                        <div class="detail-item">
+                            <label class="form-label">Dibuat Oleh</label>
+                            <p class="detail-value">${formatPipelineAuditStamp(data.created_by, data.created_at)}</p>
+                        </div>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <div class="detail-item">
+                            <label class="form-label">Diupdate Oleh</label>
+                            <p class="detail-value">${formatPipelineAuditStamp(data.updated_by, data.updated_at)}</p>
+                        </div>
+                    </div>
                 </div>
             `;
             document.getElementById('modalFooter').innerHTML = `

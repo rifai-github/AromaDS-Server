@@ -192,7 +192,7 @@
                 <div class="card-header" style="background-color: #1e3a8a; border: none; padding: 1rem 1.5rem;">
                     <div class="d-flex justify-content-between align-items-center">
                         <div>
-                            <a href="{{ route('operational.master-rooms.index') }}" class="btn btn-light btn-sm">
+                            <a href="{{ route('operational.master-rooms.index') }}" class="btn btn-light btn-sm" id="roomBackToListBtn" onclick="return confirmLeaveRoomDetail(event, this.href)">
                                 <i class="fas fa-arrow-left"></i> Back to List
                             </a>
                         </div>
@@ -319,12 +319,13 @@
                                     <textarea name="room_remark" class="editable-input auto-save" rows="3">{{ $masterRoom->room_remark }}</textarea>
                                 </div>
 
-                                {{-- UAT 18 Nov: tidak lagi auto-save; perubahan baru tersimpan lewat Simpan. --}}
+                                {{-- UAT 18 Nov: tidak lagi auto-save; perubahan baru tersimpan lewat Simpan.
+                                     Tim 6 Des: Simpan/Batal disembunyikan sampai ada perubahan. --}}
                                 <div class="mt-4 d-flex align-items-center gap-2" id="roomFormActions">
-                                    <button type="button" class="btn btn-primary btn-sm" id="roomSaveBtn" onclick="saveRoomChanges()" disabled>
+                                    <button type="button" class="btn btn-primary btn-sm" id="roomSaveBtn" onclick="saveRoomChanges()" style="display:none;">
                                         <i class="fas fa-save me-1"></i> SIMPAN
                                     </button>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm" id="roomCancelBtn" onclick="cancelRoomChanges()" disabled>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" id="roomCancelBtn" onclick="cancelRoomChanges()" style="display:none;">
                                         <i class="fas fa-times me-1"></i> BATAL
                                     </button>
                                     <small class="text-muted" id="roomDirtyHint" style="display:none;">Ada perubahan yang belum disimpan.</small>
@@ -410,12 +411,34 @@
     // UAT 18 Nov: auto-save dimatikan. Perubahan ditandai lalu disimpan lewat tombol SIMPAN;
     // BATAL mengembalikan nilai terakhir yang tersimpan.
     let roomFormDirty = false;
+    // True setelah user mengonfirmasi keluar lewat tombol Back to List, supaya beforeunload
+    // tidak memunculkan popup kedua.
+    let roomLeaveConfirmed = false;
 
     function setRoomFormDirty(dirty) {
         roomFormDirty = dirty;
-        document.getElementById('roomSaveBtn').disabled = !dirty;
-        document.getElementById('roomCancelBtn').disabled = !dirty;
+        // Tim 6 Des: Simpan/Batal hanya tampil (dan aktif) bila ada perubahan.
+        ['roomSaveBtn', 'roomCancelBtn'].forEach(id => {
+            const button = document.getElementById(id);
+            button.style.display = dirty ? '' : 'none';
+            button.disabled = !dirty;
+        });
         document.getElementById('roomDirtyHint').style.display = dirty ? 'inline' : 'none';
+    }
+
+    async function confirmLeaveRoomDetail(event, href) {
+        if (!roomFormDirty) {
+            return true;
+        }
+        event.preventDefault();
+        const confirmed = typeof showConfirmDialog === 'function'
+            ? await showConfirmDialog('Anda yakin meninggalkan halaman ini?', 'Perubahan yang belum disimpan akan hilang.', 'Ya', 'Tidak')
+            : window.confirm('Anda yakin meninggalkan halaman ini? Perubahan yang belum disimpan akan hilang.');
+        if (confirmed) {
+            roomLeaveConfirmed = true;
+            window.location.href = href;
+        }
+        return false;
     }
 
     document.addEventListener('DOMContentLoaded', function() {
@@ -429,16 +452,22 @@
         }
 
         window.addEventListener('beforeunload', function(event) {
-            if (roomFormDirty) {
+            if (roomFormDirty && !roomLeaveConfirmed) {
                 event.preventDefault();
                 event.returnValue = '';
             }
         });
     });
 
-    function saveRoomChanges() {
+    async function saveRoomChanges() {
         const form = document.getElementById('roomDetailForm');
         if (!form.reportValidity()) {
+            return;
+        }
+        const confirmed = typeof showConfirmDialog === 'function'
+            ? await showConfirmDialog('Simpan Perubahan?', 'Apakah Anda yakin menyimpan perubahan ini?', 'Ya', 'Tidak')
+            : window.confirm('Apakah Anda yakin menyimpan perubahan ini?');
+        if (!confirmed) {
             return;
         }
         performAutoSave(function onSaved() {

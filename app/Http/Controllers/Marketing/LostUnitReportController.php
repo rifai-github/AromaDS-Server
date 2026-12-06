@@ -1296,6 +1296,7 @@ class LostUnitReportController extends Controller
     {
         $contractIdsWithDoneRemove = JobAdvice::query()
             ->whereIn('contract_id', $contracts->pluck('id'))
+            ->tap(fn ($q) => $this->excludeChangeRentalJobAdvices($q))
             ->whereHas('jobSchedules', fn ($q) => $q->whereIn('type', self::REMOVE_JOB_TYPES)->whereIn('status', self::DONE_JOB_STATUSES))
             ->pluck('contract_id')
             ->map(fn ($id) => (int) $id)
@@ -1314,11 +1315,28 @@ class LostUnitReportController extends Controller
         })->values();
     }
 
+    /**
+     * Tim 6 Des 2026 (MARS-CA/26-11/0001, ruangan 46191): JA Change Rental membuat job RV
+     * (type remove) untuk menarik unit lama sekaligus job Change untuk memasang unit baru di
+     * ruangan yang SAMA. RV itu bukan pencabutan ruangan, jadi tidak boleh membuat ruangan
+     * dianggap "sudah di-Remove". Disaring lewat tipe JA (bukan lewat Unit On Wall) karena
+     * kontrak Catalyst tidak punya Unit On Wall sama sekali (lihat getRoomsByContract).
+     */
+    private function excludeChangeRentalJobAdvices($query)
+    {
+        $column = $query->getQuery()->getGrammar()->wrap($query->qualifyColumn('type'));
+
+        return $query->whereRaw(
+            "LOWER(REPLACE(REPLACE(TRIM(COALESCE({$column}, '')), ' ', '_'), '-', '_')) <> ?",
+            ['change_rental']
+        );
+    }
+
     /** Master room id kontrak ini yang job Remove-nya sudah selesai (unit sudah ditarik). */
     private function removedRoomIds(Contract $contract): \Illuminate\Support\Collection
     {
         $jobs = \App\Models\JobSchedule::query()
-            ->whereHas('jobAdvice', fn ($q) => $q->where('contract_id', $contract->id))
+            ->whereHas('jobAdvice', fn ($q) => $this->excludeChangeRentalJobAdvices($q->where('contract_id', $contract->id)))
             ->whereIn('type', self::REMOVE_JOB_TYPES)
             ->whereIn('status', self::DONE_JOB_STATUSES)
             ->with('jobScheduleRooms:id,job_schedule_id,room_id,status')

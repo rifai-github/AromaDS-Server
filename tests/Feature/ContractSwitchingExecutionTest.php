@@ -488,6 +488,73 @@ class ContractSwitchingExecutionTest extends TestCase
         }
     }
 
+    /**
+     * Tim 6 Des 2026 (MARS-CA/26-12/0004): kontrak hasil switching menampilkan kontak customer
+     * LAMA sebagai TTD Customer 1, sementara dropdown edit hanya berisi kontak customer baru.
+     */
+    public function test_new_contract_does_not_carry_old_customer_signers_or_pic(): void
+    {
+        Carbon::setTestNow('2026-12-03 10:00:00');
+
+        Schema::table('contracts', function (Blueprint $table) {
+            $table->foreignId('customer_signing_1_id')->nullable();
+            $table->foreignId('customer_signing_2_id')->nullable();
+            $table->foreignId('customer_signing_3_id')->nullable();
+            $table->foreignId('customer_signing_4_id')->nullable();
+            $table->foreignId('internal_signing_id')->nullable();
+            $table->string('pic_service_email')->nullable();
+            $table->text('customer_digital_signature')->nullable();
+            $table->dateTime('customer_signed_at')->nullable();
+        });
+
+        $this->seedSwitchingScenario();
+        DB::table('contracts')->where('id', 1)->update([
+            'customer_signing_1_id' => 11,
+            'customer_signing_2_id' => 12,
+            'customer_signing_3_id' => 13,
+            'customer_signing_4_id' => 14,
+            'internal_signing_id' => 7,
+            'pic_service_email' => 'pic@customer-lama.test',
+            'customer_digital_signature' => 'ttd-customer-lama',
+            'customer_signed_at' => '2026-11-01 09:00:00',
+        ]);
+
+        $switching = ContractSwitching::create([
+            'switching_number' => 'CSW-20261203-0002',
+            'old_contract_id' => 1,
+            'old_customer_id' => 1,
+            'new_customer_id' => 2,
+            'switching_reason' => 'Business Transfer',
+            'continue_period' => true,
+            'continue_top' => true,
+            'reset_dates' => false,
+            'status' => ContractSwitching::STATUS_APPROVED,
+            'approved_at' => now(),
+            'approved_by' => 1,
+            'created_by' => 1,
+        ]);
+
+        $newContract = $switching->execute(1);
+        $row = DB::table('contracts')->where('id', $newContract->id)->first();
+
+        $this->assertSame(2, (int) $row->customer_id);
+        foreach ([1, 2, 3, 4] as $slot) {
+            $this->assertNull($row->{'customer_signing_'.$slot.'_id'}, "TTD Customer {$slot} customer lama ikut tersalin");
+        }
+        $this->assertNull($row->pic_service_email);
+        $this->assertNull($row->customer_digital_signature);
+        $this->assertNull($row->customer_signed_at);
+        // Penandatangan internal (user ADS) bukan milik customer, tetap ikut.
+        $this->assertSame(7, (int) $row->internal_signing_id);
+
+        // Kontrak lama tidak berubah.
+        $this->assertDatabaseHas('contracts', [
+            'id' => 1,
+            'customer_signing_1_id' => 11,
+            'pic_service_email' => 'pic@customer-lama.test',
+        ]);
+    }
+
     public function test_repair_command_renames_ct_number_and_restores_shifted_dates(): void
     {
         Carbon::setTestNow('2026-12-03 10:00:00');

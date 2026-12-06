@@ -54,6 +54,7 @@ class LostUnitReportRoomPickerTest extends TestCase
         Schema::create('job_advices', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('contract_id')->nullable();
+            $table->string('type')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -145,5 +146,47 @@ class LostUnitReportRoomPickerTest extends TestCase
         // Semua ruangan kontrak 6 sudah di-Remove: kontrak 6 tidak tampil.
         $this->removeJob(2, 6, 10, 'done_job');
         $this->assertSame([5], $filter->invoke($controller, $contracts())->pluck('id')->all());
+    }
+
+    /**
+     * Tim 6 Des 2026 (prod MARS-CA/26-11/0001, ruangan 46191): JA Change Rental membuat job RV
+     * (type remove) untuk menarik unit lama, lalu unit baru dipasang di ruangan yang sama
+     * (Unit On Wall dari MARS-EXT/26-11/0001). RV itu bukan pencabutan ruangan: ruangan & kontrak
+     * harus tetap bisa dipilih di Lost Unit Report. Remove biasa tetap menyaring.
+     */
+    public function test_remove_job_of_change_rental_ja_does_not_hide_room_or_contract(): void
+    {
+        $controller = new LostUnitReportController;
+        $filter = new \ReflectionMethod($controller, 'withoutFullyRemovedContracts');
+        $contracts = fn () => collect([$this->contract(5), $this->contract(6)]);
+        $roomIds = fn (int $contractId) => array_column($controller->getRoomsByContract($this->contract($contractId))->getData(true)['data'], 'id');
+
+        // RV hasil JA Change Rental selesai di TOILET (kontrak 5) dan di satu-satunya ruangan kontrak 6.
+        // Tipe JA ditulis dalam variasi yang beredar di data ('change_rental' / 'Change Rental').
+        DB::table('job_advices')->insert([
+            ['id' => 50, 'contract_id' => 5, 'type' => 'change_rental'],
+            ['id' => 60, 'contract_id' => 6, 'type' => 'Change Rental'],
+        ]);
+        DB::table('job_schedules')->insert([
+            ['id' => 501, 'job_advice_id' => 50, 'type' => 'remove', 'status' => 'done_job'],
+            ['id' => 601, 'job_advice_id' => 60, 'type' => 'remove', 'status' => 'done_job'],
+        ]);
+        DB::table('job_schedule_rooms')->insert([
+            ['job_schedule_id' => 501, 'room_id' => 11],
+            ['job_schedule_id' => 601, 'room_id' => 10],
+        ]);
+
+        $this->assertSame([10, 11], $roomIds(5), 'RV Change Rental tidak menyembunyikan ruangan');
+        $this->assertSame([10], $roomIds(6));
+        $this->assertSame([5, 6], $filter->invoke($controller, $contracts())->pluck('id')->all(),
+            'Kontrak yang ruangannya hanya kena RV Change Rental tetap tampil');
+
+        // Remove biasa (JA remove, type JA null/remove) di TOILET tetap menyembunyikan ruangan itu.
+        DB::table('job_advices')->insert(['id' => 51, 'contract_id' => 5, 'type' => 'remove']);
+        DB::table('job_schedules')->insert(['id' => 502, 'job_advice_id' => 51, 'type' => 'remove', 'status' => 'done_job']);
+        DB::table('job_schedule_rooms')->insert(['job_schedule_id' => 502, 'room_id' => 11]);
+
+        $this->assertSame([10], $roomIds(5));
+        $this->assertSame([5, 6], $filter->invoke($controller, $contracts())->pluck('id')->all());
     }
 }

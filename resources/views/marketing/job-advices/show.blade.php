@@ -1880,6 +1880,15 @@ function crRupiah(value) {
     return @json(currency_symbol()) + ' ' + Math.round(Number(value) || 0).toLocaleString('id-ID');
 }
 
+// Price kosong = 0 (rental tanpa harga, mis. Qty 0 + Qty Free 2). Server menerima unit_price
+// nullable|numeric|min:0, jadi 0 aman.
+function crPriceValue(raw) {
+    const text = String(raw ?? '').trim();
+    if (text === '') return 0;
+    const number = parseFloat(text);
+    return Number.isFinite(number) ? number : 0;
+}
+
 function openChangeRentalModal(roomId) {
     Swal.fire({
         title: 'Loading...',
@@ -1999,19 +2008,28 @@ function openChangeRentalModal(roomId) {
         const recalc = () => {
             const popup = Swal.getPopup();
             let total = 0;
-            let complete = true;
+            // Tim 6 Des 2026: tombol Simpan dulu mati tanpa penjelasan (mis. Price kosong saat
+            // rental lama Qty 0 + Qty Free 2). Price kosong kini dihitung 0, dan setiap alasan
+            // tombol mati ditulis di bawah tombol.
+            const reasons = [];
             const rows = popup.querySelectorAll('.cr-row');
             rows.forEach((row, i) => {
+                const label = 'Rental Baru ' + (i + 1);
                 const qty = parseInt(row.querySelector('.cr-qty').value, 10) || 0;
-                const priceValue = row.querySelector('.cr-price').value;
-                const price = parseFloat(priceValue) || 0;
+                const price = crPriceValue(row.querySelector('.cr-price').value);
                 const lineTotal = Math.round(qty * price * 100) / 100;
                 row.querySelector('.cr-total').value = crRupiah(lineTotal);
-                row.querySelector('.cr-row-title').textContent = 'Rental Baru ' + (i + 1);
+                row.querySelector('.cr-row-title').textContent = label;
                 row.querySelector('.cr-remove-row').style.display = rows.length > 1 ? '' : 'none';
                 total += lineTotal;
-                if (!$(row).find('.cr-rental').val() || qty < 1 || priceValue === '') {
-                    complete = false;
+                if (!$(row).find('.cr-rental').val()) {
+                    reasons.push(`Pilih rental pada ${label}.`);
+                }
+                if (qty < 1) {
+                    reasons.push(`Qty ${label} minimal 1.`);
+                }
+                if (price < 0) {
+                    reasons.push(`Price ${label} tidak boleh negatif.`);
                 }
             });
             total = Math.round(total * 100) / 100;
@@ -2019,11 +2037,21 @@ function openChangeRentalModal(roomId) {
             const matches = Math.abs(total - oldTotal) < 0.005;
             popup.querySelector('#cr_total_error').style.display = matches ? 'none' : 'block';
             popup.querySelector('#cr_new_total').classList.toggle('text-danger', !matches);
+            if (!matches) {
+                reasons.push(`Total Price Rental Baru (${crRupiah(total)}) harus sama dengan Price Rental Lama (${crRupiah(oldTotal)}). Sesuaikan Qty / Price rental baru.`);
+            }
             const confirmButton = Swal.getConfirmButton();
-            const enabled = matches && complete;
+            const enabled = reasons.length === 0;
             confirmButton.disabled = !enabled;
             confirmButton.style.backgroundColor = enabled ? '#0d6efd' : '#adb5bd';
             confirmButton.style.cursor = enabled ? 'pointer' : 'not-allowed';
+            const reasonBox = Swal.getFooter() ? Swal.getFooter().querySelector('#cr_save_reason') : null;
+            if (reasonBox) {
+                reasonBox.innerHTML = enabled
+                    ? ''
+                    : '<div class="fw-bold mb-1">Simpan belum bisa:</div>' + reasons.map(reason => `<div>&bull; ${crEscape(reason)}</div>`).join('');
+                Swal.getFooter().style.display = enabled ? 'none' : '';
+            }
         };
 
         const addRow = (data) => {
@@ -2038,7 +2066,8 @@ function openChangeRentalModal(roomId) {
             }
             row.querySelector('.cr-qty').value = data?.quantity ?? 1;
             row.querySelector('.cr-qty-free').value = data?.qty_free ?? 0;
-            row.querySelector('.cr-price').value = (data && data.unit_price !== null && data.unit_price !== undefined) ? data.unit_price : '';
+            // Rental tanpa harga diisi 0, bukan kosong: dulu kosong membuat Simpan mati diam-diam.
+            row.querySelector('.cr-price').value = (data && data.unit_price !== null && data.unit_price !== undefined && data.unit_price !== '') ? data.unit_price : 0;
             if (typeof $.fn.select2 !== 'undefined') {
                 // dropdownParent = baris di dalam modal supaya pilihan tidak keluar dari popup.
                 $select.select2({ dropdownParent: $(row), width: '100%', placeholder: 'Cari Rental...' });
@@ -2064,6 +2093,8 @@ function openChangeRentalModal(roomId) {
             cancelButtonColor: '#6b7280',
             confirmButtonText: '<i class="fas fa-save"></i> Simpan Perubahan',
             cancelButtonText: 'Batal',
+            // Alasan tombol Simpan mati, tampil tepat di bawah tombol (diisi recalc()).
+            footer: '<div id="cr_save_reason" class="text-danger small text-start w-100"></div>',
             didOpen: () => {
                 initialRows.forEach(row => addRow(row));
                 Swal.getPopup().querySelector('#cr_add_row').addEventListener('click', () => {
@@ -2078,15 +2109,15 @@ function openChangeRentalModal(roomId) {
                 Swal.getPopup().querySelectorAll('.cr-row').forEach(row => {
                     const rentalId = $(row).find('.cr-rental').val();
                     const qty = parseInt(row.querySelector('.cr-qty').value, 10);
-                    const priceValue = row.querySelector('.cr-price').value;
+                    const price = crPriceValue(row.querySelector('.cr-price').value);
                     if (!rentalId) invalid = 'Silakan pilih rental baru';
                     else if (!qty || qty < 1) invalid = 'Qty minimal 1';
-                    else if (priceValue === '') invalid = 'Price wajib diisi';
+                    else if (price < 0) invalid = 'Price tidak boleh negatif';
                     rows.push({
                         rental_product_id: rentalId,
                         quantity: qty,
                         qty_free: parseFloat(row.querySelector('.cr-qty-free').value) || 0,
-                        unit_price: parseFloat(priceValue) || 0
+                        unit_price: price
                     });
                 });
                 if (invalid) {

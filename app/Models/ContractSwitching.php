@@ -73,6 +73,20 @@ class ContractSwitching extends Model
     const REASON_TRANSFER = 'Business Transfer';
     const REASON_OTHER = 'Other';
 
+    /**
+     * Kolom kontrak yang menunjuk kontak/PIC/tanda tangan milik customer lama. Tidak disalin ke
+     * kontrak customer baru saat switching (tim 6 Des 2026).
+     */
+    const OLD_CUSTOMER_CONTACT_COLUMNS = [
+        'customer_signing_1_id',
+        'customer_signing_2_id',
+        'customer_signing_3_id',
+        'customer_signing_4_id',
+        'pic_service_email',
+        'customer_digital_signature',
+        'customer_signed_at',
+    ];
+
     // Relationships
     public function oldContract()
     {
@@ -282,6 +296,17 @@ class ContractSwitching extends Model
             
             // Update customer
             $newContractData['customer_id'] = $this->new_customer_id;
+
+            // Tim 6 Des 2026 (MARS-CA/26-12/0004): penandatangan & PIC milik customer LAMA tidak
+            // boleh ikut ke kontrak customer baru. Kontak TTD Customer 1-4 menunjuk ke
+            // customer_contacts customer lama, sehingga tampil di kontrak baru padahal dropdown
+            // edit hanya berisi kontak customer baru. Dikosongkan; user memilih kontak customer
+            // baru di Additional Info.
+            foreach (self::OLD_CUSTOMER_CONTACT_COLUMNS as $column) {
+                if (array_key_exists($column, $newContractData)) {
+                    $newContractData[$column] = null;
+                }
+            }
 
             // Virtual account is customer-specific — carrying over the old customer's VA would
             // point the new contract's invoices at the wrong account. Use the new customer's own
