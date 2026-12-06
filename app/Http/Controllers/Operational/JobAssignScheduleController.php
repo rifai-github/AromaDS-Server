@@ -1412,8 +1412,9 @@ class JobAssignScheduleController extends Controller
                     if (!$product) {
                         // PRIORITY 3: If no product in rental_detail, check Material List (allowedProducts)
                         // Get first selected product from Material List that matches job type requirement
-                        $selectedProducts = $detail->allowedProducts()
-                            ->wherePivot('is_selected', true)
+                        // Klien 6 Des 2026: produk yang diijinkan lewat resolver tunggal
+                        // (penyempitan "komponen yang diijinkan", kosong = semua Material List).
+                        $selectedProducts = $detail->effectiveAllowedProductsQuery()
                             ->with('productType') // Load productType to check is_unit
                             ->get();
                         
@@ -1440,8 +1441,9 @@ class JobAssignScheduleController extends Controller
                         }
                         
                         if (!$product) {
-                            // Fallback: Get first product from Material List (even if not selected) that matches job type
-                            $allAllowedProducts = $detail->allowedProducts()
+                            // Fallback: first allowed product that matches job type. Stays inside the
+                            // allowed set - a narrowed "komponen yang diijinkan" must not be bypassed.
+                            $allAllowedProducts = $detail->effectiveAllowedProductsQuery()
                                 ->with('productType') // Load productType to check is_unit
                                 ->get();
                             

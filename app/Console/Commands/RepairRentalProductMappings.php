@@ -519,9 +519,7 @@ class RepairRentalProductMappings extends Command
 
     private function resolvePreferredRentalDetailProduct($detail, $rental, $fallbackProduct = null)
     {
-        $selectedProducts = $detail->allowedProducts
-            ? $detail->allowedProducts->where('pivot.is_selected', true)->values()
-            : collect();
+        $selectedProducts = $detail->effectiveAllowedProducts();
 
         if ($selectedProducts->isEmpty()) {
             return $fallbackProduct;

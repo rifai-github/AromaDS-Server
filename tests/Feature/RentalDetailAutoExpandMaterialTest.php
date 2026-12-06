@@ -72,7 +72,9 @@ class RentalDetailAutoExpandMaterialTest extends TestCase
         $this->assertDatabaseHas('rental_detail_materials', [
             'rental_detail_id' => $rentalDetailId,
             'master_product_id' => $product->id,
-            'is_selected' => true,
+            // Klien 6 Des 2026: produk baru masuk Material List tanpa dipilih di "komponen yang
+            // diijinkan" (kosong = semua diijinkan); is_selected = 1 berarti penyempitan.
+            'is_selected' => false,
         ]);
     }
 
@@ -94,7 +96,9 @@ class RentalDetailAutoExpandMaterialTest extends TestCase
         $this->assertDatabaseHas('rental_detail_materials', [
             'rental_detail_id' => $rentalDetailId,
             'master_product_id' => $product->id,
-            'is_selected' => true,
+            // Klien 6 Des 2026: produk baru masuk Material List tanpa dipilih di "komponen yang
+            // diijinkan" (kosong = semua diijinkan); is_selected = 1 berarti penyempitan.
+            'is_selected' => false,
         ]);
     }
 
@@ -126,7 +130,9 @@ class RentalDetailAutoExpandMaterialTest extends TestCase
         $this->assertDatabaseHas('rental_detail_materials', [
             'rental_detail_id' => $matchingDetailId,
             'master_product_id' => $product->id,
-            'is_selected' => true,
+            // Klien 6 Des 2026: produk baru masuk Material List tanpa dipilih di "komponen yang
+            // diijinkan" (kosong = semua diijinkan); is_selected = 1 berarti penyempitan.
+            'is_selected' => false,
         ]);
 
         $this->assertDatabaseMissing('rental_detail_materials', [

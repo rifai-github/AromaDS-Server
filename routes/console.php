@@ -1001,7 +1001,7 @@ Artisan::command('marketing:repair-ja-room-materials
                         }
 
                         foreach ($rental->rentalDetails as $detail) {
-                            $product = $detail->masterProduct ?: $detail->allowedProducts->first();
+                            $product = $detail->masterProduct ?: $detail->effectiveAllowedProducts()->first();
                             if (! $product) {
                                 continue;
                             }

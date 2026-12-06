@@ -47,9 +47,8 @@ class JobAssignMaterialIssueController extends Controller
 
     private function resolvePreferredRentalDetailProduct($detail, $rental, $fallbackProduct = null)
     {
-        $selectedProducts = $detail->allowedProducts
-            ? $detail->allowedProducts->where('pivot.is_selected', true)->values()
-            : collect();
+        // Klien 6 Des 2026: produk yang diijinkan lewat resolver tunggal (kosong = semua Material List).
+        $selectedProducts = $detail->effectiveAllowedProducts();
 
         if ($selectedProducts->isEmpty()) {
             return $fallbackProduct;
@@ -550,9 +549,7 @@ class JobAssignMaterialIssueController extends Controller
         $variantName = trim((string) $quotationProduct->variant_name);
         $brandLine = $this->normalizeProductBrandLine($quotationProduct->brand_line);
 
-        $allowedProducts = $detail->allowedProducts
-            ? $detail->allowedProducts->where('pivot.is_selected', true)->values()
-            : collect();
+        $allowedProducts = $detail->effectiveAllowedProducts();
 
         if ($this->isAromaMaterialProduct($quotationProduct)) {
             return $quotationProduct;
@@ -1371,10 +1368,9 @@ class JobAssignMaterialIssueController extends Controller
                     $rental = $jaRoom->rentalProduct ?? null;
                     if ($rental && $rental->rentalDetails) {
                         foreach ($rental->rentalDetails as $detail) {
-                            // Get all allowed products from this detail (Material List)
-                            $detailProducts = $detail->allowedProducts()
-                                ->wherePivot('is_selected', true)
-                                ->get();
+                            // Produk yang diijinkan untuk detail ini (klien 6 Des 2026: penyempitan
+                            // "komponen yang diijinkan", kosong = semua Material List).
+                            $detailProducts = $detail->effectiveAllowedProductsQuery()->get();
 
                             // Bug #75 (QA): legacy rentals — especially unit-only
                             // ones that historically skipped Material Assign — often
@@ -1965,14 +1961,7 @@ class JobAssignMaterialIssueController extends Controller
                     $productCategoryName = $detail->productCategory->name ?? $detail->productType->name ?? null;
                     $productCategoryId = $detail->product_category_id ?? null;
                     $productTypeId = $detail->product_type_id ?? null;
-                    $allowedProductIds = $detail->allowedProducts
-                        ? $detail->allowedProducts
-                            ->where('pivot.is_selected', true)
-                            ->pluck('id')
-                            ->map(fn ($id) => (int) $id)
-                            ->values()
-                            ->all()
-                        : [];
+                    $allowedProductIds = $detail->effectiveAllowedProductIds();
                     
                     // MOM12: Check for saved item - try exact match first, then fallback to index
                     $savedItemKey = $jaRoom->room_name . '_' . $detail->id;
@@ -3406,6 +3395,7 @@ class JobAssignMaterialIssueController extends Controller
                 'rentalDetailFallbackMap' => [],
                 'rentalDetailById' => [],
                 'allowedProductIdsByRentalDetailId' => [],
+                'narrowedRentalDetailIds' => [],
                 'branchWarehouseLookup' => [],
                 'warehouseStockLookup' => [],
                 'rentalQtyMap' => [],
@@ -3484,19 +3474,17 @@ class JobAssignMaterialIssueController extends Controller
             ->all();
 
         $allowedProductIdsByRentalDetailId = [];
+        $narrowedRentalDetailIds = [];
         $rentalDetailIds = collect($rentalDetailById)->keys()->filter()->values();
         if ($rentalDetailIds->isNotEmpty()) {
-            $allowedProductIdsByRentalDetailId = DB::table('rental_detail_materials')
-                ->select('rental_detail_id', 'master_product_id')
-                ->whereIn('rental_detail_id', $rentalDetailIds)
-                ->where('is_selected', true)
-                ->orderBy('sort_order')
-                ->get()
-                ->groupBy('rental_detail_id')
-                ->map(function ($rows) {
-                    return $rows->pluck('master_product_id')->map(fn ($id) => (int) $id)->values()->all();
-                })
-                ->all();
+            // Klien 6 Des 2026: produk yang diijinkan lewat resolver tunggal (kosong = semua
+            // Material List). Detail yang dipersempit ditandai supaya dropdown brand line ikut dibatasi.
+            foreach (\App\Models\RentalDetail::materialSelectionsFor($rentalDetailIds) as $detailId => $selection) {
+                $allowedProductIdsByRentalDetailId[$detailId] = $selection['allowed'];
+                if ($selection['narrowed']) {
+                    $narrowedRentalDetailIds[(int) $detailId] = true;
+                }
+            }
         }
 
         $masterRentalIdToName = $rentalNameToId->flip()->all();
@@ -3583,6 +3571,7 @@ class JobAssignMaterialIssueController extends Controller
             'rentalDetailFallbackMap' => $rentalDetailFallbackMap,
             'rentalDetailById' => $rentalDetailById,
             'allowedProductIdsByRentalDetailId' => $allowedProductIdsByRentalDetailId,
+            'narrowedRentalDetailIds' => $narrowedRentalDetailIds,
             'branchWarehouseLookup' => $branchWarehouseLookup,
             'warehouseStockLookup' => $warehouseStockLookup,
             'rentalQtyMap' => $rentalQtyMap,
@@ -5919,11 +5908,9 @@ class JobAssignMaterialIssueController extends Controller
             }
 
             if ($rentalDetailId && $productChanged && ! $isAllowedProductForRentalDetail) {
-                $isAllowedProductForRentalDetail = DB::table('rental_detail_materials')
-                    ->where('rental_detail_id', $rentalDetailId)
-                    ->where('master_product_id', $request->product_id)
-                    ->where('is_selected', true)
-                    ->exists();
+                // Klien 6 Des 2026: resolver tunggal (penyempitan "komponen yang diijinkan",
+                // kosong = semua Material List).
+                $isAllowedProductForRentalDetail = \App\Models\RentalDetail::allowsProduct($rentalDetailId, $request->product_id);
 
                 if (!$isAllowedProductForRentalDetail) {
                     return $this->rejectMaterialUpdate($item, $request->product_id, 'Material ini tidak termasuk daftar material yang dipilih untuk detail rental tersebut.', 422);

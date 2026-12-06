@@ -596,6 +596,10 @@
                                         ->values();
                                     $visibleAllowedProducts = $allowedProducts->take(3);
                                     $remainingAllowedProducts = max(0, $allowedProducts->count() - $visibleAllowedProducts->count());
+                                    // Klien 6 Des 2026: penyempitan "komponen yang diijinkan" (0 = semua Material List).
+                                    $narrowedAllowedCount = $detail->hasNarrowedMaterialSelection()
+                                        ? count($detail->effectiveAllowedProductIds())
+                                        : 0;
                                 @endphp
                                 <tr onclick="editDetail({{ $detail->id }})" style="cursor: pointer;" title="Click to edit">
                                     <td>{{ $detail->productCategory->name ?? '-' }}</td>
@@ -610,6 +614,9 @@
                                                 @endif
                                                 @if($allowedProducts->count() > 1)
                                                     <small style="color:#9ca3af;">+{{ $allowedProducts->count() - 1 }} opsi material lain</small>
+                                                @endif
+                                                @if($narrowedAllowedCount > 0)
+                                                    <small style="color:#b45309;">Diijinkan: {{ $narrowedAllowedCount }} dari {{ $detail->allowedProducts->count() }} produk Material List</small>
                                                 @endif
                                             </div>
                                         @elseif($allowedProducts->isNotEmpty())
@@ -874,6 +881,22 @@
                             </button>
                         </div>
                     </div>
+                </div>
+
+                {{-- Klien 6 Des 2026 (catatan #2): penyempitan di dalam Material List, hanya saat edit. --}}
+                <div class="form-group" id="allowed_selection_group" style="display: none;">
+                    <label class="form-label">Komponen yang diijinkan</label>
+                    <select class="form-select" id="allowed_selection_ids" multiple="multiple" style="width: 100%;"></select>
+                    <div class="mt-2 flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="clearAllowedSelection()">
+                            <i class="fas fa-times"></i> Kosongkan
+                        </button>
+                    </div>
+                    <small class="text-gray-500" style="display: block; margin-top: 4px;">
+                        Ketik nama / SKU untuk mencari produk dari Material List baris ini, lalu klik untuk menambahkan.
+                        <strong>Kosongkan = semua produk di Material List diijinkan.</strong>
+                    </small>
+                    <small class="text-gray-500" id="allowed_selection_info" style="display: block; margin-top: 2px;"></small>
                 </div>
             </div>
             <div class="modal-footer">
@@ -1274,6 +1297,8 @@ function initializeDetailProductSelect2() {
 function openAddDetailModal() {
     currentDetailId = null;
     document.getElementById('detailModalTitle').textContent = 'Add Rental Detail';
+    setDetailModalMode(false);
+    destroyAllowedSelectionSelect2();
 
     // Destroy Select2 before resetting/repopulating native options.
     if (typeof $ !== 'undefined' && $.fn.select2) {
@@ -1318,6 +1343,8 @@ function openAddDetailModal() {
 function editDetail(detailId) {
     currentDetailId = detailId;
     document.getElementById('detailModalTitle').textContent = 'Edit Rental Detail';
+    setDetailModalMode(true);
+    populateAllowedSelection([], [], null);
 
     // Open immediately with a loading state so the click feels responsive while data fetches
     document.getElementById('detailModal').classList.add('show');
@@ -1387,6 +1414,11 @@ function editDetail(detailId) {
                 const allowedIds = materialsResponse.data.allowed_product_ids || [];
                 populateProductSelections(allowedProducts, allowedIds, detail.master_product_id);
                 setAutoExpandMode(Boolean(materialsResponse.data.auto_expand || detail.auto_expand));
+                populateAllowedSelection(
+                    materialsResponse.data.allowed_products || [],
+                    materialsResponse.data.narrowed_product_ids || [],
+                    materialsResponse.data.default_product_id ?? detail.master_product_id
+                );
             }
             
             // Initialize Select2
@@ -1451,6 +1483,7 @@ function closeDetailModal() {
             $productSelectMulti.select2('destroy');
         }
     }
+    destroyAllowedSelectionSelect2();
 }
 
 function submitDetail(event) {
@@ -1476,7 +1509,15 @@ function submitDetail(event) {
     selectedProductIds.forEach(productId => {
         formData.append('master_product_ids[]', String(productId));
     });
-    
+
+    // Edit: Material List dikirim apa adanya (salinan tersembunyi), penyempitan dikirim terpisah.
+    if (detailId && allowedSelectionActive) {
+        formData.set('allowed_selection_submitted', '1');
+        getAllowedSelectionIds().forEach(productId => {
+            formData.append('allowed_product_ids[]', String(productId));
+        });
+    }
+
     let url = `/warehouse/master-rentals/{{ $masterRental->id }}/details`;
     let method = 'POST';
     
@@ -1537,6 +1578,89 @@ function clearProductSelection() {
         $('#master_product_ids').val(null).trigger('change');
     }
     setAutoExpandMode(false);
+}
+
+// Klien 6 Des 2026 (catatan #2): modal pensil tidak lagi meminta seluruh Material List (568+ produk).
+// Saat edit, kotak "Komponen yang diijinkan" hanya menyempitkan di dalam Material List baris ini;
+// kosong = semua produk Material List diijinkan. Material List sendiri diatur lewat Daftar Material.
+// Saat tambah baris baru, pilihan produk tetap menjadi Material List awal seperti sebelumnya.
+let allowedSelectionActive = false;
+
+function setDetailModalMode(isEdit) {
+    allowedSelectionActive = isEdit;
+    const membershipGroup = document.getElementById('product_selection_group');
+    const allowedGroup = document.getElementById('allowed_selection_group');
+    if (membershipGroup) membershipGroup.style.display = isEdit ? 'none' : '';
+    if (allowedGroup) allowedGroup.style.display = isEdit ? '' : 'none';
+}
+
+function destroyAllowedSelectionSelect2() {
+    if (typeof $ === 'undefined' || !$.fn.select2) return;
+    const $el = $('#allowed_selection_ids');
+    if ($el.length && $el.data('select2')) {
+        $el.select2('destroy');
+    }
+}
+
+function populateAllowedSelection(members, narrowedIds, defaultProductId) {
+    const select = document.getElementById('allowed_selection_ids');
+    if (!select) return;
+
+    destroyAllowedSelectionSelect2();
+    select.innerHTML = '';
+
+    const narrowed = new Set((narrowedIds || []).map(id => String(id)));
+    let defaultText = null;
+    (members || []).forEach(product => {
+        const text = (product.name || '-')
+            + (product.packaging_size ? ` (${product.packaging_size})` : '')
+            + (product.sku ? ` - ${product.sku}` : '');
+        select.appendChild(new Option(text, product.id, false, narrowed.has(String(product.id))));
+        if (defaultProductId != null && String(product.id) === String(defaultProductId)) {
+            defaultText = text;
+        }
+    });
+
+    const info = document.getElementById('allowed_selection_info');
+    if (info) {
+        const count = (members || []).length;
+        info.textContent = count
+            ? `Material List: ${count} produk (ubah lewat tombol Daftar Material).`
+                + (defaultText ? ` Produk default "${defaultText}" selalu diijinkan.` : '')
+            : 'Material List baris ini masih kosong. Isi dulu lewat tombol Daftar Material.';
+    }
+
+    if (typeof $ !== 'undefined' && $.fn.select2) {
+        $(select).select2({
+            dropdownParent: $('#detailModal'),
+            width: '100%',
+            placeholder: 'Semua produk Material List diijinkan',
+            allowClear: true,
+            minimumInputLength: 1,
+            language: {
+                inputTooShort: () => 'Ketik nama / SKU produk...',
+                noResults: () => 'Tidak ada di Material List baris ini',
+                searching: () => 'Mencari...',
+            },
+        });
+    }
+}
+
+function getAllowedSelectionIds() {
+    const select = document.getElementById('allowed_selection_ids');
+    if (!select) return [];
+
+    return Array.from(select.selectedOptions || [])
+        .map(option => parseInt(option.value, 10))
+        .filter(id => !Number.isNaN(id));
+}
+
+function clearAllowedSelection() {
+    if (typeof $ !== 'undefined') {
+        $('#allowed_selection_ids').val(null).trigger('change');
+    } else {
+        Array.from(document.getElementById('allowed_selection_ids')?.options || []).forEach(option => { option.selected = false; });
+    }
 }
 
 // Add event listener for category change

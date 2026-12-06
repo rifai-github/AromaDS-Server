@@ -1508,8 +1508,19 @@
                                             if ($isAromaType && $currentVariant) {
                                                 return $sameVariant;
                                             }
-                                            return true; 
+                                            return true;
                                         });
+
+                                        // Klien 6 Des 2026 ("makin mengerucut"): bila "komponen yang diijinkan" di
+                                        // rental detail dipersempit, perluasan brand line / kategori di atas
+                                        // dibatasi lagi ke produk yang diijinkan (produk saat ini tetap tampil).
+                                        // Tanpa penyempitan (kosong = semua Material List) tidak ada perubahan.
+                                        if ($rentalDetailId && !empty(($narrowedRentalDetailIds ?? [])[(int) $rentalDetailId] ?? false)) {
+                                            $filteredProducts = $filteredProducts->filter(function ($p) use ($allowedProductIds, $item) {
+                                                return in_array((int) $p->id, $allowedProductIds, true)
+                                                    || (int) $p->id === (int) $item->product_id;
+                                            });
+                                        }
 
                                         // Sort: Same variant first, then by name
                                         $sortedProducts = $filteredProducts->sortBy(function($p) use ($item) {

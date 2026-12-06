@@ -133,10 +133,154 @@ class RentalDetail extends Model
             ->orderBy('rental_detail_materials.sort_order');
     }
 
-    // Get only selected products from material list
+    // Get only selected products from material list (raw pivot flag; use effectiveAllowedProducts()
+    // to know what is actually allowed)
     public function selectedProducts()
     {
         return $this->allowedProducts()->wherePivot('is_selected', true);
+    }
+
+    /*
+     * Komponen yang diijinkan (catatan klien #2, dijawab 6 Des 2026).
+     *
+     * - Keanggotaan Material List = baris rental_detail_materials (diatur di modal "Daftar Material").
+     * - Penyempitan = baris yang is_selected = 1 (diatur di modal pensil "Komponen yang diijinkan").
+     * - Penyempitan KOSONG = semua produk Material List diijinkan. Bila ada yang dipilih, hanya itu
+     *   (ditambah produk default rental_details.master_product_id, yang selalu diijinkan) yang boleh.
+     * - Data lama menyimpan semua baris is_selected = 1. Itu (atau pilihan + default yang menutup
+     *   seluruh Material List) setara dengan "semua", jadi diperlakukan sebagai TIDAK dipersempit.
+     *
+     * Berlaku untuk semua pembaca daftar produk rental detail (Material Assign, Job Assign,
+     * Job Schedule, Job Advice, ...). Jangan membaca pivot is_selected langsung.
+     */
+
+    /**
+     * Inti aturan, dipakai juga oleh pembaca berbasis query builder.
+     *
+     * @param  array<int, int>  $memberIds  produk Material List (urut sort_order)
+     * @param  array<int, int>  $selectedIds  produk dengan is_selected = 1
+     * @return array{narrowed: bool, allowed: array<int, int>, selected: array<int, int>}
+     */
+    public static function resolveMaterialSelection(array $memberIds, array $selectedIds, $defaultProductId = null): array
+    {
+        $memberIds = array_values(array_unique(array_map('intval', $memberIds)));
+        $selected = array_values(array_intersect($memberIds, array_map('intval', $selectedIds)));
+        $defaultProductId = $defaultProductId ? (int) $defaultProductId : null;
+
+        $covered = $selected;
+        if ($defaultProductId && in_array($defaultProductId, $memberIds, true)) {
+            $covered[] = $defaultProductId;
+        }
+
+        $narrowed = ! empty($selected) && ! empty(array_diff($memberIds, $covered));
+        if (! $narrowed) {
+            return ['narrowed' => false, 'allowed' => $memberIds, 'selected' => []];
+        }
+
+        $allowed = array_values(array_filter(
+            $memberIds,
+            fn ($id) => in_array($id, $selected, true) || $id === $defaultProductId
+        ));
+
+        return ['narrowed' => true, 'allowed' => $allowed, 'selected' => $selected];
+    }
+
+    private function materialSelection(?\Illuminate\Support\Collection $members = null): array
+    {
+        $members ??= $this->relationLoaded('allowedProducts')
+            ? $this->allowedProducts
+            : $this->allowedProducts()->get();
+
+        return self::resolveMaterialSelection(
+            $members->pluck('id')->all(),
+            $members->filter(fn ($product) => (bool) ($product->pivot->is_selected ?? false))->pluck('id')->all(),
+            $this->master_product_id
+        );
+    }
+
+    /** Ada penyempitan "komponen yang diijinkan" yang benar-benar membatasi Material List. */
+    public function hasNarrowedMaterialSelection(): bool
+    {
+        return $this->materialSelection()['narrowed'];
+    }
+
+    /** @return array<int, int> produk pilihan penyempitan; [] bila tidak dipersempit (= semua). */
+    public function narrowedMaterialProductIds(): array
+    {
+        return $this->materialSelection()['selected'];
+    }
+
+    /** @return array<int, int> id produk yang diijinkan, urut sort_order Material List. */
+    public function effectiveAllowedProductIds(): array
+    {
+        return $this->materialSelection()['allowed'];
+    }
+
+    /**
+     * Produk yang diijinkan (MasterProduct + pivot), urut sort_order. Memakai relasi allowedProducts
+     * yang sudah di-eager-load bila ada, jadi relasi turunan (productType, dst.) ikut terbawa.
+     */
+    public function effectiveAllowedProducts(): \Illuminate\Support\Collection
+    {
+        $members = $this->relationLoaded('allowedProducts')
+            ? $this->allowedProducts
+            : $this->allowedProducts()->get();
+        $allowedIds = $this->materialSelection($members)['allowed'];
+
+        return $members->filter(fn ($product) => in_array((int) $product->id, $allowedIds, true))->values();
+    }
+
+    /** Query relasi yang sudah dibatasi ke produk yang diijinkan (untuk ->with(...)->get()). */
+    public function effectiveAllowedProductsQuery()
+    {
+        $query = $this->allowedProducts();
+        $selection = $this->materialSelection();
+
+        if ($selection['narrowed']) {
+            $query->whereIn('master_products.id', $selection['allowed']);
+        }
+
+        return $query;
+    }
+
+    /**
+     * Versi massal untuk pembaca berbasis DB::table.
+     *
+     * @param  iterable<int>  $rentalDetailIds
+     * @return array<int, array{narrowed: bool, allowed: array<int, int>, selected: array<int, int>}>
+     */
+    public static function materialSelectionsFor(iterable $rentalDetailIds): array
+    {
+        $ids = collect($rentalDetailIds)->map(fn ($id) => (int) $id)->filter()->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $defaults = \Illuminate\Support\Facades\DB::table('rental_details')
+            ->whereIn('id', $ids)
+            ->pluck('master_product_id', 'id');
+
+        return \Illuminate\Support\Facades\DB::table('rental_detail_materials')
+            ->select('rental_detail_id', 'master_product_id', 'is_selected')
+            ->whereIn('rental_detail_id', $ids)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('rental_detail_id')
+            ->map(fn ($rows, $detailId) => self::resolveMaterialSelection(
+                $rows->pluck('master_product_id')->all(),
+                $rows->filter(fn ($row) => (bool) $row->is_selected)->pluck('master_product_id')->all(),
+                $defaults[$detailId] ?? null
+            ))
+            ->all();
+    }
+
+    /** Apakah produk ini diijinkan untuk rental detail tersebut (validasi server). */
+    public static function allowsProduct($rentalDetailId, $productId): bool
+    {
+        $selection = self::materialSelectionsFor([(int) $rentalDetailId])[(int) $rentalDetailId] ?? null;
+
+        return $selection !== null && in_array((int) $productId, $selection['allowed'], true);
     }
 
     // Polymorphic relationship for item (ProductCategory/ProductType or MasterProduct)

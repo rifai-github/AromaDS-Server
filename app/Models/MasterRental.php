@@ -297,7 +297,7 @@ class MasterRental extends Model
             }
         }
 
-        foreach (array_filter([$detail->masterProduct, $detail->allowedProducts->first()]) as $product) {
+        foreach (array_filter([$detail->masterProduct, $detail->effectiveAllowedProducts()->first()]) as $product) {
             foreach ([$product->productCategory, $product->productType] as $source) {
                 if ($source && $source->is_unit !== null) {
                     return (bool) $source->is_unit;

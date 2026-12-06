@@ -239,9 +239,10 @@ class RentalFrequencyMaterialImport
 
                 $current = DB::table('rental_detail_materials')->where('rental_detail_id', $detailId)
                     ->orderBy('sort_order')->orderBy('id')->get();
+                // is_selected tidak ikut dibandingkan: itu penyempitan "komponen yang diijinkan"
+                // dari modal pensil (klien 6 Des 2026), bukan bagian dari Allow-Default.
                 $unchanged = ! $detail->auto_expand
                     && (int) $detail->master_product_id === $default
-                    && $current->every(fn ($r) => (bool) $r->is_selected)
                     && $current->pluck('master_product_id')->map(fn ($id) => (int) $id)->all() === $ordered;
 
                 if ($unchanged) {
@@ -287,18 +288,11 @@ class RentalFrequencyMaterialImport
                     'updated_at' => $now,
                 ] + $by);
 
-                DB::table('rental_detail_materials')->where('rental_detail_id', $write['detail_id'])->delete();
-                foreach ($write['product_ids'] as $index => $productId) {
-                    DB::table('rental_detail_materials')->insert([
-                        'rental_detail_id' => $write['detail_id'],
-                        'master_product_id' => $productId,
-                        'is_selected' => true,
-                        'sort_order' => $index,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ]);
-                    $stats['rental_detail_materials']++;
-                }
+                // Allow = keanggotaan Material List. Penyempitan "komponen yang diijinkan" untuk
+                // produk yang tetap ada dipertahankan (klien 6 Des 2026).
+                app(\App\Services\Warehouse\RentalDetailMaterialSelection::class)
+                    ->replaceMembership($write['detail_id'], $write['product_ids'], $default);
+                $stats['rental_detail_materials'] += count($write['product_ids']);
             }
         });
 

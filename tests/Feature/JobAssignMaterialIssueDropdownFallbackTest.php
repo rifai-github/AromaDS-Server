@@ -323,4 +323,40 @@ class JobAssignMaterialIssueDropdownFallbackTest extends TestCase
             'Unselected sibling must NOT appear when curated list is non-empty (no fallback).'
         );
     }
+
+    /**
+     * Klien 6 Des 2026 (catatan #2): "komponen yang diijinkan" kosong = seluruh Material List;
+     * bila dipersempit, hanya pilihan + produk default rental detail yang ditawarkan.
+     */
+    public function test_dropdown_follows_allowed_component_narrowing_with_default_always_allowed(): void
+    {
+        [$assignId, $unitProductId] = $this->seedRentalWithUnselectedMaterials();
+
+        $unitCategoryId = MasterProduct::find($unitProductId)->product_category_id;
+        $white = MasterProduct::create(['product_category_id' => $unitCategoryId, 'name' => 'Diffuser W300 White', 'sku' => 'DW300W']);
+        $grey = MasterProduct::create(['product_category_id' => $unitCategoryId, 'name' => 'Diffuser W300 Grey', 'sku' => 'DW300G']);
+
+        $detailId = \DB::table('rental_details')->value('id');
+        foreach ([$white->id, $grey->id] as $productId) {
+            app(\App\Services\Warehouse\RentalDetailMaterialSelection::class)->addMember($detailId, $productId);
+        }
+        $this->assertSame(0, \DB::table('rental_detail_materials')->where('rental_detail_id', $detailId)->where('is_selected', true)->count());
+
+        $productIds = fn () => array_column(json_decode(
+            app(JobAssignMaterialIssueController::class)->getJobAssignScheduleDetails($assignId)->getContent(),
+            true
+        )['data']['products'] ?? [], 'id');
+
+        // Kosong = semua produk Material List.
+        $this->assertEqualsCanonicalizing([$unitProductId, $white->id, $grey->id], array_values(array_unique($productIds())));
+
+        // Dipersempit ke White; Black adalah produk default -> tetap diijinkan; Grey tidak.
+        \DB::table('rental_details')->where('id', $detailId)->update(['master_product_id' => $unitProductId]);
+        app(\App\Services\Warehouse\RentalDetailMaterialSelection::class)->setNarrowing($detailId, [$white->id]);
+
+        $offered = $productIds();
+        $this->assertContains($white->id, $offered);
+        $this->assertContains($unitProductId, $offered, 'Produk default selalu diijinkan.');
+        $this->assertNotContains($grey->id, $offered);
+    }
 }

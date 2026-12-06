@@ -153,18 +153,6 @@ class RentalDetailMaterialSync
             ->unique()
             ->values();
 
-        $syncData = [];
-        foreach ($productIds as $index => $productId) {
-            $syncData[$productId] = [
-                'is_selected' => true,
-                'sort_order' => $index,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ];
-        }
-
-        $detail->allowedProducts()->sync($syncData);
-
         // Produk utama harus salah satu produk yang diizinkan; dulu tetap menunjuk produk
         // kategori lama setelah kategori baris diganti (FRAGRANCE -> HEPA).
         if ($productIds->isNotEmpty() && ! $productIds->contains((int) $detail->master_product_id)) {
@@ -174,6 +162,15 @@ class RentalDetailMaterialSync
                 'item_id' => $productIds->first(),
             ]);
         }
+
+        // Klien 6 Des 2026: auto-expand hanya mengubah keanggotaan Material List; penyempitan
+        // "komponen yang diijinkan" (is_selected) dari modal pensil tidak boleh terhapus.
+        app(RentalDetailMaterialSelection::class)->replaceMembership(
+            (int) $detail->id,
+            $productIds->all(),
+            $detail->master_product_id
+        );
+        $detail->unsetRelation('allowedProducts');
 
         return $productIds->count();
     }

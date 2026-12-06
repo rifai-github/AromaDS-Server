@@ -774,26 +774,12 @@ class MasterRentalController extends Controller
                 'created_by' => Auth::id(),
             ]);
 
-            // Sync multi-products to allowedProducts if provided
+            // Produk terpilih = Material List awal. Baris baru belum dipersempit (klien 6 Des
+            // 2026: "komponen yang diijinkan" kosong = semua produk Material List).
             if (! empty($multiProductIds)) {
-                $syncData = [];
-                foreach ($multiProductIds as $index => $pid) {
-                    $syncData[$pid] = [
-                        'is_selected' => true,
-                        'sort_order' => $index,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ];
-                }
-                $detail->allowedProducts()->sync($syncData);
+                $this->materialSelection()->replaceMembership((int) $detail->id, $multiProductIds, $masterProductId);
             } elseif ($masterProductId) {
-                // If only single product, sync it as the only allowed product
-                $detail->allowedProducts()->sync([$masterProductId => [
-                    'is_selected' => true,
-                    'sort_order' => 0,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]]);
+                $this->materialSelection()->replaceMembership((int) $detail->id, [$masterProductId], $masterProductId);
             }
 
             // Tim 2 Des 2026: Rental Type ikut komposisi komponen (unit / bukan unit).
@@ -846,6 +832,9 @@ class MasterRentalController extends Controller
             'service_frequency_multiplier' => 'required|integer|min:0',
             'quantity' => 'nullable|numeric|min:0',
             'bom_rental_qty' => 'nullable|numeric|min:0',
+            'allowed_selection_submitted' => 'nullable|boolean',
+            'allowed_product_ids' => 'nullable|array',
+            'allowed_product_ids.*' => 'integer',
         ]);
 
         try {
@@ -853,6 +842,14 @@ class MasterRentalController extends Controller
 
             $masterProductId = $request->master_product_id;
             $multiProductIds = array_values(array_map('intval', $request->master_product_ids ?? []));
+            // Modal pensil kini tidak lagi mengatur Material List (itu tugas modal Daftar Material):
+            // daftar yang dikirim hanya salinan tersembunyi Material List saat ini. Produk default
+            // dipertahankan selama masih ada di daftar.
+            if ($request->boolean('allowed_selection_submitted')
+                && $detail->master_product_id
+                && in_array((int) $detail->master_product_id, $multiProductIds, true)) {
+                $masterProductId = (int) $detail->master_product_id;
+            }
             $autoExpand = $request->boolean('auto_expand');
 
             // Kategori baris diganti (mis. FRAGRANCE -> HEPA): produk milik kategori lama ikut
@@ -905,27 +902,27 @@ class MasterRentalController extends Controller
                 'updated_by' => Auth::id(),
             ]);
 
-            // Sync multi-products to allowedProducts if provided
+            // Keanggotaan Material List; penyempitan untuk produk yang tetap ada dipertahankan.
             if (! empty($multiProductIds)) {
-                $syncData = [];
-                foreach ($multiProductIds as $index => $pid) {
-                    $syncData[$pid] = [
-                        'is_selected' => true,
-                        'sort_order' => $index,
-                    ];
-                }
-                $detail->allowedProducts()->sync($syncData);
+                $this->materialSelection()->replaceMembership((int) $detail->id, $multiProductIds, $masterProductId);
             } elseif ($masterProductId) {
-                // If only single product, sync it as the only allowed product
-                $detail->allowedProducts()->sync([$masterProductId => [
-                    'is_selected' => true,
-                    'sort_order' => 0,
-                ]]);
+                $this->materialSelection()->replaceMembership((int) $detail->id, [$masterProductId], $masterProductId);
             } else {
                 // Product selection is optional. Clear stale allowed products when the
                 // component/category is changed and no product is selected yet.
-                $detail->allowedProducts()->sync([]);
+                $this->materialSelection()->replaceMembership((int) $detail->id, []);
             }
+
+            // Klien 6 Des 2026: "komponen yang diijinkan" = penyempitan di dalam Material List.
+            // Kosong = semua produk Material List diijinkan.
+            if ($request->boolean('allowed_selection_submitted')) {
+                $this->materialSelection()->setNarrowing(
+                    (int) $detail->id,
+                    $request->input('allowed_product_ids', []),
+                    $masterProductId
+                );
+            }
+            $detail->unsetRelation('allowedProducts');
 
             // Tim 2 Des 2026: Rental Type ikut komposisi komponen (unit / bukan unit).
             $masterRental->syncRentalTypeFromComponents();
@@ -1029,11 +1026,19 @@ class MasterRentalController extends Controller
                 ];
             });
 
+            // Klien 6 Des 2026: allowed_product_ids / allowed_products = keanggotaan Material List;
+            // narrowed_product_ids = pilihan "komponen yang diijinkan" ([] = semua diijinkan).
+            $narrowing = [
+                'narrowed_product_ids' => $detail->narrowedMaterialProductIds(),
+                'effective_allowed_product_ids' => $detail->effectiveAllowedProductIds(),
+                'default_product_id' => $detail->master_product_id ? (int) $detail->master_product_id : null,
+            ];
+
             // Check if we only need the selected/allowed products (optimization for Edit Detail modal)
             if ($request->has('mode') && $request->mode === 'selected_only') {
                 return response()->json([
                     'status' => 'success',
-                    'data' => [
+                    'data' => $narrowing + [
                         'detail' => $detail,
                         'allowed_product_ids' => $detail->allowedProducts->pluck('id')->toArray(),
                         'allowed_products' => $allowedProducts,
@@ -1099,7 +1104,7 @@ class MasterRentalController extends Controller
 
             return response()->json([
                 'status' => 'success',
-                'data' => [
+                'data' => $narrowing + [
                     'detail' => $detail,
                     'allowed_product_ids' => $detail->allowedProducts->pluck('id')->toArray(),
                     'allowed_products' => $allowedProducts, // Include full product details with packaging size
@@ -1153,18 +1158,10 @@ class MasterRentalController extends Controller
                 'updated_by' => Auth::id(),
             ]);
 
-            // Sync products with pivot data
-            $syncData = [];
-            foreach ($productIds as $index => $productId) {
-                $syncData[$productId] = [
-                    'is_selected' => true,
-                    'sort_order' => $index,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ];
-            }
-
-            $detail->allowedProducts()->sync($syncData);
+            // Daftar Material = keanggotaan Material List. Penyempitan "komponen yang diijinkan"
+            // (modal pensil) untuk produk yang tetap ada dipertahankan (klien 6 Des 2026).
+            $this->materialSelection()->replaceMembership((int) $detail->id, $productIds->all(), $productIds->first());
+            $detail->unsetRelation('allowedProducts');
 
             DB::commit();
 
@@ -1205,6 +1202,11 @@ class MasterRentalController extends Controller
     private function syncAutoExpandedProducts(RentalDetail $detail): void
     {
         app(\App\Services\Warehouse\RentalDetailMaterialSync::class)->syncAutoExpanded($detail);
+    }
+
+    private function materialSelection(): \App\Services\Warehouse\RentalDetailMaterialSelection
+    {
+        return app(\App\Services\Warehouse\RentalDetailMaterialSelection::class);
     }
 
     // Rental Prices

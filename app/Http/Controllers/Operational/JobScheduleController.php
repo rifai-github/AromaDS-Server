@@ -54,9 +54,8 @@ class JobScheduleController extends Controller
 
     protected function resolvePreferredRentalDetailProduct($detail, $rental, $fallbackProduct = null)
     {
-        $selectedProducts = $detail->allowedProducts
-            ? $detail->allowedProducts->where('pivot.is_selected', true)->values()
-            : collect();
+        // Klien 6 Des 2026: produk yang diijinkan lewat resolver tunggal (kosong = semua Material List).
+        $selectedProducts = $detail->effectiveAllowedProducts();
 
         if ($selectedProducts->isEmpty()) {
             return $fallbackProduct;
@@ -10539,7 +10538,7 @@ class JobScheduleController extends Controller
             }
         }
 
-        $allowedProduct = $detail->allowedProducts->first();
+        $allowedProduct = $detail->effectiveAllowedProducts()->first();
         if ($allowedProduct) {
             if ($allowedProduct->productCategory && $allowedProduct->productCategory->is_unit !== null) {
                 return (bool) $allowedProduct->productCategory->is_unit;

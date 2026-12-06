@@ -2153,7 +2153,7 @@ class JobAdviceController extends Controller
             }
         }
 
-        $allowedProduct = $detail->allowedProducts->first();
+        $allowedProduct = $detail->effectiveAllowedProducts()->first();
         if ($allowedProduct) {
             if ($allowedProduct->productCategory && $allowedProduct->productCategory->is_unit !== null) {
                 return (bool) $allowedProduct->productCategory->is_unit;

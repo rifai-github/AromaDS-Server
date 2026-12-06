@@ -112,37 +112,12 @@ class MasterProduct extends Model
             return;
         }
 
-        $now = now();
-
+        // Klien 6 Des 2026: produk baru hanya masuk Material List (tidak dipilih). Baris yang sudah
+        // ada tidak disentuh - dulu setiap simpan produk memaksa is_selected = 1, yang sekarang
+        // berarti menyempitkan "komponen yang diijinkan" ke produk itu saja.
+        $selection = app(\App\Services\Warehouse\RentalDetailMaterialSelection::class);
         foreach ($detailIds as $detailId) {
-            $existingRow = DB::table('rental_detail_materials')
-                ->where('rental_detail_id', $detailId)
-                ->where('master_product_id', $this->id)
-                ->first();
-
-            if ($existingRow) {
-                DB::table('rental_detail_materials')
-                    ->where('id', $existingRow->id)
-                    ->update([
-                        'is_selected' => true,
-                        'updated_at' => $now,
-                    ]);
-
-                continue;
-            }
-
-            $nextSortOrder = (int) DB::table('rental_detail_materials')
-                ->where('rental_detail_id', $detailId)
-                ->max('sort_order') + 1;
-
-            DB::table('rental_detail_materials')->insert([
-                'rental_detail_id' => $detailId,
-                'master_product_id' => $this->id,
-                'is_selected' => true,
-                'sort_order' => $nextSortOrder,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            $selection->addMember((int) $detailId, (int) $this->id);
         }
     }
 
