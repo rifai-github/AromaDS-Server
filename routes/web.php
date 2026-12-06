@@ -934,6 +934,7 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::post('invoices/{invoice}/rental-details/{rentalDetail}/update-price', [InvoiceController::class, 'updateRentalPrice'])->name('finance.invoices.update-rental-price')->middleware('permission:finance.invoices.update');
         Route::post('invoices/{invoice}/update-discount', [InvoiceController::class, 'updateDiscount'])->name('finance.invoices.update-discount')->middleware('permission:finance.invoices.update');
         Route::post('invoices/{invoice}/rental-details/{rentalDetail}/discount', [InvoiceController::class, 'updateRentalDiscount'])->name('finance.invoices.rental-details.discount')->middleware('permission:finance.invoices.update');
+        Route::post('invoices/{invoice}/preview-discounts', [InvoiceController::class, 'previewRentalDiscounts'])->name('invoices.preview-discounts')->middleware('permission:finance.invoices.update');
         Route::post('invoices/{invoice}/recalculate', [InvoiceController::class, 'recalculate'])->name('finance.invoices.recalculate')->middleware('permission:finance.invoices.update');
         Route::post('invoices/{invoice}/update-notes', [InvoiceController::class, 'updateNotes'])->name('finance.invoices.update-notes')->middleware('permission:finance.invoices.update');
         Route::post('invoices/{invoice}/update-internal-notes', [InvoiceController::class, 'updateInternalNotes'])->name('finance.invoices.update-internal-notes')->middleware('permission:finance.invoices.update');
@@ -1189,6 +1190,8 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::get('inventory-issuings/all-products', [InventoryIssuingController::class, 'getAllProducts'])->name('inventory-issuings.all-products');
         Route::post('inventory-issuings/{id}/add-item', [InventoryIssuingController::class, 'addItem'])->name('inventory-issuings.add-item')->middleware('permission:warehouse.inventory-issuings.update');
         Route::delete('inventory-issuings/{id}/delete-item/{itemId}', [InventoryIssuingController::class, 'deleteItem'])->name('inventory-issuings.delete-item')->middleware('permission:warehouse.inventory-issuings.update');
+        Route::post('inventory-issuings/{id}/delete-items', [InventoryIssuingController::class, 'deleteItems'])->name('inventory-issuings.delete-items')->middleware('permission:warehouse.inventory-issuings.update');
+        Route::post('inventory-issuings/{id}/items/{itemId}/quantity', [InventoryIssuingController::class, 'updateItemQty'])->name('inventory-issuings.update-item-qty')->middleware('permission:warehouse.inventory-issuings.update');
         Route::get('inventory-issuings/modal-data', [InventoryIssuingController::class, 'getModalData'])->name('inventory-issuings.modal-data');
         Route::get('inventory-issuings/{id}/details', [InventoryIssuingController::class, 'getIssuingDetails'])->name('inventory-issuings.details');
 

@@ -1701,8 +1701,9 @@ public function getUserTeams($userId)
     {
         try {
             $request->validate([
+                // Manual issuing cukup nama teknisi penerima; Team tidak lagi diminta.
+                // SN berpindah ke received_by saat finalize, bukan ke team.
                 'received_by' => 'required|exists:users,id',
-                'team_id' => ['required', \Illuminate\Validation\Rule::exists('teams', 'id')->where('active_status', true)],
                 'warehouse_id' => 'required|exists:warehouses,id',
                 'remarks' => 'nullable|string|max:500',
             ]);
@@ -1742,7 +1743,7 @@ public function getUserTeams($userId)
                 'reference_no' => 'MI-' . strtoupper(\Illuminate\Support\Str::random(5)), // Marker for Manual Issuing
                 'requested_by' => Auth::id(),
                 'received_by' => $request->received_by,
-                'team_id' => $request->team_id,
+                'team_id' => null,
                 'status' => 'pending',
                 'remarks' => $request->remarks,
                 'created_by' => Auth::id(),
@@ -2351,44 +2352,207 @@ public function getUserTeams($userId)
      */
     public function deleteItem($issuingId, $itemId)
     {
+        return $this->deleteManualIssuingItems($issuingId, [(int) $itemId]);
+    }
+
+    /**
+     * Hapus beberapa item sekaligus (checkbox "Delete Selected" di tab Products).
+     */
+    public function deleteItems(Request $request, $issuingId)
+    {
+        $itemIds = collect((array) $request->input('item_ids', []))
+            ->filter(fn ($id) => is_numeric($id) && (int) $id > 0)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($itemIds)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pilih minimal satu data yang ingin dihapus.',
+            ], 422);
+        }
+
+        return $this->deleteManualIssuingItems($issuingId, $itemIds);
+    }
+
+    /**
+     * Item hanya boleh dihapus dari Manual Inventory Issuing yang masih Un Prepare
+     * (pending/draft). Issuing dari Material Assign mengikuti Material Issue-nya.
+     *
+     * Status SN tidak disentuh: scan SN selama pending tidak mengubah status SN
+     * (tetap ready), jadi tidak ada yang perlu dikembalikan. Tautan SN di
+     * inventory_issuing_item_serials dihapus eksplisit (FK-nya juga ON DELETE CASCADE).
+     */
+    private function deleteManualIssuingItems($issuingId, array $itemIds)
+    {
         try {
             DB::beginTransaction();
-            
+
             $issuing = InventoryIssuing::findOrFail($issuingId);
-            
-            // Validation: Only pending/draft can be modified
-            if ($issuing->status !== 'pending' && $issuing->status !== 'draft') {
+
+            if (! $issuing->itemsEditableManually()) {
                 DB::rollBack();
+
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Hanya item pada issuing dengan status draft/pending yang bisa dihapus.'
+                    'message' => 'Item hanya bisa dihapus pada Manual Inventory Issuing yang masih berstatus Un Prepare (pending/draft).',
                 ], 403);
             }
 
-            $item = \App\Models\InventoryIssuingItem::where('inventory_issuing_id', $issuingId)
-                ->findOrFail($itemId);
-            
-            // If item has a serial number associated, update that serial number status back to available
-            if ($item->serial_number_id) {
-                $sn = \App\Models\SerialNumber::find($item->serial_number_id);
-                if ($sn && !$this->findActiveIssuingItemUsingSerial($sn->id, $item->id)) {
-                    $sn->update(['status' => 'ready']);
-                }
+            $items = \App\Models\InventoryIssuingItem::where('inventory_issuing_id', $issuing->id)
+                ->whereIn('id', $itemIds)
+                ->get();
+
+            if ($items->count() !== count(array_unique($itemIds))) {
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Data item tidak ditemukan pada issuing ini. Muat ulang halaman lalu coba lagi.',
+                ], 404);
             }
 
-            $item->delete();
-            
+            $hasSerialLinkTable = \Illuminate\Support\Facades\Schema::hasTable('inventory_issuing_item_serials');
+            foreach ($items as $item) {
+                if ($hasSerialLinkTable) {
+                    $item->serialLinks()->delete();
+                }
+                $item->delete();
+            }
+
             DB::commit();
 
             return response()->json([
                 'status' => 'success',
-                'message' => 'Item berhasil dihapus.'
+                'message' => $items->count() > 1
+                    ? "{$items->count()} item berhasil dihapus."
+                    : 'Item berhasil dihapus.',
+                'data' => ['deleted_ids' => $items->pluck('id')->values()],
             ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Inventory issuing tidak ditemukan.',
+            ], 404);
         } catch (\Exception $e) {
-            DB::rollback();
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+
             return response()->json([
                 'status' => 'error',
                 'message' => 'Gagal menghapus item: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Ubah qty item Manual Inventory Issuing (pending/draft). Qty tidak boleh lebih
+     * kecil dari jumlah SN yang sudah terhubung ke item itu. Slot SN mengikuti qty
+     * dengan sendirinya: produk unit butuh 1 SN per qty (requiredSerialCount), jadi
+     * menaikkan qty menambah slot kosong yang wajib di-scan sebelum Ready to Issue.
+     */
+    public function updateItemQty(Request $request, $issuingId, $itemId)
+    {
+        $quantity = $request->input('quantity');
+        if (! is_numeric($quantity) || (float) $quantity != (int) $quantity || (int) $quantity < 1) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Qty harus berupa angka bulat lebih dari 0.',
+            ], 422);
+        }
+        $quantity = (int) $quantity;
+
+        try {
+            DB::beginTransaction();
+
+            $issuing = InventoryIssuing::lockForUpdate()->findOrFail($issuingId);
+
+            if (! $issuing->itemsEditableManually()) {
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Qty hanya bisa diubah pada Manual Inventory Issuing yang masih berstatus Un Prepare (pending/draft).',
+                ], 403);
+            }
+
+            $item = \App\Models\InventoryIssuingItem::with(['product.productCategory', 'product.productType', 'serialLinks'])
+                ->where('inventory_issuing_id', $issuing->id)
+                ->findOrFail($itemId);
+
+            // Jumlah SN yang sudah terhubung: pivot, atau kolom lama serial_number_id
+            // untuk baris yang ditulis sebelum pivot ada.
+            $linkedSerialCount = $item->serialLinks->count();
+            if ($linkedSerialCount === 0 && $item->serial_number_id) {
+                $linkedSerialCount = 1;
+            }
+
+            if ($quantity < $linkedSerialCount) {
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "Qty tidak boleh lebih kecil dari jumlah Serial Number yang sudah di-scan ({$linkedSerialCount} SN). Hapus item ini lalu tambahkan ulang jika qty memang harus dikurangi.",
+                ], 422);
+            }
+
+            if ($item->usesBatchSerial()) {
+                $allocatedBatchQuantity = (int) $item->serialLinks->whereNotNull('quantity')->sum('quantity');
+                if ($quantity < $allocatedBatchQuantity) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => "Qty tidak boleh lebih kecil dari jumlah botol yang sudah dialokasikan ke batch Serial Number ({$allocatedBatchQuantity}). Ubah jumlah per batch di tab Serial Number terlebih dahulu.",
+                    ], 422);
+                }
+            }
+
+            $updateData = [
+                'quantity_requested' => $quantity,
+                'updated_by' => Auth::id(),
+            ];
+            if ($item->unit_price !== null) {
+                $updateData['total_price'] = (float) $item->unit_price * $quantity;
+            }
+            $item->update($updateData);
+
+            DB::commit();
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Qty berhasil diperbarui.',
+                'data' => [
+                    'id' => $item->id,
+                    'quantity' => (int) $item->quantity_requested,
+                    'required_serial_count' => $item->requiredSerialCount(),
+                    'linked_serial_count' => $linkedSerialCount,
+                ],
+            ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Data item tidak ditemukan pada issuing ini.',
+            ], 404);
+        } catch (\Exception $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal mengubah qty: ' . $e->getMessage(),
             ], 500);
         }
     }

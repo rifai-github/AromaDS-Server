@@ -220,6 +220,28 @@ class InventoryIssuing extends Model
     }
 
     // Methods
+
+    /**
+     * Manual Inventory Issuing: dibuat langsung dari menu Inventory Issuing (reference
+     * "MI-xxxxx" dari storeManual) atau tanpa reference sama sekali, bukan dari
+     * Material Assign (reference = nomor Material Issue "JKT-MI/..") atau job.
+     */
+    public function isManual(): bool
+    {
+        $reference = trim((string) ($this->reference_no ?? ''));
+
+        return $reference === '' || str_starts_with($reference, 'MI-');
+    }
+
+    /**
+     * Item manual issuing hanya boleh ditambah/dihapus/diubah qty-nya selama masih
+     * Un Prepare (pending/draft).
+     */
+    public function itemsEditableManually(): bool
+    {
+        return in_array($this->status, ['pending', 'draft'], true) && $this->isManual();
+    }
+
     public function isPending()
     {
         return $this->status === 'pending';

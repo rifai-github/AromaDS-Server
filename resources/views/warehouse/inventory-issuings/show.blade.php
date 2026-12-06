@@ -242,14 +242,15 @@
                             <form method="POST" action="{{ route('warehouse.inventory-issuings.finalize', $issuing->id) }}" style="display: inline;" onsubmit="return handleFinalizeIssuing(event, this)">
                                 @csrf
                                 @php
-                                    $canFinalize = $issuing->team_id && $issuing->received_by;
+                                    // Manual issuing tidak memakai Team: cukup teknisi penerima (received_by).
+                                    $canFinalize = ($issuing->isManual() || $issuing->team_id) && $issuing->received_by;
                                 @endphp
                                 @if($canFinalize)
                                 <button type="submit" class="btn btn-primary btn-sm">
                                     <i class="fas fa-check-double"></i> Verifikasi Material
                                 </button>
                                 @else
-                                <span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip" title="Harap pilih Team dan Diberikan Kepada terlebih dahulu">
+                                <span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip" title="{{ $issuing->isManual() ? 'Harap pilih Diberikan Kepada terlebih dahulu' : 'Harap pilih Team dan Diberikan Kepada terlebih dahulu' }}">
                                     <button type="button" class="btn btn-primary btn-sm" disabled style="opacity: 0.6; cursor: not-allowed;">
                                         <i class="fas fa-check-double"></i> Verifikasi Material
                                     </button>
@@ -322,7 +323,8 @@
                                         <div class="info-field-label">Reference No</div>
                                         <div class="info-field-value">{{ $issuing->reference_no ?? '-' }}</div>
                                     </div>
-                                    {{-- Show Team Field --}}
+                                    {{-- Show Team Field (manual issuing tidak memakai Team; cukup Diberikan Kepada) --}}
+                                    @unless($issuing->isManual())
                                     <div class="info-field">
                                         <div class="info-field-label">Nama Team</div>
                                         <div class="info-field-value">
@@ -334,6 +336,7 @@
                                             @endif
                                         </div>
                                     </div>
+                                    @endunless
 
                                     <div class="info-field">
                                         <div class="info-field-label">Diberikan Kepada</div>
@@ -395,10 +398,19 @@
                                 <h5 class="card-title mb-0" style="color: #1e3a8a;">
                                     <i class="fas fa-box me-2"></i>Products
                                 </h5>
-                                @if(($issuing->status === 'pending' || $issuing->status === 'draft') && (!$issuing->reference_no || \Illuminate\Support\Str::startsWith($issuing->reference_no, 'MI-')))
-                                <button class="btn btn-primary btn-sm" onclick="openAddItemModal()">
-                                    <i class="fas fa-plus"></i> Add Item
-                                </button>
+                                @php
+                                    // Add / hapus / ubah qty item: hanya manual issuing yang masih Un Prepare.
+                                    $canEditManualItems = $issuing->itemsEditableManually();
+                                @endphp
+                                @if($canEditManualItems)
+                                <div class="d-flex" style="gap: 8px;">
+                                    <button type="button" class="btn btn-danger btn-sm" id="deleteSelectedItemsBtn" onclick="deleteSelectedProducts()">
+                                        <i class="fas fa-trash"></i> Delete Selected
+                                    </button>
+                                    <button class="btn btn-primary btn-sm" onclick="openAddItemModal()">
+                                        <i class="fas fa-plus"></i> Add Item
+                                    </button>
+                                </div>
                                 @endif
                             </div>
                         </div>
@@ -407,6 +419,11 @@
                                 <table class="table table-bordered table-striped" style="min-width: 1200px; white-space: nowrap;">
                                     <thead>
                                         <tr>
+                                            @if($canEditManualItems)
+                                            <th class="text-center" style="width: 40px;">
+                                                <input type="checkbox" id="selectAllIssuingItems" onchange="toggleSelectAllIssuingItems(this)" title="Pilih semua">
+                                            </th>
+                                            @endif
                                             <th>Issuing No</th>
                                             <th>Room</th>
                                             <th>Product Name</th>
@@ -428,6 +445,11 @@
                                             $displayRoomName = $noteRoomName ?: $item->room_name;
                                         @endphp
                                         <tr>
+                                            @if($canEditManualItems)
+                                            <td class="text-center">
+                                                <input type="checkbox" class="issuing-item-checkbox" value="{{ $item->id }}" onchange="syncSelectAllIssuingItems()">
+                                            </td>
+                                            @endif
                                             <td>{{ $issuing->issuing_number }}</td>
                                             <td>
                                                 @if($displayRoomName)
@@ -450,6 +472,17 @@
                                                         <i class="fas fa-exchange-alt"></i>
                                                     </button>
                                                     @endif
+                                                    @if($canEditManualItems)
+                                                    @php
+                                                        $itemLinkedSerialCount = $item->serialLinks->count() ?: ($item->serial_number_id ? 1 : 0);
+                                                    @endphp
+                                                    <button type="button" class="btn btn-info btn-sm" onclick="editItemQty({{ $item->id }}, {{ (int) $item->quantity_requested }}, {{ (int) $itemLinkedSerialCount }}, @js($item->product->name ?? '-'))" title="Edit Qty">
+                                                        <i class="fas fa-edit"></i>
+                                                    </button>
+                                                    <button type="button" class="btn btn-danger btn-sm" onclick="deleteProduct({{ $item->id }})" title="Hapus">
+                                                        <i class="fas fa-trash"></i>
+                                                    </button>
+                                                    @endif
                                                 </div>
                                                 @else
                                                 -
@@ -458,7 +491,7 @@
                                         </tr>
                                         @empty
                                         <tr>
-                                            <td colspan="9" class="text-center text-muted">
+                                            <td colspan="{{ $canEditManualItems ? 10 : 9 }}" class="text-center text-muted">
                                                 <i class="fas fa-info-circle me-2"></i>No items found.
                                             </td>
                                         </tr>
@@ -1047,8 +1080,8 @@ async function saveItem(btn) {
 
 async function deleteProduct(itemId) {
     const confirmed = await showConfirmDialog(
-        'Hapus Produk',
-        'Apakah Anda yakin ingin menghapus produk ini dari daftar?',
+        'Hapus Data',
+        'Apakah Anda yakin hapus 1 data ini?',
         'Ya, Hapus',
         'Batal'
     );
@@ -1068,14 +1101,142 @@ async function deleteProduct(itemId) {
 
         const result = await response.json();
         if (result.status === 'success') {
-            showSuccessDialog('Berhasil', 'Produk berhasil dihapus.');
+            await showSuccessDialog(result.message || 'Item berhasil dihapus.', 'Berhasil');
             location.reload();
         } else {
-            showErrorDialog('Gagal', result.message || 'Produk tidak berhasil dihapus.');
+            showErrorDialog(result.message || 'Item tidak berhasil dihapus.', 'Gagal');
         }
     } catch (e) {
         console.error('Error deleting product:', e);
-        showErrorDialog('Gagal', 'Terjadi kesalahan saat menghapus produk.');
+        showErrorDialog('Terjadi kesalahan saat menghapus item.', 'Gagal');
+    }
+}
+
+function getSelectedIssuingItemIds() {
+    return Array.from(document.querySelectorAll('.issuing-item-checkbox:checked')).map(cb => cb.value);
+}
+
+function toggleSelectAllIssuingItems(source) {
+    document.querySelectorAll('.issuing-item-checkbox').forEach(cb => {
+        cb.checked = source.checked;
+    });
+}
+
+function syncSelectAllIssuingItems() {
+    const selectAll = document.getElementById('selectAllIssuingItems');
+    if (!selectAll) {
+        return;
+    }
+    const boxes = Array.from(document.querySelectorAll('.issuing-item-checkbox'));
+    selectAll.checked = boxes.length > 0 && boxes.every(cb => cb.checked);
+}
+
+async function deleteSelectedProducts() {
+    const itemIds = getSelectedIssuingItemIds();
+    if (itemIds.length === 0) {
+        showWarningDialog('Pilih minimal satu data yang ingin dihapus.', 'Perhatian');
+        return;
+    }
+
+    const confirmed = await showConfirmDialog(
+        'Hapus Data',
+        `Apakah Anda yakin hapus ${itemIds.length} data ini?`,
+        'Ya, Hapus',
+        'Batal'
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+        const response = await fetch('{{ route("warehouse.inventory-issuings.delete-items", $issuing->id) }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({ item_ids: itemIds })
+        });
+
+        const result = await response.json();
+        if (result.status === 'success') {
+            await showSuccessDialog(result.message || 'Item berhasil dihapus.', 'Berhasil');
+            location.reload();
+        } else {
+            showErrorDialog(result.message || 'Item tidak berhasil dihapus.', 'Gagal');
+        }
+    } catch (e) {
+        console.error('Error deleting selected products:', e);
+        showErrorDialog('Terjadi kesalahan saat menghapus item.', 'Gagal');
+    }
+}
+
+async function editItemQty(itemId, currentQty, linkedSerialCount, productName) {
+    const minQty = Math.max(1, parseInt(linkedSerialCount || 0, 10));
+    let newQty = null;
+
+    if (typeof Swal !== 'undefined') {
+        const result = await Swal.fire({
+            title: 'Edit Qty',
+            text: productName + (linkedSerialCount > 0 ? ` (SN sudah di-scan: ${linkedSerialCount}, qty minimal ${minQty})` : ''),
+            input: 'number',
+            inputValue: currentQty,
+            inputAttributes: { min: minQty, step: 1 },
+            showCancelButton: true,
+            confirmButtonText: 'Simpan',
+            cancelButtonText: 'Batal',
+            confirmButtonColor: '#214589',
+            cancelButtonColor: '#6c757d',
+            inputValidator: (value) => {
+                const qty = Number(value);
+                if (!value || !Number.isInteger(qty) || qty < 1) {
+                    return 'Qty harus berupa angka bulat lebih dari 0.';
+                }
+                if (qty < minQty) {
+                    return `Qty tidak boleh lebih kecil dari jumlah Serial Number yang sudah di-scan (${linkedSerialCount} SN).`;
+                }
+                return null;
+            }
+        });
+        if (!result.isConfirmed) {
+            return;
+        }
+        newQty = parseInt(result.value, 10);
+    } else {
+        const value = prompt('Qty baru untuk ' + productName, currentQty);
+        if (value === null) {
+            return;
+        }
+        newQty = parseInt(value, 10);
+    }
+
+    if (newQty === currentQty) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`{{ url('warehouse/inventory-issuings') }}/{{ $issuing->id }}/items/${itemId}/quantity`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({ quantity: newQty })
+        });
+
+        const result = await response.json();
+        if (result.status === 'success') {
+            await showSuccessDialog(result.message || 'Qty berhasil diperbarui.', 'Berhasil');
+            location.reload();
+        } else {
+            showErrorDialog(result.message || 'Qty tidak berhasil diperbarui.', 'Gagal');
+        }
+    } catch (e) {
+        console.error('Error updating item qty:', e);
+        showErrorDialog('Terjadi kesalahan saat mengubah qty.', 'Gagal');
     }
 }
 
@@ -1828,14 +1989,33 @@ document.addEventListener('keydown', function(e) {
 
 // State
 let currentTeamId = "{{ $issuing->team_id ?? '' }}";
+// Manual issuing tidak memakai Team: "Diberikan Kepada" dipilih dari semua user aktif.
+const isManualIssuing = @json($issuing->isManual());
+const manualReceiverOptions = @json($issuing->isManual() ? \App\Models\User::where('is_active', true)->orderBy('name')->get(['id', 'name']) : []);
 
 // Edit Received By Modal Functions
 function openEditReceivedByModal() {
     const modalEl = document.getElementById('editReceivedByModal');
     const receivedBySelect = document.getElementById('receivedBySelect');
-    
+
     // Reset options
     receivedBySelect.innerHTML = '<option value="">Loading...</option>';
+
+    if (isManualIssuing) {
+        receivedBySelect.innerHTML = '<option value="">Pilih User</option>';
+        manualReceiverOptions.forEach(user => {
+            const option = document.createElement('option');
+            option.value = user.id;
+            option.text = user.name;
+            if (user.id == "{{ $issuing->received_by }}") {
+                option.selected = true;
+            }
+            receivedBySelect.add(option);
+        });
+        const bsModal = new bootstrap.Modal(modalEl);
+        bsModal.show();
+        return;
+    }
 
     if (!currentTeamId) {
         receivedBySelect.innerHTML = '<option value="">Silakan pilih Team terlebih dahulu</option>';

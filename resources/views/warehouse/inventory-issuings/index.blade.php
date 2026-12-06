@@ -999,23 +999,15 @@
 
                 <!-- Step 2: Pilih Produk removed - will be added in Detail page -->
 
-                <!-- Step 3: Pilih Received By & Team -->
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-                    <div class="form-group">
-                        <label class="form-label" for="receivedBySelect">Diberikan Kepada <span style="color: red;">*</span></label>
-                        <select id="receivedBySelect" name="received_by" class="form-input" required onchange="loadUserTeams()">
-                            <option value="">-- Pilih User --</option>
-                            @foreach(\App\Models\User::where('is_active', true)->orderBy('name')->get() as $user)
-                            <option value="{{ $user->id }}">{{ $user->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="teamSelect">Nama Team <span style="color: red;">*</span></label>
-                        <select id="teamSelect" name="team_id" class="form-input" required disabled>
-                            <option value="">-- Pilih Team --</option>
-                        </select>
-                    </div>
+                <!-- Step 3: Pilih Received By (manual issuing tidak memakai Team; cukup nama teknisi penerima) -->
+                <div class="form-group">
+                    <label class="form-label" for="receivedBySelect">Diberikan Kepada <span style="color: red;">*</span></label>
+                    <select id="receivedBySelect" name="received_by" class="form-input" required>
+                        <option value="">-- Pilih User --</option>
+                        @foreach(\App\Models\User::where('is_active', true)->orderBy('name')->get() as $user)
+                        <option value="{{ $user->id }}">{{ $user->name }}</option>
+                        @endforeach
+                    </select>
                 </div>
 
                 <!-- Warehouse Selection -->
@@ -2320,7 +2312,6 @@ async function openManualIssuingModal() {
     document.getElementById('manualIssuingModal').classList.add('show');
     // Reset form
     document.getElementById('manualIssuingForm').reset();
-    document.getElementById('teamSelect').disabled = true;
     document.getElementById('warehouseSelect').disabled = false;
     selectedProducts = [];
     lockedWarehouseId = null;
@@ -2565,33 +2556,6 @@ function toggleSelectAllProducts() {
     });
 }
 
-async function loadUserTeams() {
-    const userId = document.getElementById('receivedBySelect').value;
-    const teamSelect = document.getElementById('teamSelect');
-    
-    if (!userId) {
-        teamSelect.disabled = true;
-        teamSelect.innerHTML = '<option value="">-- Pilih Team --</option>';
-        return;
-    }
-
-    try {
-        const response = await fetch(`{{ url('warehouse/inventory-issuings/users') }}/${userId}/teams`);
-        const data = await response.json();
-        
-        if (data.status === 'success') {
-            teamSelect.innerHTML = '<option value="">-- Pilih Team --</option>';
-            data.data.teams.forEach(team => {
-                teamSelect.innerHTML += `<option value="${team.id}">${team.team_name} (${team.team_code})</option>`;
-            });
-            teamSelect.disabled = false;
-        }
-    } catch (error) {
-        console.error('Error loading user teams:', error);
-        showErrorDialog('Gagal memuat team user.');
-    }
-}
-
 function openQRScanner(productId) {
     currentScanningProductId = productId;
     document.getElementById('qrScannerModal').classList.add('show');
@@ -2692,28 +2656,21 @@ function closeQRScanner() {
 async function submitManualIssuing() {
     // Validation
     const receivedBy = document.getElementById('receivedBySelect').value;
-    const teamId = document.getElementById('teamSelect').value;
     const warehouseId = document.getElementById('warehouseSelect').value;
     const remarks = document.getElementById('remarksInput').value;
 
     if (!receivedBy) {
-        showWarningDialog('Perhatian', 'Silakan pilih "Diberikan Kepada".');
-        return;
-    }
-
-    if (!teamId) {
-        showWarningDialog('Perhatian', 'Silakan pilih team.');
+        showWarningDialog('Silakan pilih "Diberikan Kepada".', 'Perhatian');
         return;
     }
 
     if (!warehouseId) {
-        showWarningDialog('Perhatian', 'Silakan pilih warehouse.');
+        showWarningDialog('Silakan pilih warehouse.', 'Perhatian');
         return;
     }
 
     const formData = {
         received_by: receivedBy,
-        team_id: teamId,
         warehouse_id: warehouseId,
         remarks: remarks
     };
