@@ -199,15 +199,30 @@ class InvoiceGenerationService
     {
         $completedJobs = $this->getReadyInvoiceTriggerJobsInPeriod($contract, $periodStart, $periodEnd, $periodNumber);
 
-        foreach ($completedJobs as $job) {
-            // Check if job has at least one verified BA file
-            $hasVerifiedBa = JobScheduleBaFile::where('job_schedule_id', $job->id)
-                ->where('verification_status', 'verified')
-                ->exists();
+        return $this->jobsHaveVerifiedBaFiles($completedJobs);
+    }
 
-            if (! $hasVerifiedBa) {
+    /**
+     * Catatan klien #11: BA per JOB (nomor job), bukan per baris job_schedules. BA yang
+     * tersimpan di job_schedule saudara (job_number + type sama) ikut dihitung, jadi
+     * MARS-CSR/26-11/0001 (52373/52375/52377, BA hanya di 52373) tidak lagi terblokir.
+     */
+    private function jobsHaveVerifiedBaFiles($jobs): bool
+    {
+        $checkedJobKeys = [];
+
+        foreach ($jobs as $job) {
+            $jobNumber = trim((string) $job->job_number);
+            $jobKey = $jobNumber !== '' ? $jobNumber.'|'.$job->type : 'id:'.$job->id;
+            if (isset($checkedJobKeys[$jobKey])) {
+                continue;
+            }
+
+            if (! JobScheduleBaFile::jobHasVerifiedBa($job)) {
                 return false;
             }
+
+            $checkedJobKeys[$jobKey] = true;
         }
 
         return true;
@@ -1228,12 +1243,23 @@ class InvoiceGenerationService
      */
     private function attachApprovedBaFiles(Invoice $invoice, $completedJobs): void
     {
+        // Catatan klien #11: BA per JOB. Satu nomor job bisa terpecah ke beberapa
+        // job_schedules, dan BA-nya hanya tersimpan di salah satunya. Ambil BA seluruh
+        // saudara (job_number + type sama), tiap file BA cukup sekali.
+        $attachedBaFileIds = [];
+
         foreach ($completedJobs as $jobSchedule) {
-            $baFiles = JobScheduleBaFile::where('job_schedule_id', $jobSchedule->id)
+            $baFiles = JobScheduleBaFile::forJob($jobSchedule)
                 ->where('verification_status', 'verified')
+                ->orderBy('id')
                 ->get();
 
             foreach ($baFiles as $baFile) {
+                if (isset($attachedBaFileIds[$baFile->id])) {
+                    continue;
+                }
+                $attachedBaFileIds[$baFile->id] = true;
+
                 // Ensure no double attachment
                 $exists = InvoiceFile::where('invoice_id', $invoice->id)
                     ->where('file_path', str_replace('uploads/', '', $baFile->file_path))
@@ -1243,9 +1269,9 @@ class InvoiceGenerationService
                     InvoiceFile::create([
                         'invoice_id' => $invoice->id,
                         'file_type' => 'attachment',
-                        'file_name' => 'BA File - '.($baFile->room_name ?: 'Unknown Room').' - '.$baFile->file_name,
+                        'file_name' => $baFile->invoiceAttachmentName(),
                         'file_path' => str_replace('uploads/', '', $baFile->file_path),
-                        'description' => "BA File dari Job #{$jobSchedule->job_number} Ruangan {$baFile->room_name}",
+                        'description' => $baFile->invoiceAttachmentDescription($jobSchedule->job_number),
                         'created_by' => auth()->id(),
                     ]);
                 }

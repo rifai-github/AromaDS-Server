@@ -1936,153 +1936,8 @@
                             </h5>
                         </div>
                         <div class="card-body">
-                            @php
-                                // Get rooms from relatedJobScheduleRooms (same as Rental & Team tab)
-                                $baRooms = collect();
-                                if (isset($relatedJobScheduleRooms) && $relatedJobScheduleRooms->count() > 0) {
-                                    $baRooms = $relatedJobScheduleRooms->map(function($jsr) {
-                                        $jaRoom = $jsr->jobAdviceRoom;
-                                        $roomData = null;
-                                        $roomId = null;
-                                        $roomName = 'Unknown Room';
-                                        
-                                        if ($jaRoom) {
-                                            $roomData = $jaRoom->contractRoom?->room ?? $jaRoom->quotationRoom?->room ?? null;
-                                            if ($roomData) {
-                                                $roomId = $roomData->id;
-                                                $roomName = $roomData->room_name;
-                                            } else {
-                                                $roomId = $jsr->room_id ?? $jsr->id;
-                                                $roomName = $jsr->room_name ?? 'Room';
-                                            }
-                                        } else {
-                                            $roomId = $jsr->room_id ?? $jsr->id;
-                                            $roomName = $jsr->room_name ?? 'Room';
-                                        }
-                                        
-                                        return (object)[
-                                            'id' => $roomId,
-                                            'room_name' => $roomName
-                                        ];
-                                    })->unique('id');
-                                } elseif ($jobSchedule->room_id) {
-                                    $baRooms = collect([(object)[
-                                        'id' => $jobSchedule->room_id,
-                                        'room_name' => $jobSchedule->room_name ?? ($jobSchedule->room->room_name ?? 'Main Room')
-                                    ]]);
-                                }
-                                
-                                // Get existing BA files grouped by room (already aggregated from siblings in controller)
-                                $baFiles = $baFiles ?? collect();
-                                $baFilesByRoom = $baFiles->groupBy('room_id');
-                            @endphp
-                            
-                            @if($baRooms->count() > 0)
-                                @foreach($baRooms as $room)
-                                <div class="ba-room-section mb-4" style="border: 1px solid #dee2e6; border-radius: 8px; overflow: hidden;">
-                                    <div class="ba-room-header" style="background-color: #f8f9fa; padding: 12px 16px; border-bottom: 1px solid #dee2e6; border-left: 5px solid #1e3a8a;">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <h6 class="mb-0" style="color: #495057;">
-                                                <i class="fas fa-door-open me-2"></i>{{ $room->room_name }}
-                                            </h6>
-                                            <form class="ba-upload-form d-flex gap-2" data-room-id="{{ $room->id }}" data-job-schedule-id="{{ $jobSchedule->id }}">
-                                                @csrf
-                                                <input type="file" name="file" class="form-control form-control-sm" style="max-width: 250px;" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
-                                                <button type="submit" class="btn btn-primary btn-sm">
-                                                    <i class="fas fa-upload me-1"></i>Upload
-                                                </button>
-                                            </form>
-                                        </div>
-                                    </div>
-                                    <div class="ba-room-files" style="padding: 16px;">
-                                        @php
-                                            $roomFiles = $baFilesByRoom->get($room->id, collect());
-                                        @endphp
-                                        @if($roomFiles->count() > 0)
-                                        <table class="table table-sm table-bordered mb-0">
-                                            <thead class="table-light">
-                                                <tr>
-                                                    <th style="width: 30%;">File Name</th>
-                                                    <th style="width: 15%;">Size</th>
-                                                    <th style="width: 15%;">Status</th>
-                                                    <th style="width: 10%;">Needed for Invoice</th>
-                                                    <th style="width: 10%;">Approved</th>
-                                                    <th style="width: 15%;">Uploaded</th>
-                                                    <th style="width: 15%;">Actions</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach($roomFiles as $file)
-                                                @php
-                                                    $user = auth()->user();
-                                                    $canUpdateBA = $user->hasPermission('operational.job-schedules.update') || $user->hasPermission('operational.job-schedules.edit') || $user->hasPermission('operational.job-schedules.update.view');
-                                                    $canApproveBA = $user->hasPermission('operational.job-schedules.approve-ba') || 
-                                                                   $user->hasPermission('operational.job-schedules.approve-ba.view') || 
-                                                                   $user->hasPermission('operational.job-schedules.approve');
-                                                @endphp
-                                                <tr data-file-id="{{ $file->id }}">
-                                                    <td>
-                                                        <i class="fas fa-file-pdf text-danger me-1"></i>
-                                                        {{ Str::limit($file->file_name, 30) }}
-                                                    </td>
-                                                    <td>{{ $file->formatted_file_size }}</td>
-                                                    <td>
-                                                        <span class="badge {{ $file->status_badge_class }}">
-                                                            {{ $file->status_text }}
-                                                        </span>
-                                                    </td>
-                                                    <td class="text-center">
-                                                        <input type="checkbox" class="form-check-input ba-file-checkbox" 
-                                                               data-field="needed_for_invoice" 
-                                                               data-id="{{ $file->id }}"
-                                                               {{ $file->needed_for_invoice ? 'checked' : '' }}
-                                                               {{ $canUpdateBA ? '' : 'disabled' }}>
-                                                    </td>
-                                                    <td class="text-center">
-                                                        @if($file->is_approved)
-                                                            <span class="badge badge-success">
-                                                                <i class="fas fa-check-circle me-1"></i>Approved
-                                                            </span>
-                                                        @else
-                                                            <span class="text-muted small">Pending Approval</span>
-                                                        @endif
-                                                    </td>
-                                                    <td>
-                                                        {{ $file->uploaded_at ? $file->uploaded_at->format('d/M/Y H:i') : '-' }}<br>
-                                                        <small class="text-muted">{{ $file->uploader->name ?? '-' }}</small>
-                                                    </td>
-                                                    <td>
-                                                        <a href="{{ route('operational.job-schedules.ba-files.preview', $file->id) }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary" title="Preview">
-                                                            <i class="fas fa-eye"></i>
-                                                        </a>
-                                                        @if(!$file->is_approved && $canApproveBA)
-                                                        <button type="button" class="btn btn-sm btn-success btn-approve-ba" 
-                                                                data-id="{{ $file->id }}" data-file-id="{{ $file->id }}" title="Approve BA File">
-                                                            <i class="fas fa-check"></i>
-                                                        </button>
-                                                        @endif
-                                                        <button type="button" class="btn btn-sm btn-danger btn-delete-ba" 
-                                                                data-id="{{ $file->id }}" data-file-id="{{ $file->id }}" title="Delete">
-                                                            <i class="fas fa-trash"></i>
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                                @endforeach
-                                            </tbody>
-                                        </table>
-                                        @else
-                                        <p class="text-muted text-center mb-0">
-                                            <i class="fas fa-info-circle me-1"></i>No BA files uploaded for this room.
-                                        </p>
-                                        @endif
-                                    </div>
-                                </div>
-                                @endforeach
-                            @else
-                            <div class="alert alert-info">
-                                <i class="fas fa-info-circle me-2"></i>No rooms found for this job schedule.
-                            </div>
-                            @endif
+                            {{-- Catatan klien #11 (Des 2026): baris BA Files per JOB (nomor job), bukan per ruangan. --}}
+                            @include('operational.job-schedules.partials.ba-files-tab')
                         </div>
                     </div>
                 </div>
@@ -2620,7 +2475,7 @@ $(document).ready(function() {
         e.preventDefault();
         
         const form = $(this);
-        const roomId = form.data('room-id');
+        // BA per job (catatan klien #11): tidak ada room_id lagi.
         const jobScheduleId = form.data('job-schedule-id');
         const fileInput = form.find('input[type="file"]')[0];
         
@@ -2631,7 +2486,6 @@ $(document).ready(function() {
         
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
-        formData.append('room_id', roomId);
         formData.append('_token', '{{ csrf_token() }}');
         
         const submitBtn = form.find('button[type="submit"]');
@@ -2654,7 +2508,8 @@ $(document).ready(function() {
                 }
             },
             error: function(xhr) {
-                Swal.fire('Error', 'Gagal mengupload file.', 'error');
+                const message = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal mengupload file.';
+                Swal.fire('Error', message, 'error');
             },
             complete: function() {
                 submitBtn.prop('disabled', false).html(originalHtml);

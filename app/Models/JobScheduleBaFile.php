@@ -127,6 +127,77 @@ class JobScheduleBaFile extends Model
         return $query->where('room_id', $roomId);
     }
 
+    /**
+     * Catatan klien #11 (Des 2026): BA berlaku per JOB, bukan per ruangan / per baris
+     * job_schedules. Satu nomor job = satu kunjungan yang bisa terpecah ke beberapa
+     * job_schedules (satu per ruangan), tapi file BA hanya tersimpan di salah satunya
+     * (mis. MARS-CSR/26-11/0001: 52373, 52375, 52377 - kedua BA ada di 52373).
+     * Semua job_schedules dengan job_number + type yang sama berbagi BA yang sama.
+     * Job yang belum punya nomor job hanya memakai BA miliknya sendiri.
+     *
+     * @return int[]
+     */
+    public static function jobScheduleIdsSharingBa(JobSchedule $jobSchedule): array
+    {
+        $ids = [(int) $jobSchedule->id];
+        $jobNumber = trim((string) $jobSchedule->job_number);
+
+        if ($jobNumber === '') {
+            return $ids;
+        }
+
+        $siblingIds = JobSchedule::query()
+            ->where('job_number', $jobNumber)
+            ->when(
+                $jobSchedule->type !== null && $jobSchedule->type !== '',
+                fn ($query) => $query->where('type', $jobSchedule->type)
+            )
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return array_values(array_unique(array_merge($ids, $siblingIds)));
+    }
+
+    /**
+     * BA file milik job (nomor job) dari job_schedule ini, termasuk yang tersimpan di saudaranya.
+     */
+    public function scopeForJob($query, JobSchedule $jobSchedule)
+    {
+        return $query->whereIn('job_schedule_id', static::jobScheduleIdsSharingBa($jobSchedule));
+    }
+
+    /**
+     * Gerbang invoice: job dianggap punya BA bila job_schedule mana pun dengan nomor job
+     * (dan type) yang sama punya BA berstatus verified.
+     */
+    public static function jobHasVerifiedBa(JobSchedule $jobSchedule): bool
+    {
+        return static::query()
+            ->forJob($jobSchedule)
+            ->where('verification_status', 'verified')
+            ->exists();
+    }
+
+    /**
+     * Nama lampiran di invoice_files. BA baru tidak punya ruangan (per job), jadi
+     * nama ruangan hanya ditulis bila memang ada (file lama).
+     */
+    public function invoiceAttachmentName(): string
+    {
+        $roomName = trim((string) $this->room_name);
+
+        return 'BA File - '.($roomName !== '' ? $roomName.' - ' : '').$this->file_name;
+    }
+
+    public function invoiceAttachmentDescription(?string $jobNumber): string
+    {
+        $description = 'BA File dari Job #'.($jobNumber ?: '-');
+        $roomName = trim((string) $this->room_name);
+
+        return $roomName !== '' ? $description.' Ruangan '.$roomName : $description;
+    }
+
     // Accessors
     public function getStatusBadgeClassAttribute()
     {

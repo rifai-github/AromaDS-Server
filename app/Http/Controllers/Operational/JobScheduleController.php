@@ -3275,8 +3275,17 @@ class JobScheduleController extends Controller
         $visitStart = $this->resolveVisitStart($siblingJobIds, $teamLocations);
 
         // [MOM] Aggregate BA Files for all related sibling jobs to ensure they all show up in Job View
-        $baFiles = \App\Models\JobScheduleBaFile::whereIn('job_schedule_id', $siblingJobIds)
-            ->with(['uploader'])
+        // Catatan klien #11: BA per JOB (nomor job). Selain saudara kunjungan di Job View,
+        // ikutkan semua job_schedule dengan nomor job + type yang sama (juga di Room View),
+        // karena BA satu job bisa tersimpan di job_schedule ruangan mana pun.
+        $baJobScheduleIds = array_values(array_unique(array_merge(
+            array_map('intval', $siblingJobIds),
+            \App\Models\JobScheduleBaFile::jobScheduleIdsSharingBa($jobSchedule)
+        )));
+        $baFiles = \App\Models\JobScheduleBaFile::whereIn('job_schedule_id', $baJobScheduleIds)
+            ->with(['uploader', 'jobSchedule:id,job_number,type'])
+            ->orderBy('created_at')
+            ->orderBy('id')
             ->get();
 
         // [FIX Masalah 1 & 3] Ambil semua JobReport dari sibling JS, di-index by job_schedule_id
@@ -13029,22 +13038,33 @@ class JobScheduleController extends Controller
     // ========================================
 
     /**
-     * Upload BA file for a job schedule room
+     * Upload BA file for a job (job number), not per room.
+     *
+     * Catatan klien #11 (Des 2026): baris BA Files harus per JOB (satu nomor job = satu
+     * kunjungan, semua ruangannya). Ruangan tidak lagi wajib; file disimpan di
+     * job_schedule yang sedang dibuka dan berlaku untuk seluruh job_schedule dengan
+     * nomor job yang sama (lihat JobScheduleBaFile::jobScheduleIdsSharingBa()).
+     * room_id masih diterima (opsional) agar klien lama tidak patah.
      */
     public function uploadBaFile(Request $request, JobSchedule $jobSchedule)
     {
         $request->validate([
-            'room_id' => 'required|exists:master_rooms,id',
+            'room_id' => 'nullable|exists:master_rooms,id',
             'file' => 'required|file|mimes:pdf,jpg,jpeg,png,doc,docx|max:10240', // Max 10MB
+        ], [
+            'file.required' => 'Silakan pilih file BA untuk diupload.',
+            'file.mimes' => 'Format file BA harus pdf, jpg, jpeg, png, doc, atau docx.',
+            'file.max' => 'Ukuran file BA maksimal 10 MB.',
         ]);
 
         try {
             $file = $request->file('file');
-            $roomId = $request->room_id;
-            
-            // Get room name
-            $room = \App\Models\MasterRoom::find($roomId);
-            $roomName = $room ? $room->room_name : 'Unknown Room';
+            $roomId = $request->filled('room_id') ? (int) $request->room_id : null;
+
+            $roomName = null;
+            if ($roomId) {
+                $roomName = \App\Models\MasterRoom::whereKey($roomId)->value('room_name');
+            }
 
             // Create upload directory if not exists
             $uploadDir = 'uploads/ba-files/' . $jobSchedule->id;
@@ -13100,7 +13120,8 @@ class JobScheduleController extends Controller
      */
     public function getBaFiles(JobSchedule $jobSchedule)
     {
-        $baFiles = $jobSchedule->baFiles()
+        // BA per job (nomor job): ikutkan file yang tersimpan di job_schedule saudara.
+        $baFiles = \App\Models\JobScheduleBaFile::forJob($jobSchedule)
             ->with(['uploader', 'verifier', 'room'])
             ->orderBy('room_id')
             ->orderBy('created_at', 'desc')
@@ -13363,9 +13384,9 @@ class JobScheduleController extends Controller
                         $attributes = [
                             'invoice_id' => $invoice->id,
                             'file_type' => 'attachment',
-                            'file_name' => 'BA File - ' . ($baFile->room_name ?: 'Unknown Room') . ' - ' . $baFile->file_name,
+                            'file_name' => $baFile->invoiceAttachmentName(),
                             'file_path' => $cleanPath,
-                            'description' => "BA File dari Job #{$jobSchedule->job_number} Ruangan {$baFile->room_name}",
+                            'description' => $baFile->invoiceAttachmentDescription($jobSchedule->job_number),
                         ];
                         $optionalAttributes = [
                             'created_by' => Auth::id(),
