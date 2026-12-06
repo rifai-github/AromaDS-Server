@@ -225,6 +225,33 @@ class WebDoneSiblingVisitReportTest extends TestCase
         $this->assertSame(1, DB::table('job_reports')->where('job_schedule_id', 52378)->count(), 'The BA owner keeps exactly one report.');
     }
 
+    public function test_repair_command_fills_old_done_siblings_only_with_apply(): void
+    {
+        // Data lama: semua sudah done, hanya Office (52378) yang punya laporan kunjungan.
+        $this->insertOfficeVisitReport();
+        DB::table('job_schedules')->update(['status' => 'done_job']);
+        DB::table('job_reports')->insert([
+            'job_schedule_id' => 52384, 'job_type' => 'service_first', 'pic_name' => 'Pak Toilet',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->artisan('job-schedules:repair-sibling-visit-reports', ['job_number' => 'MARS-CSR/26-12/0001'])
+            ->expectsOutputToContain('1 job akan diisi')
+            ->assertSuccessful();
+        $this->assertNull(DB::table('job_reports')->where('job_schedule_id', 52381)->first(), 'Dry-run tidak menyimpan apa pun.');
+
+        $this->artisan('job-schedules:repair-sibling-visit-reports', ['job_number' => 'MARS-CSR/26-12/0001', '--apply' => true])
+            ->expectsOutputToContain('1 job sudah diisi')
+            ->assertSuccessful();
+
+        $this->assertSame('Ibu Mars', DB::table('job_reports')->where('job_schedule_id', 52381)->value('pic_name'));
+        $this->assertSame('Pak Toilet', DB::table('job_reports')->where('job_schedule_id', 52384)->value('pic_name'), 'Laporan milik saudara sendiri tidak ditimpa.');
+
+        $this->artisan('job-schedules:repair-sibling-visit-reports', ['--apply' => true])
+            ->expectsOutputToContain('Tidak ada job selesai')
+            ->assertSuccessful();
+    }
+
     public function test_web_done_without_any_visit_report_creates_nothing(): void
     {
         $this->completeScheduleRoomsFromWeb(52381);
