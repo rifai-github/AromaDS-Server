@@ -80,7 +80,22 @@ class Invoice extends Model
         'billing_group_id',
         'is_printed',
         'printed_at',
+        // Catatan #9: Invoice Range per invoice (bukan preferensi kontrak).
+        'invoice_range_mode',
+        'period_start_override',
+        'period_end_override',
     ];
+
+    /** Invoice Range yang menentukan Invoice Date (periode tetap periode kontrak). */
+    const RANGE_MODE_FIRST_SERVICE = 'first_service';
+
+    const RANGE_MODE_CONTRACT_DATE = 'contract_date';
+
+    /** Periode tampil = tanggal 1 s.d. akhir bulan Invoice Date. */
+    const RANGE_MODE_MONTHLY = 'monthly';
+
+    /** Periode tampil = period_start_override s.d. period_end_override yang diisi user. */
+    const RANGE_MODE_MANUAL = 'manual';
 
     // Status Constants
     const STATUS_DRAFT = 'draft';
@@ -106,6 +121,8 @@ class Invoice extends Model
     protected $casts = [
         'invoice_date' => 'date',
         'due_date' => 'date',
+        'period_start_override' => 'date',
+        'period_end_override' => 'date',
         'coretax_faktur_date' => 'date',
         'tax_obligation' => 'boolean',
         'ppn_exempt' => 'boolean',
@@ -281,13 +298,20 @@ class Invoice extends Model
             ]);
         }
 
+        // Catatan #30: feedback dari Master Option; dimuat hanya bila ada yang terisi.
+        $withFeedback = $this->invoiceFollowUps->filter(fn ($followUp) => ! empty($followUp->feedback_option_id));
+        if ($withFeedback->isNotEmpty()) {
+            $withFeedback->load('feedbackOption');
+        }
+
         foreach ($this->invoiceFollowUps as $followUp) {
+            $isFormFollowUp = $followUp->isInvoiceFollowUpForm();
             $timeline->push([
                 'source' => 'follow_up',
-                'type' => $followUp->follow_up_type,
-                'title' => 'Follow Up - '.$followUp->follow_up_type_label,
-                'notes' => $followUp->notes,
-                'status' => $followUp->status,
+                'type' => $followUp->follow_up_type ?: 'invoice_follow_up',
+                'title' => $isFormFollowUp ? 'Invoice Follow Up' : 'Follow Up - '.$followUp->follow_up_type_label,
+                'notes' => $isFormFollowUp ? $followUp->timelineNotes() : $followUp->notes,
+                'status' => $isFormFollowUp ? null : $followUp->status,
                 'icon' => $this->timelineIconForFollowUp($followUp->follow_up_type),
                 'color' => 'primary',
                 'performed_by' => $followUp->creator->name ?? 'System',
@@ -595,10 +619,51 @@ class Invoice extends Model
         ];
     }
 
+    /**
+     * Catatan #9: periode tampil khusus invoice ini (Invoice Range = Monthly Range / Input Manual).
+     * Monthly mengikuti Invoice Date saat ini (1 s.d. akhir bulan), Manual memakai isian user.
+     * Hanya untuk tampilan/printout; nilai sewa yang ditagih tidak berubah.
+     *
+     * @return array{start: \Illuminate\Support\Carbon, end: \Illuminate\Support\Carbon}|null
+     */
+    public function periodOverrideRange(): ?array
+    {
+        $mode = $this->invoice_range_mode;
+
+        if ($mode === self::RANGE_MODE_MONTHLY) {
+            $base = $this->invoice_date ?: $this->period_start_override;
+            if (! $base) {
+                return null;
+            }
+            $base = \Illuminate\Support\Carbon::parse($base);
+
+            return ['start' => $base->copy()->startOfMonth(), 'end' => $base->copy()->endOfMonth()->startOfDay()];
+        }
+
+        if ($mode === self::RANGE_MODE_MANUAL && $this->period_start_override && $this->period_end_override) {
+            return [
+                'start' => \Illuminate\Support\Carbon::parse($this->period_start_override),
+                'end' => \Illuminate\Support\Carbon::parse($this->period_end_override),
+            ];
+        }
+
+        return null;
+    }
+
     /** "5 dari 10 (range 1 November 2026 - 30 November 2026)"; fallback period_invoice mentah. */
     public function periodRangeText(): string
     {
+        $override = $this->periodOverrideRange();
         $summary = $this->periodSummary();
+
+        if ($override) {
+            $rangeText = $override['start']->format('j F Y').' - '.$override['end']->format('j F Y');
+
+            return $summary
+                ? $summary['seq'].' dari '.$summary['total'].' (range '.$rangeText.')'
+                : 'range '.$rangeText;
+        }
+
         if (! $summary) {
             return trim((string) $this->period_invoice) ?: '-';
         }
@@ -608,6 +673,73 @@ class Invoice extends Model
             : '';
 
         return $summary['seq'].' dari '.$summary['total'].$range;
+    }
+
+    /** Status yang tidak perlu di-follow up penagihannya (catatan #31). */
+    public const FOLLOW_UP_EXCLUDED_STATUSES = [self::STATUS_DRAFT, self::STATUS_PAID, self::STATUS_CANCELLED];
+
+    /**
+     * Catatan #31: invoice OUTSTANDING untuk menu Invoice - Follow Up = status bukan
+     * draft/paid/cancelled dan sisa tagihan > 0. Sisa = kolom outstanding (dijaga setiap hitung
+     * ulang / pembayaran, sama dengan BankReceiptService); bila kosong, grand_total - total_paid.
+     * Draft tidak ikut: belum terbit/terkirim ke customer, jadi belum ada yang ditagih.
+     */
+    public function scopeOutstandingForFollowUp($query)
+    {
+        return $query->whereNotIn('invoice_status', self::FOLLOW_UP_EXCLUDED_STATUSES)
+            ->whereRaw('COALESCE(outstanding, COALESCE(grand_total, 0) - COALESCE(total_paid, 0)) > 0');
+    }
+
+    public function getRemainingForFollowUpAttribute(): float
+    {
+        if ($this->outstanding !== null) {
+            return (float) $this->outstanding;
+        }
+
+        return max((float) ($this->grand_total ?? 0) - (float) ($this->total_paid ?? 0), 0);
+    }
+
+    /**
+     * Catatan #31 (aturan klien): umur invoice dihitung dari "Diterima Pada" (invoices.pada)
+     * bila terisi, selain itu dari Invoice Date.
+     */
+    public function agingStartDate(): ?\Illuminate\Support\Carbon
+    {
+        $start = $this->pada ?: $this->invoice_date;
+
+        return $start ? \Illuminate\Support\Carbon::parse($start)->startOfDay() : null;
+    }
+
+    /**
+     * Umur invoice dari agingStartDate() s.d. hari ini: hari, minggu (hari/7 dibulatkan ke bawah),
+     * bulan dan tahun kalender penuh. Contoh "45 hari / 6 minggu / 1 bulan / 0 tahun".
+     *
+     * @return array{start: ?\Illuminate\Support\Carbon, today: \Illuminate\Support\Carbon, source: ?string, days: int, weeks: int, months: int, years: int, text: string}
+     */
+    public function agingSummary($today = null): array
+    {
+        $today = ($today ? \Illuminate\Support\Carbon::parse($today) : \Illuminate\Support\Carbon::today())->startOfDay();
+        $start = $this->agingStartDate();
+
+        if (! $start || $start->gt($today)) {
+            $days = $weeks = $months = $years = 0;
+        } else {
+            $days = (int) $start->diffInDays($today);
+            $weeks = intdiv($days, 7);
+            $months = (int) $start->diffInMonths($today);
+            $years = (int) $start->diffInYears($today);
+        }
+
+        return [
+            'start' => $start,
+            'today' => $today,
+            'source' => $start ? ($this->pada ? 'Diterima Pada' : 'Invoice Date') : null,
+            'days' => $days,
+            'weeks' => $weeks,
+            'months' => $months,
+            'years' => $years,
+            'text' => "{$days} hari / {$weeks} minggu / {$months} bulan / {$years} tahun",
+        ];
     }
 
     public function getFormattedInvoiceDateWithMonthAttribute()

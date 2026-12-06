@@ -3,17 +3,181 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Http\Controllers\Controller;
+use App\Http\Traits\AccessControlFilterTrait;
 use App\Http\Traits\ColumnFilterTrait;
+use App\Models\Contract;
 use App\Models\Finance\InvoiceFollowUp;
 use App\Models\Finance\Invoice;
+use App\Models\MasterOption;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class InvoiceFollowUpController extends Controller
 {
-    use ColumnFilterTrait;
+    use AccessControlFilterTrait, ColumnFilterTrait;
+
+    /** Batas jumlah invoice yang ditampilkan per pencarian. */
+    private const SEARCH_LIMIT = 200;
+
+    /**
+     * Catatan #31: menu "Invoice - Follow Up" = halaman pencarian. Cari nama customer atau nomor
+     * invoice; hasilnya kontrak yang masih punya invoice OUTSTANDING (lihat
+     * Invoice::scopeOutstandingForFollowUp) beserta PIC kontrak, detail invoice, umur invoice, dan
+     * di bawahnya form Invoice Follow Up (partial yang sama dengan tab Activities detail invoice).
+     * Daftar CRUD lama pindah ke history().
+     */
     public function index(Request $request)
+    {
+        $customerSearch = trim((string) $request->input('customer'));
+        $invoiceSearch = trim((string) $request->input('invoice_number'));
+        $hasSearch = $customerSearch !== '' || $invoiceSearch !== '';
+
+        $groups = collect();
+        $invoiceChoices = [];
+        $truncated = false;
+
+        if ($hasSearch) {
+            $query = Invoice::query()
+                ->outstandingForFollowUp()
+                ->with([
+                    'customer:id,name',
+                    'billingGroup',
+                    'contract.customer:id,name',
+                    'contract.customerSigning1',
+                    'contract.customerSigning2',
+                    'contract.customerSigning3',
+                    'contract.customerSigning4',
+                    'invoiceFollowUps' => fn ($q) => $q->orderByDesc('follow_up_date')->orderByDesc('id'),
+                    'invoiceFollowUps.feedbackOption',
+                ]);
+
+            if ($customerSearch !== '') {
+                $query->whereHas('customer', fn ($q) => $q->where('name', 'like', '%'.$customerSearch.'%'));
+            }
+
+            if ($invoiceSearch !== '') {
+                $query->where('invoice_number', 'like', '%'.$invoiceSearch.'%');
+            }
+
+            // Hirarki data sama dengan daftar invoice: invoice milik user yang boleh dilihat atau
+            // kontraknya (pembuat/marketing), plus cabang dari Hirarki Data tipe Branch.
+            $this->applyContractRelatedAccessControlFilter($query, Auth::user(), 'contract', 'created_by', true);
+
+            $invoices = $query->orderBy('contract_number')->orderBy('invoice_date')->orderBy('id')
+                ->limit(self::SEARCH_LIMIT + 1)
+                ->get();
+
+            $truncated = $invoices->count() > self::SEARCH_LIMIT;
+            $invoices = $invoices->take(self::SEARCH_LIMIT);
+
+            $groups = self::groupOutstandingInvoices($invoices, User::currentCanSeePicInfo());
+            $invoiceChoices = $invoices->map(fn (Invoice $invoice) => [
+                'id' => $invoice->id,
+                'label' => $invoice->invoice_number.' - '.($invoice->customer->name ?? '-')
+                    .' - sisa '.currency_symbol().' '.number_format((float) $invoice->remaining_for_follow_up, 0, ',', '.'),
+                'received_by' => $invoice->diterima_oleh,
+            ])->values()->all();
+        }
+
+        $feedbackOptions = InvoiceFollowUp::feedbackOptions();
+        $canCreateFollowUp = (bool) (Auth::user()?->canPerform('finance.invoice-follow-ups.create')
+            || Auth::user()?->canPerform('invoice-follow-ups.create'));
+
+        return view('finance.invoice-follow-ups.search', compact(
+            'customerSearch', 'invoiceSearch', 'hasSearch', 'groups', 'invoiceChoices', 'truncated', 'feedbackOptions', 'canCreateFollowUp'
+        ));
+    }
+
+    /**
+     * Kelompokkan invoice outstanding per kontrak: PIC kontrak (TTD Customer 1-4, PIC Service,
+     * PIC Billing Group; email/telepon disamarkan tanpa izin "PIC Info"), daftar invoice, dan
+     * umur invoice.
+     */
+    public static function groupOutstandingInvoices(Collection $invoices, bool $canSeePicInfo, $today = null): Collection
+    {
+        return $invoices
+            ->groupBy(fn (Invoice $invoice) => $invoice->contract_number ?: '__no_contract__')
+            ->map(function (Collection $contractInvoices, $key) use ($canSeePicInfo, $today) {
+                $first = $contractInvoices->first();
+                $contract = $first->contract;
+
+                return [
+                    'contract_number' => $key === '__no_contract__' ? null : $key,
+                    'contract' => $contract,
+                    'customer_name' => $first->customer->name ?? $contract?->customer?->name ?? '-',
+                    'pics' => self::contractPicRows($contract, $contractInvoices, $canSeePicInfo),
+                    'total_remaining' => $contractInvoices->sum(fn (Invoice $invoice) => (float) $invoice->remaining_for_follow_up),
+                    'invoices' => $contractInvoices->map(fn (Invoice $invoice) => [
+                        'invoice' => $invoice,
+                        'remaining' => (float) $invoice->remaining_for_follow_up,
+                        'aging' => $invoice->agingSummary($today),
+                        'last_follow_up' => $invoice->invoiceFollowUps->first(),
+                    ])->values(),
+                ];
+            })
+            ->values();
+    }
+
+    /**
+     * @return array<int, array{role: string, name: string, position: ?string, email: ?string, phone: ?string}>
+     */
+    private static function contractPicRows(?Contract $contract, Collection $invoices, bool $canSeePicInfo): array
+    {
+        $mask = fn ($value) => blank($value) ? null : ($canSeePicInfo ? $value : User::PIC_INFO_HIDDEN_LABEL);
+        $rows = [];
+
+        if ($contract) {
+            foreach ([1, 2, 3, 4] as $index) {
+                $signer = $contract->{'customerSigning'.$index};
+                if (! $signer) {
+                    continue;
+                }
+                $rows[] = [
+                    'role' => 'TTD Customer '.$index,
+                    'name' => trim(($signer->salutation ? $signer->salutation.' ' : '').$signer->name),
+                    'position' => $signer->position,
+                    'email' => $mask($signer->email),
+                    'phone' => $mask($signer->phone),
+                ];
+            }
+
+            if (filled($contract->pic_service_email)) {
+                $rows[] = [
+                    'role' => 'PIC Service',
+                    'name' => '-',
+                    'position' => null,
+                    'email' => $mask($contract->pic_service_email),
+                    'phone' => null,
+                ];
+            }
+        }
+
+        // PIC finance dari Billing Group invoice (tanpa duplikat).
+        $invoices->pluck('billingGroup')->filter()->unique('id')->each(function ($group) use (&$rows, $mask) {
+            if (blank($group->pic_name) && blank($group->pic_email) && blank($group->pic_phone)) {
+                return;
+            }
+            $rows[] = [
+                'role' => 'PIC Billing Group'.(filled($group->billing_group_name ?? null) ? ' ('.$group->billing_group_name.')' : ''),
+                'name' => $group->pic_name ?: '-',
+                'position' => null,
+                'email' => $mask($group->pic_email),
+                'phone' => $mask($group->pic_phone),
+            ];
+        });
+
+        return $rows;
+    }
+
+    /**
+     * Daftar CRUD lama Invoice Follow Up (dulu halaman menu). Tetap bisa dibuka lewat tombol
+     * "Riwayat Follow Up" di halaman pencarian.
+     */
+    public function history(Request $request)
     {
         $query = InvoiceFollowUp::with(['invoice:id,invoice_number,customer_id', 'invoice.customer:id,name', 'creator:id,name', 'updater:id,name']);
 
@@ -372,40 +536,124 @@ class InvoiceFollowUpController extends Controller
         return view('finance.invoice-follow-ups.create-for-invoice', compact('invoice', 'followUpTypes', 'statuses'));
     }
 
+    /**
+     * Simpan follow up untuk satu invoice.
+     *
+     * Catatan #30/#31: dipakai form "Invoice Follow Up" (modal tab Activities dan halaman menu
+     * Invoice - Follow Up) dengan isian Tanggal Follow Up, Diterima Oleh, Feedback (Master Option
+     * "Invoice Follow Up Feedback"), Aktivitas dan Target Date; balasan JSON untuk modal.
+     * Form lama create-for-invoice (Tipe + Status) tetap diterima.
+     */
     public function storeForInvoice(Request $request, $invoiceId)
     {
+        $wantsJson = $request->expectsJson() || $request->ajax();
+        $invoice = Invoice::find($invoiceId);
+
+        if (! $invoice) {
+            if ($wantsJson) {
+                return response()->json(['success' => false, 'message' => 'Invoice tidak ditemukan.'], 404);
+            }
+            abort(404);
+        }
+
+        $feedbackMasterOptionId = MasterOption::where('name', InvoiceFollowUp::FEEDBACK_MASTER_OPTION)->value('id');
+
         $validator = Validator::make($request->all(), [
             'follow_up_date' => 'required|date',
-            'follow_up_type' => 'required|in:email,phone,visit,letter',
+            'received_by' => 'nullable|string|max:255',
+            'feedback_option_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('option_details', 'id')->where(function ($query) use ($feedbackMasterOptionId) {
+                    $query->where('master_option_id', $feedbackMasterOptionId ?? 0)->whereNull('deleted_at');
+                }),
+            ],
             'notes' => 'required|string',
-            'status' => 'required|in:pending,completed,cancelled',
+            'target_date' => 'nullable|date|after_or_equal:follow_up_date',
+            'follow_up_type' => 'nullable|in:email,phone,visit,letter',
+            'status' => 'nullable|in:pending,completed,cancelled',
+        ], [
+            'follow_up_date.required' => 'Tanggal Follow Up wajib diisi.',
+            'follow_up_date.date' => 'Tanggal Follow Up tidak valid.',
+            'received_by.max' => 'Diterima Oleh maksimal 255 karakter.',
+            'feedback_option_id.exists' => 'Feedback tidak ada di Master Option "Invoice Follow Up Feedback".',
+            'feedback_option_id.integer' => 'Feedback tidak valid.',
+            'notes.required' => 'Aktivitas wajib diisi.',
+            'target_date.date' => 'Target Date tidak valid.',
+            'target_date.after_or_equal' => 'Target Date tidak boleh sebelum Tanggal Follow Up.',
         ]);
 
         if ($validator->fails()) {
+            if ($wantsJson) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $validator->errors()->first(),
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
             return redirect()->back()
                 ->withErrors($validator)
                 ->withInput();
         }
 
         try {
-            $followUp = InvoiceFollowUp::create([
-                'invoice_id' => $invoiceId,
+            $values = [
+                'invoice_id' => $invoice->id,
                 'follow_up_date' => $request->follow_up_date,
-                'follow_up_type' => $request->follow_up_type,
+                'follow_up_type' => $request->filled('follow_up_type') ? $request->follow_up_type : null,
                 'notes' => $request->notes,
-                'status' => $request->status,
+                'status' => $request->filled('status') ? $request->status : 'pending',
                 'created_by' => auth()->id(),
-            ]);
+            ];
 
-            $followUp->invoice?->logActivity(
-                'updated',
-                'Invoice follow up created' . "\n" . $this->formatFollowUpLogNotes($followUp),
-                auth()->id()
-            );
+            $isLegacyForm = $request->filled('follow_up_type');
+            if (! $isLegacyForm) {
+                $values['received_by'] = $request->filled('received_by') ? trim((string) $request->received_by) : null;
+                $values['feedback_option_id'] = $request->filled('feedback_option_id') ? (int) $request->feedback_option_id : null;
+                $values['target_date'] = $request->filled('target_date') ? $request->target_date : null;
+            }
 
-            return redirect()->route('finance.invoices.show', $invoiceId)
+            $followUp = InvoiceFollowUp::create($values);
+
+            // Form lama mencatat log aktivitas terpisah. Form baru tidak: baris follow up sendiri
+            // sudah tampil di timeline tab Activities (dengan pembuat & waktunya), jadi log
+            // tambahan hanya membuat entri ganda.
+            if ($isLegacyForm) {
+                $invoice->logActivity(
+                    'updated',
+                    'Invoice follow up created' . "\n" . $this->formatFollowUpLogNotes($followUp),
+                    auth()->id()
+                );
+            }
+
+            if ($wantsJson) {
+                $followUp->refresh();
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Invoice Follow Up tersimpan.',
+                    'data' => $followUp,
+                    'timeline_item' => [
+                        'title' => $followUp->isInvoiceFollowUpForm() ? 'Invoice Follow Up' : 'Follow Up - ' . $followUp->follow_up_type_label,
+                        'notes' => $followUp->isInvoiceFollowUpForm() ? $followUp->timelineNotes() : $followUp->notes,
+                        'performed_by' => auth()->user()->name ?? 'System',
+                        'date' => optional($followUp->created_at)->format('d/M/Y'),
+                        'datetime' => optional($followUp->created_at)->format('d/M/Y H:i'),
+                    ],
+                ]);
+            }
+
+            return redirect()->route('finance.invoices.show', $invoice->id)
                 ->with('success', 'Invoice follow up created successfully.');
         } catch (\Exception $e) {
+            if ($wantsJson) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Gagal menyimpan follow up: ' . $e->getMessage(),
+                ], 500);
+            }
+
             return redirect()->back()
                 ->with('error', 'Error creating invoice follow up: ' . $e->getMessage())
                 ->withInput();

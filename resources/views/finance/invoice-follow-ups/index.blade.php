@@ -12,9 +12,14 @@
         <!-- Header -->
         <div class="flex flex-row justify-between items-center w-full bg-white rounded-t-[10px] p-4">
             <div class="flex flex-row justify-start items-center w-full">
-                <h1 class="text-xl font-semibold text-[#214589]">Invoice Follow Ups</h1>
+                <h1 class="text-xl font-semibold text-[#214589]">Riwayat Invoice Follow Up</h1>
             </div>
-            <button class="btn btn-primary" onclick="openCreateModal()">
+            {{-- Catatan #31: halaman menu kini pencarian invoice outstanding; daftar ini = riwayat. --}}
+            <a href="{{ route('finance.invoice-follow-ups.index') }}" class="btn btn-outline-primary me-2 text-nowrap">
+                <i class="fas fa-search"></i>
+                <span>Cari Invoice Outstanding</span>
+            </a>
+            <button class="btn btn-primary text-nowrap" onclick="openCreateModal()">
                 <i class="fas fa-plus"></i>
                 <span>Create Follow Up</span>
             </button>

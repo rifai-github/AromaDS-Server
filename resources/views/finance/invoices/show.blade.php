@@ -314,7 +314,7 @@
                                     </div>
                                     <div class="invoice-field">
                                         <div class="invoice-field-label">Invoice Period</div>
-                                        <div class="invoice-field-value">{{ $invoice->periodRangeText() }}</div>
+                                        <div class="invoice-field-value" id="invoicePeriodText">{{ $invoice->periodRangeText() }}</div>
                                     </div>
                                     {{-- UAT 24 Nov 2026: dua isian - Invoice Date (tanggal terbit) dan Invoice Range
                                          (aturan tanggal). Tidak ada yang tersimpan otomatis: semua lewat tombol SAVE. --}}
@@ -325,7 +325,7 @@
                                                 <input type="date" id="invoiceDateInput" class="form-control form-control-sm" style="max-width: 200px;"
                                                        value="{{ $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : '' }}"
                                                        data-saved="{{ $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : '' }}">
-                                                <small class="text-muted d-block">Tanggal terbit invoice. Bisa diubah bila Invoice Range = Manual Input.</small>
+                                                <small class="text-muted d-block">Tanggal terbit invoice. Terkunci bila Invoice Range = First Service / Contract Date.</small>
                                             @else
                                                 <span class="fw-bold text-dark">{{ $invoice->invoice_date ? $invoice->invoice_date->format('j F Y') : '-' }}</span>
                                             @endif
@@ -335,36 +335,56 @@
                                         <div class="invoice-field-label">Invoice Range</div>
                                         <div class="invoice-field-value">
                                             @if($invoice->invoice_status === 'draft')
+                                                {{-- Catatan #9: Invoice Range hanya untuk invoice ini (tidak menulis preferensi kontrak). --}}
+                                                @php
+                                                    $savedRangeMode = $invoice->invoice_range_mode ?: 'contract_period';
+                                                @endphp
                                                 <select id="invoiceDatePreference" class="form-select form-select-sm" style="min-width: 250px;"
-                                                        data-saved="{{ $invoice->contract->invoice_date_preference ?? 'manual' }}">
-                                                    <option value="" disabled>Pilih aturan tanggal</option>
-                                                            
+                                                        data-saved="{{ $savedRangeMode }}">
+                                                    <option value="contract_period" {{ $savedRangeMode === 'contract_period' ? 'selected' : '' }}>Sesuai Periode Kontrak</option>
+
                                                             @if(isset($dateOptions['first_service']))
-                                                                <option value="first_service" data-date="{{ $dateOptions['first_service']['date'] }}" {{ ($invoice->contract->invoice_date_preference ?? '') === 'first_service' ? 'selected' : '' }}>
+                                                                <option value="first_service" data-date="{{ $dateOptions['first_service']['date'] }}" {{ $savedRangeMode === 'first_service' ? 'selected' : '' }}>
                                                                     {{ $dateOptions['first_service']['label'] }}
                                                                 </option>
                                                             @endif
 
                                                             @if(isset($dateOptions['contract_date']))
-                                                                <option value="contract_date" data-date="{{ $dateOptions['contract_date']['date'] }}" {{ ($invoice->contract->invoice_date_preference ?? '') === 'contract_date' ? 'selected' : '' }}>
+                                                                <option value="contract_date" data-date="{{ $dateOptions['contract_date']['date'] }}" {{ $savedRangeMode === 'contract_date' ? 'selected' : '' }}>
                                                                     {{ $dateOptions['contract_date']['label'] }}
                                                                 </option>
                                                             @endif
 
-                                                            @if(isset($dateOptions['end_of_month']))
-                                                                <option value="end_of_month" data-date="{{ $dateOptions['end_of_month']['date'] }}" {{ ($invoice->contract->invoice_date_preference ?? '') === 'end_of_month' ? 'selected' : '' }}>
-                                                                    {{ $dateOptions['end_of_month']['label'] }}
+                                                            @if(isset($dateOptions['monthly']))
+                                                                <option value="monthly" {{ $savedRangeMode === 'monthly' ? 'selected' : '' }}>
+                                                                    {{ $dateOptions['monthly']['label'] }}
                                                                 </option>
                                                             @endif
 
-                                                            <option value="manual" {{ ($invoice->contract->invoice_date_preference ?? 'manual') === 'manual' ? 'selected' : '' }}>Manual Input</option>
+                                                            <option value="manual" {{ $savedRangeMode === 'manual' ? 'selected' : '' }}>Input Manual</option>
                                                 </select>
+                                                <div id="invoicePeriodManualFields" class="d-flex gap-2 mt-2 {{ $savedRangeMode === 'manual' ? '' : 'd-none' }}">
+                                                    <div>
+                                                        <label for="invoicePeriodStart" class="small text-muted mb-0">Periode Mulai</label>
+                                                        <input type="date" id="invoicePeriodStart" class="form-control form-control-sm"
+                                                               value="{{ $invoice->period_start_override ? $invoice->period_start_override->format('Y-m-d') : '' }}"
+                                                               data-saved="{{ $savedRangeMode === 'manual' && $invoice->period_start_override ? $invoice->period_start_override->format('Y-m-d') : '' }}">
+                                                    </div>
+                                                    <div>
+                                                        <label for="invoicePeriodEnd" class="small text-muted mb-0">Periode Akhir</label>
+                                                        <input type="date" id="invoicePeriodEnd" class="form-control form-control-sm"
+                                                               value="{{ $invoice->period_end_override ? $invoice->period_end_override->format('Y-m-d') : '' }}"
+                                                               data-saved="{{ $savedRangeMode === 'manual' && $invoice->period_end_override ? $invoice->period_end_override->format('Y-m-d') : '' }}">
+                                                    </div>
+                                                </div>
+                                                <small id="invoicePeriodPreview" class="text-muted d-block"></small>
+                                                <small class="text-muted d-block">Hanya untuk invoice ini (tampilan &amp; printout). Nilai sewa tidak dihitung ulang.</small>
                                                 <small id="invoiceDateUnsaved" class="text-warning d-none">Belum disimpan - tekan SAVE.</small>
                                             @else
                                                 @php
-                                                    $rangeRuleLabels = ['first_service' => 'First Service', 'contract_date' => 'Contract Date', 'end_of_month' => 'Monthly Range', 'manual' => 'Manual Input'];
+                                                    $rangeRuleLabels = ['first_service' => 'First Service', 'contract_date' => 'Contract Date', 'monthly' => 'Monthly Range', 'manual' => 'Input Manual'];
                                                 @endphp
-                                                {{ $rangeRuleLabels[$invoice->contract->invoice_date_preference ?? 'manual'] ?? '-' }}
+                                                {{ $rangeRuleLabels[$invoice->invoice_range_mode ?? ''] ?? 'Sesuai Periode Kontrak' }}
                                             @endif
                                         </div>
                                     </div>
@@ -875,6 +895,14 @@
 
                 <!-- Tab 6: ACTIVITIES -->
                 <div class="tab-pane fade" id="activities" role="tabpanel">
+                    {{-- Catatan #30: tombol Invoice Follow Up (form bersama dengan menu Invoice - Follow Up). --}}
+                    @if(auth()->user()?->canPerform('finance.invoice-follow-ups.create') || auth()->user()?->canPerform('invoice-follow-ups.create'))
+                    <div class="d-flex justify-content-end px-3 pt-3">
+                        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#invoiceFollowUpModal">
+                            <i class="fas fa-phone-volume me-1"></i> Invoice Follow Up
+                        </button>
+                    </div>
+                    @endif
                     <div class="timeline p-3">
                         @forelse($invoice->activity_timeline as $activity)
                         <div class="activity-item d-flex gap-3 mb-4 pb-4 border-bottom">
@@ -909,7 +937,7 @@
                             </div>
                         </div>
                         @empty
-                        <div class="text-center py-5">
+                        <div class="text-center py-5 js-timeline-empty">
                             <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
                             <p class="text-muted">Belum ada aktivitas untuk invoice ini.</p>
                         </div>
@@ -1025,6 +1053,27 @@
 
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- Invoice Follow Up Modal (catatan #30) -->
+@if(auth()->user()?->canPerform('finance.invoice-follow-ups.create') || auth()->user()?->canPerform('invoice-follow-ups.create'))
+<div class="modal fade" id="invoiceFollowUpModal" tabindex="-1" aria-labelledby="invoiceFollowUpModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="invoiceFollowUpModalLabel">Invoice Follow Up - {{ $invoice->invoice_number }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                @include('finance.invoice-follow-ups.partials.follow-up-form', [
+                    'formId' => 'invoiceFollowUpForm',
+                    'invoice' => $invoice,
+                    'successMode' => 'timeline',
+                ])
+            </div>
+        </div>
+    </div>
+</div>
+@endif
 
 <!-- Add New File Modal -->
 <div class="modal fade" id="addFileModal" tabindex="-1" aria-labelledby="addFileModalLabel" aria-hidden="true">
@@ -1604,22 +1653,56 @@ $(document).ready(function() {
     const dateInput = $('#invoiceDateInput');
 
     if (datePrefSelect.length) {
+        // Catatan #9: Invoice Range hanya untuk invoice ini. First Service / Contract Date mengunci
+        // Invoice Date ke tanggal kontrak; Monthly Range & Input Manual hanya mengubah periode tampil.
+        const periodStartInput = $('#invoicePeriodStart');
+        const periodEndInput = $('#invoicePeriodEnd');
+        const monthNamesId = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+        function formatRangeDate(date) {
+            return date.getDate() + ' ' + monthNamesId[date.getMonth()] + ' ' + date.getFullYear();
+        }
+
+        function updatePeriodPreview() {
+            const pref = datePrefSelect.val();
+            let text = '';
+            if (pref === 'monthly' && dateInput.val()) {
+                const parts = dateInput.val().split('-').map(Number);
+                const start = new Date(parts[0], parts[1] - 1, 1);
+                const end = new Date(parts[0], parts[1], 0);
+                text = 'Periode tampil: ' + formatRangeDate(start) + ' - ' + formatRangeDate(end);
+            } else if (pref === 'manual' && periodStartInput.val() && periodEndInput.val()) {
+                const s = periodStartInput.val().split('-').map(Number);
+                const e = periodEndInput.val().split('-').map(Number);
+                text = 'Periode tampil: ' + formatRangeDate(new Date(s[0], s[1] - 1, s[2])) + ' - ' + formatRangeDate(new Date(e[0], e[1] - 1, e[2]));
+            }
+            $('#invoicePeriodPreview').text(text);
+        }
+
         function syncDateInputWithRange() {
             const pref = datePrefSelect.val();
             const dateVal = datePrefSelect.find('option:selected').data('date');
-            if (pref === 'manual') {
-                dateInput.prop('readonly', false);
-            } else {
+            $('#invoicePeriodManualFields').toggleClass('d-none', pref !== 'manual');
+            if (pref === 'first_service' || pref === 'contract_date') {
                 if (dateVal) {
                     dateInput.val(dateVal);
                 }
                 dateInput.prop('readonly', true);
+            } else {
+                dateInput.prop('readonly', false);
             }
+            updatePeriodPreview();
         }
 
         function dateIsDirty() {
-            return (datePrefSelect.val() || '') !== String(datePrefSelect.data('saved') || '')
-                || (dateInput.val() || '') !== String(dateInput.data('saved') || '');
+            const pref = datePrefSelect.val() || '';
+            const periodDirty = pref === 'manual' && (
+                (periodStartInput.val() || '') !== String(periodStartInput.data('saved') || '')
+                || (periodEndInput.val() || '') !== String(periodEndInput.data('saved') || '')
+            );
+            return pref !== String(datePrefSelect.data('saved') || '')
+                || (dateInput.val() || '') !== String(dateInput.data('saved') || '')
+                || periodDirty;
         }
 
         function markDateDirty() {
@@ -1636,7 +1719,14 @@ $(document).ready(function() {
             syncDateInputWithRange();
             markDateDirty();
         });
-        dateInput.on('change', markDateDirty);
+        dateInput.on('change', function() {
+            updatePeriodPreview();
+            markDateDirty();
+        });
+        periodStartInput.add(periodEndInput).on('change', function() {
+            updatePeriodPreview();
+            markDateDirty();
+        });
 
         // Returns true when the page should reload (due date is recalculated server-side).
         window.invoiceSavePendingDate = function() {
@@ -1646,9 +1736,25 @@ $(document).ready(function() {
 
             const preference = datePrefSelect.val();
             const manualDate = dateInput.val();
-            if (!preference || (preference === 'manual' && !manualDate)) {
-                showNotification('error', 'Lengkapi Invoice Date untuk Manual Input.');
+            const periodStart = periodStartInput.val();
+            const periodEnd = periodEndInput.val();
+            if (!preference) {
+                showNotification('error', 'Pilih Invoice Range.');
+                return Promise.reject(new Error('missing range'));
+            }
+            if (preference !== 'first_service' && preference !== 'contract_date' && !manualDate) {
+                showNotification('error', 'Lengkapi Invoice Date.');
                 return Promise.reject(new Error('missing date'));
+            }
+            if (preference === 'manual') {
+                if (!periodStart || !periodEnd) {
+                    showNotification('error', 'Lengkapi Periode Mulai dan Periode Akhir untuk Input Manual.');
+                    return Promise.reject(new Error('missing period'));
+                }
+                if (periodEnd < periodStart) {
+                    showNotification('error', 'Periode Akhir tidak boleh sebelum Periode Mulai.');
+                    return Promise.reject(new Error('invalid period'));
+                }
             }
 
             return new Promise(function(resolve, reject) {
@@ -1658,12 +1764,19 @@ $(document).ready(function() {
                     data: {
                         _token: "{{ csrf_token() }}",
                         preference: preference,
-                        manual_date: manualDate
+                        manual_date: manualDate,
+                        period_start: preference === 'manual' ? periodStart : '',
+                        period_end: preference === 'manual' ? periodEnd : ''
                     },
                     success: function(response) {
                         if (response.success) {
                             datePrefSelect.data('saved', preference);
                             dateInput.data('saved', response.new_date || manualDate);
+                            periodStartInput.data('saved', preference === 'manual' ? periodStart : '');
+                            periodEndInput.data('saved', preference === 'manual' ? periodEnd : '');
+                            if (response.period_text) {
+                                $('#invoicePeriodText').text(response.period_text);
+                            }
                             $('#invoiceDateUnsaved').addClass('d-none');
                             resolve(true);
                         } else {

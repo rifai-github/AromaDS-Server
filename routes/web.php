@@ -967,6 +967,8 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::get('invoice-follow-ups/invoice/{invoiceId}', [InvoiceFollowUpController::class, 'getInvoiceFollowUps'])->name('invoice-follow-ups.get-by-invoice')->middleware('permission:invoice-follow-ups.view,finance.invoice-follow-ups.view');
         Route::get('invoice-follow-ups/create-for-invoice/{invoiceId}', [InvoiceFollowUpController::class, 'createForInvoice'])->name('invoice-follow-ups.create-for-invoice')->middleware('permission:invoice-follow-ups.create,finance.invoice-follow-ups.create');
         Route::post('invoice-follow-ups/store-for-invoice/{invoiceId}', [InvoiceFollowUpController::class, 'storeForInvoice'])->name('invoice-follow-ups.store-for-invoice')->middleware('permission:invoice-follow-ups.create,finance.invoice-follow-ups.create');
+        // Catatan #31: index = halaman pencarian invoice outstanding; daftar CRUD lama pindah ke sini.
+        Route::get('invoice-follow-ups-history', [InvoiceFollowUpController::class, 'history'])->name('invoice-follow-ups.history')->middleware('permission:invoice-follow-ups.view,finance.invoice-follow-ups.view');
 
         // Invoice Forms routes
         Route::resource('invoice-forms', InvoiceFormController::class)->middleware('permission:finance.invoice-forms.view');

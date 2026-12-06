@@ -732,23 +732,17 @@ class InvoiceController extends Controller
                     'date' => $contractDate->format('Y-m-d'),
                 ];
             }
+        }
 
-            // 3. Monthly Range (formerly End of Month)
-            // For End of Month, we need a base date.
-            // If invoice has a date, use it. If not, use Today.
-            $baseDate = $invoice->invoice_date ?? now();
-            $endOfMonthDate = $contract->calculateInvoiceDate('end_of_month', null, $baseDate);
-
-            if ($endOfMonthDate) {
-                $startOfMonth = $endOfMonthDate->copy()->startOfMonth();
-                $rangeLabel = $startOfMonth->format('d M Y').' - '.$endOfMonthDate->format('d M Y');
-
-                $dateOptions['end_of_month'] = [
-                    'label' => $rangeLabel.' (Monthly Range)',
-                    'value' => 'end_of_month',
-                    'date' => $endOfMonthDate->format('Y-m-d'),
-                ];
-            }
+        // 3. Monthly Range (catatan #9): periode tampil invoice ini = 1 s.d. akhir bulan Invoice Date.
+        // Invoice Date tidak diubah; label di layar ikut Invoice Date yang sedang diisi (JS).
+        if ($invoice->invoice_status === 'draft') {
+            $baseDate = Carbon::parse($invoice->invoice_date ?? now());
+            $dateOptions['monthly'] = [
+                'label' => $baseDate->copy()->startOfMonth()->format('d M Y').' - '.$baseDate->copy()->endOfMonth()->format('d M Y').' (Monthly Range)',
+                'value' => 'monthly',
+                'date' => null,
+            ];
         }
 
         return view('finance.invoices.show', compact('invoice', 'files', 'dateOptions', 'regenerationContext'));
@@ -2759,44 +2753,128 @@ class InvoiceController extends Controller
         }
     }
 
+    /**
+     * Invoice Date + Invoice Range dari tombol SAVE detail invoice.
+     *
+     * Catatan #9 (jawaban klien: "Hanya tanggal itu saja dan hanya invoice itu aja"): pilihan ini
+     * hanya berlaku untuk invoice ini. contracts.invoice_date_preference (dipakai auto-generate
+     * invoice) TIDAK lagi ditulis dari sini.
+     * - contract_period: periode tampil = periode kontrak (override dihapus);
+     * - first_service / contract_date: Invoice Date diambil dari kontrak (hanya dibaca);
+     * - monthly: periode tampil = 1 s.d. akhir bulan Invoice Date;
+     * - manual: periode tampil = Periode Mulai s.d. Periode Akhir yang diisi user.
+     * Hanya tampilan/printout; nilai sewa yang ditagih tidak dihitung ulang.
+     */
     public function updateDatePreference(Request $request, $id)
     {
         $invoice = Invoice::findOrFail($id);
-        $contract = $invoice->contract;
 
-        if (! $contract) {
-            return response()->json(['success' => false, 'message' => 'Contract not found']);
+        if ($invoice->invoice_status !== Invoice::STATUS_DRAFT) {
+            return response()->json(['success' => false, 'message' => 'Invoice Date dan Invoice Range hanya bisa diubah saat invoice masih draft.'], 422);
+        }
+
+        // 'end_of_month' = nilai lama dropdown untuk Monthly Range.
+        if ($request->input('preference') === 'end_of_month') {
+            $request->merge(['preference' => Invoice::RANGE_MODE_MONTHLY]);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'preference' => 'required|in:contract_period,first_service,contract_date,monthly,manual',
+            'manual_date' => 'nullable|date',
+            'period_start' => 'nullable|required_if:preference,manual|date',
+            'period_end' => 'nullable|required_if:preference,manual|date|after_or_equal:period_start',
+        ], [
+            'preference.required' => 'Pilih Invoice Range.',
+            'preference.in' => 'Invoice Range tidak dikenal.',
+            'manual_date.date' => 'Invoice Date tidak valid.',
+            'period_start.required_if' => 'Isi Periode Mulai untuk Input Manual.',
+            'period_end.required_if' => 'Isi Periode Akhir untuk Input Manual.',
+            'period_start.date' => 'Periode Mulai tidak valid.',
+            'period_end.date' => 'Periode Akhir tidak valid.',
+            'period_end.after_or_equal' => 'Periode Akhir tidak boleh sebelum Periode Mulai.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
         }
 
         $preference = $request->input('preference');
         $manualDate = $request->input('manual_date') ?? $request->input('custom_date');
+        $contract = $invoice->contract ?: $invoice->contractById;
 
-        // Update Contract Preference
-        $contract->update(['invoice_date_preference' => $preference]);
-
-        // Calculate New Date using Contract method
-        $newDate = $contract->calculateInvoiceDate($preference, $manualDate, $invoice->invoice_date);
-
-        if ($newDate) {
-            $invoice->invoice_date = $newDate;
-
-            // Update Due Date based on contract terms
-            $term = (int) ($contract->term_of_payment ?? 30);
-            if ($term <= 0) {
-                $term = 30;
-            }
-            $invoice->due_date = $newDate->copy()->addDays($term);
-
-            $invoice->save();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Invoice date preference updated.',
-                'new_date' => $newDate->format('Y-m-d'),
-            ]);
+        if (in_array($preference, [Invoice::RANGE_MODE_FIRST_SERVICE, Invoice::RANGE_MODE_CONTRACT_DATE], true)) {
+            // Hanya membaca tanggal dari kontrak; preferensi kontrak tidak diubah.
+            $newDate = $contract ? $contract->calculateInvoiceDate($preference, null, $invoice->invoice_date) : null;
+        } else {
+            $newDate = filled($manualDate) ? Carbon::parse($manualDate) : $invoice->invoice_date;
         }
 
-        return response()->json(['success' => false, 'message' => 'Could not calculate a valid date based on preference.']);
+        if (! $newDate) {
+            return response()->json(['success' => false, 'message' => 'Invoice Date tidak bisa ditentukan dari Invoice Range yang dipilih.'], 422);
+        }
+
+        $newDate = Carbon::parse($newDate)->startOfDay();
+        $oldDate = $invoice->invoice_date ? Carbon::parse($invoice->invoice_date)->startOfDay() : null;
+        $dateChanged = ! $oldDate || ! $oldDate->equalTo($newDate);
+
+        $invoice->invoice_range_mode = $preference === 'contract_period' ? null : $preference;
+        $invoice->period_start_override = null;
+        $invoice->period_end_override = null;
+
+        if ($preference === Invoice::RANGE_MODE_MONTHLY) {
+            $invoice->period_start_override = $newDate->copy()->startOfMonth()->toDateString();
+            $invoice->period_end_override = $newDate->copy()->endOfMonth()->toDateString();
+        } elseif ($preference === Invoice::RANGE_MODE_MANUAL) {
+            $invoice->period_start_override = Carbon::parse($request->input('period_start'))->toDateString();
+            $invoice->period_end_override = Carbon::parse($request->input('period_end'))->toDateString();
+        }
+
+        if ($dateChanged) {
+            $invoice->invoice_date = $newDate;
+
+            // Due Date ikut bergeser hanya bila Invoice Date berubah.
+            if ($contract) {
+                $term = (int) ($contract->term_of_payment ?? 30);
+                if ($term <= 0) {
+                    $term = 30;
+                }
+                $invoice->due_date = $newDate->copy()->addDays($term);
+            } elseif ($oldDate && $invoice->due_date) {
+                $invoice->due_date = $newDate->copy()->addDays($oldDate->diffInDays(Carbon::parse($invoice->due_date)->startOfDay(), false));
+            }
+        }
+
+        $invoice->save();
+
+        $invoice->logActivity(
+            'updated',
+            'Invoice Range: '.$this->invoiceRangeModeLabel($invoice->invoice_range_mode)
+                ."\nInvoice Date: ".$newDate->format('d/M/Y')
+                ."\nInvoice Period: ".$invoice->periodRangeText(),
+            Auth::id()
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Invoice Date dan Invoice Range tersimpan.',
+            'new_date' => $newDate->format('Y-m-d'),
+            'range_mode' => $invoice->invoice_range_mode ?? 'contract_period',
+            'period_text' => $invoice->periodRangeText(),
+        ]);
+    }
+
+    private function invoiceRangeModeLabel(?string $mode): string
+    {
+        return [
+            Invoice::RANGE_MODE_FIRST_SERVICE => 'First Service',
+            Invoice::RANGE_MODE_CONTRACT_DATE => 'Contract Date',
+            Invoice::RANGE_MODE_MONTHLY => 'Monthly Range',
+            Invoice::RANGE_MODE_MANUAL => 'Input Manual',
+        ][$mode] ?? 'Sesuai Periode Kontrak';
     }
 
     /**

@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use App\Http\Traits\AutoFilterable;
+use App\Models\MasterOption;
+use App\Models\OptionDetail;
 use App\Models\User;
 use App\Models\Finance\Invoice;
 use Carbon\Carbon;
@@ -20,18 +22,74 @@ class InvoiceFollowUp extends Model
         'follow_up_type',
         'notes',
         'status',
+        // Catatan #30: form "Invoice Follow Up".
+        'received_by',
+        'feedback_option_id',
+        'target_date',
         'created_by',
         'updated_by',
     ];
 
     protected $casts = [
         'follow_up_date' => 'date',
+        'target_date' => 'date',
     ];
+
+    /** Master Option berisi pilihan Feedback (di-seed migration 2026_12_06_200002). */
+    public const FEEDBACK_MASTER_OPTION = 'Invoice Follow Up Feedback';
+
+    /**
+     * Pilihan Feedback aktif dari Master Option "Invoice Follow Up Feedback".
+     *
+     * @return \Illuminate\Support\Collection<int, OptionDetail>
+     */
+    public static function feedbackOptions()
+    {
+        $masterOption = MasterOption::where('name', self::FEEDBACK_MASTER_OPTION)->first();
+
+        return $masterOption
+            ? $masterOption->optionDetails()->where('is_active', true)->orderBy('id')->get(['id', 'option_name', 'label'])
+            : collect();
+    }
 
     // Relationships
     public function invoice()
     {
         return $this->belongsTo(Invoice::class);
+    }
+
+    public function feedbackOption()
+    {
+        return $this->belongsTo(OptionDetail::class, 'feedback_option_id');
+    }
+
+    /** Baris dari form baru (tanpa Tipe lama email/phone/visit/letter). */
+    public function isInvoiceFollowUpForm(): bool
+    {
+        return empty($this->follow_up_type);
+    }
+
+    public function getFeedbackLabelAttribute(): ?string
+    {
+        if (empty($this->feedback_option_id)) {
+            return null;
+        }
+
+        $option = $this->feedbackOption;
+
+        return $option ? ($option->label ?: $option->option_name) : null;
+    }
+
+    /** Isi catatan di timeline tab Activities. */
+    public function timelineNotes(): string
+    {
+        return collect([
+            'Tanggal Follow Up: '.(optional($this->follow_up_date)->format('d/M/Y') ?? '-'),
+            'Diterima Oleh: '.($this->received_by ?: '-'),
+            'Feedback: '.($this->feedback_label ?: '-'),
+            'Aktivitas: '.($this->notes ?: '-'),
+            'Target Date: '.(optional($this->target_date)->format('d/M/Y') ?? '-'),
+        ])->implode("\n");
     }
 
     public function creator()
@@ -107,7 +165,7 @@ class InvoiceFollowUp extends Model
             'letter' => 'Letter',
         ];
 
-        return $labels[$this->follow_up_type] ?? ucfirst($this->follow_up_type);
+        return $labels[$this->follow_up_type] ?? ucfirst((string) $this->follow_up_type);
     }
 
     public function getFormattedDateAttribute()
