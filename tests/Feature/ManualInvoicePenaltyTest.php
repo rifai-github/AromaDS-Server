@@ -21,7 +21,8 @@ class ManualInvoicePenaltyTest extends TestCase
         $this->assertStringContainsString("'billing_group_id' => \$billingGroup?->id,", $controller);
         $this->assertStringContainsString("if (\$ppnExempt) {", $controller);
         // Semua jalur hitung ulang memakai tanda tanpa PPN yang tersimpan.
-        $this->assertSame(5, substr_count($controller, '(bool) $invoice->ppn_exempt'));
+        // (Item 10 Des 2026: + pratinjau diskon rental previewRentalDiscounts = 6 jalur.)
+        $this->assertSame(6, substr_count($controller, '(bool) $invoice->ppn_exempt'));
         $this->assertStringContainsString('name="ppn_exempt" id="ppn_exempt"', $view);
         $this->assertStringContainsString('name="billing_group_id" id="billing_group_id"', $view);
         $this->assertStringContainsString("Route::get('invoices/customer-billing-groups'", $routes);

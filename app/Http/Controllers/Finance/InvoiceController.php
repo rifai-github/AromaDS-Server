@@ -767,8 +767,11 @@ class InvoiceController extends Controller
             $invoice->load('invoiceFiles.creator');
         }
 
+        // Kept aside until the source files are known: see the dedupe at the end.
+        $invoiceFileRows = collect();
+
         foreach ($invoice->invoiceFiles as $f) {
-            $allFiles->push((object) [
+            $invoiceFileRows->push((object) [
                 'id' => 'inv-'.$f->id,
                 'invoice_number' => $invoice->invoice_number,
                 'file_type_label' => $f->file_type_label ?? strtoupper($f->file_type),
@@ -919,7 +922,41 @@ class InvoiceController extends Controller
             }
         }
 
-        return $allFiles->sortByDesc('updated_at');
+        // Item 15 (Des 2026): a verified contract file / BA file is also copied into
+        // invoice_files (ContractFileInvoiceAttachmentService, InvoiceGenerationService::
+        // attachVerifiedContractFiles / attachApprovedBaFiles, JobScheduleController BA
+        // hook) with the same path minus "uploads/". Listing both showed the same
+        // physical file twice. The copies stay in the table; the list keeps only the
+        // original-source row (Contract / Job File). A copy whose source is not listed
+        // here (e.g. BA of a job outside this invoice) is still shown.
+        $sourcePaths = $allFiles->pluck('file_path')
+            ->filter()
+            ->map(fn ($path) => $this->normalizeAttachmentPath($path))
+            ->unique()
+            ->all();
+
+        $invoiceFileRows = $invoiceFileRows
+            ->reject(fn ($row) => $row->file_path
+                && in_array($this->normalizeAttachmentPath($row->file_path), $sourcePaths, true))
+            ->unique(fn ($row) => $row->file_path ? $this->normalizeAttachmentPath($row->file_path) : $row->id);
+
+        return $invoiceFileRows->merge($allFiles)->sortByDesc('updated_at');
+    }
+
+    /**
+     * Comparable form of a stored attachment path. Copies in invoice_files are
+     * written with str_replace('uploads/', '', $sourcePath), so the same rule is
+     * applied to both sides.
+     */
+    private function normalizeAttachmentPath($path): string
+    {
+        $path = ltrim(str_replace('\\', '/', trim((string) $path)), '/');
+
+        if (str_starts_with($path, 'public/')) {
+            $path = substr($path, 7);
+        }
+
+        return str_replace('uploads/', '', $path);
     }
 
     private function getDefaultPrintAttachmentIds($files): array
@@ -978,6 +1015,12 @@ class InvoiceController extends Controller
             storage_path('app/public/'.$dbPath),
             public_path('storage/'.$basePath),
             public_path('storage/'.$dbPath),
+            // Contract / BA uploads live in public/uploads/... ("uploads/contracts/x.pdf",
+            // "uploads/ba-files/{id}/x.pdf"); their invoice_files copies drop the
+            // "uploads/" prefix ("contracts/x.pdf"), so try the path under public/ and
+            // under public/uploads/ before the basename-only fallback.
+            public_path($basePath),
+            public_path('uploads/'.$basePath),
             public_path('uploads/'.basename($dbPath)),
             base_path('storage/app/public/'.$basePath),
         ];
@@ -1770,6 +1813,10 @@ class InvoiceController extends Controller
         // Now handled dynamically in Step 4 below based on selectedIds (including sys-csr virtual IDs).
 
         // 4. Collect Additional Attachments
+        // Item 15: the same physical file can be reachable through a source row and
+        // its invoice_files copy (both now resolve), so print each file once only.
+        $attachedRealPaths = [];
+
         foreach ($selectedIds as $id) {
             if (strpos($id, 'sys-csr-') === 0) {
                 // Logic for System Generated CSR
@@ -1821,6 +1868,11 @@ class InvoiceController extends Controller
             if ($fileModel && $fileModel->file_path) {
                 $filePath = $this->resolveAttachmentPath($fileModel->file_path);
                 if ($filePath) {
+                    $realPathKey = str_replace('\\', '/', realpath($filePath) ?: $filePath);
+                    if (isset($attachedRealPaths[$realPathKey])) {
+                        continue;
+                    }
+                    $attachedRealPaths[$realPathKey] = true;
                     $mergePaths[] = $filePath;
                 }
             }
@@ -2941,6 +2993,107 @@ class InvoiceController extends Controller
                 'message' => 'Gagal memperbarui diskon rental: '.$e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Item 10 (Des 2026): live preview of the Rental-tab discounts while the user
+     * types. Computes in memory exactly what updateRentalDiscount() would store
+     * (subtotal, sum of line discounts, PPN via buildInvoiceTaxPayload, grand total)
+     * and returns the same totals payload, but never writes anything: the
+     * discounts are only persisted by the SAVE button.
+     *
+     * Request: discounts[<rental_detail_id>] = amount (only the edited lines;
+     * the other lines keep their stored discount).
+     */
+    public function previewRentalDiscounts(Request $request, Invoice $invoice)
+    {
+        $request->validate([
+            'discounts' => 'nullable|array',
+            'discounts.*' => 'nullable|numeric|min:0',
+        ]);
+
+        if ($invoice->invoice_status !== 'draft') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Hanya invoice dengan status Draft yang dapat diedit.',
+            ], 403);
+        }
+
+        $pending = collect($request->input('discounts', []))
+            ->mapWithKeys(fn ($amount, $id) => [(int) $id => round((float) ($amount ?? 0), 2)]);
+
+        $lines = $invoice->invoiceRentalDetails()->get();
+
+        $unknownIds = $pending->keys()->diff($lines->pluck('id')->map(fn ($id) => (int) $id));
+        if ($unknownIds->isNotEmpty()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Rental ini bukan milik invoice tersebut.',
+            ], 404);
+        }
+
+        foreach ($lines as $line) {
+            if (! $pending->has((int) $line->id)) {
+                continue;
+            }
+
+            $amount = $pending->get((int) $line->id);
+            $lineTotal = round((float) $line->total_price, 2);
+
+            if ($amount > $lineTotal) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Diskon tidak boleh melebihi total baris ini ('.currency_symbol().' '.number_format($lineTotal, 0, ',', '.').').',
+                    'rental_detail_id' => $line->id,
+                ], 422);
+            }
+
+            // In memory only; the models are never saved here.
+            $line->discount_amount = $amount;
+        }
+
+        $subtotal = $this->calculateInvoiceSubtotal($invoice);
+        $totalDiscount = round((float) $lines->sum(fn ($line) => (float) $line->discount_amount), 2);
+
+        $taxPayload = $this->buildInvoiceTaxPayload(
+            $invoice->customer,
+            $subtotal,
+            $totalDiscount,
+            $invoice->tax_code,
+            $invoice->invoice_date,
+            (bool) $invoice->ppn_exempt
+        );
+
+        $grandTotal = (float) $taxPayload['grand_total'];
+        $outstanding = max($grandTotal - (float) ($invoice->total_paid ?? 0), 0);
+        $zeroTaxPrint = $taxPayload['finance_tax_code']?->hasZeroTaxPrint() ?? false;
+
+        return response()->json([
+            'status' => 'success',
+            'preview' => true,
+            'lines' => $lines->map(fn (InvoiceRentalDetail $line) => [
+                'id' => $line->id,
+                'discount_amount' => (float) $line->discount_amount,
+                'formatted_discount' => number_format((float) $line->discount_amount, 0, ',', '.'),
+                'net_total' => $line->net_total,
+                'formatted_net_total' => number_format($line->net_total, 0, ',', '.'),
+            ])->values(),
+            'subtotal' => $subtotal,
+            'formatted_subtotal' => number_format($subtotal, 0, ',', '.'),
+            'discount_amount' => $totalDiscount,
+            'formatted_discount' => number_format($totalDiscount, 0, ',', '.'),
+            'subtotal_after_discount' => $taxPayload['subtotal_after_discount'],
+            'formatted_subtotal_after_discount' => number_format($taxPayload['subtotal_after_discount'], 0, ',', '.'),
+            'tax_amount' => $taxPayload['tax_amount'],
+            'formatted_tax' => number_format($taxPayload['tax_amount'], 0, ',', '.'),
+            'show_tax' => $taxPayload['tax_amount'] > 0 || $zeroTaxPrint,
+            'tax_label' => $zeroTaxPrint ? 'PPN (0%)' : 'PPN',
+            'show_discount' => $totalDiscount > 0,
+            'grand_total' => $grandTotal,
+            'formatted_grand_total' => number_format($grandTotal, 0, ',', '.'),
+            'outstanding' => $outstanding,
+            'formatted_outstanding' => number_format($outstanding, 0, ',', '.'),
+        ]);
     }
 
     public function regenerate(Invoice $invoice)

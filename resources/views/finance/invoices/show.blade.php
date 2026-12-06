@@ -756,7 +756,7 @@
                         </table>
                         @if($invoice->invoice_status === 'draft')
                             <small class="text-muted d-block mt-2">
-                                <i class="fas fa-info-circle me-1"></i>Isi diskon per baris rental dalam rupiah. Nilainya langsung tersimpan dan Subtotal, PPN, serta Grand Total ikut dihitung ulang.
+                                <i class="fas fa-info-circle me-1"></i>Isi diskon per baris rental dalam rupiah. Total Setelah Diskon, Subtotal, PPN, dan Grand Total langsung ditampilkan sebagai pratinjau, tetapi diskon baru tersimpan setelah tombol SAVE ditekan. Jika halaman ditinggalkan tanpa SAVE, perubahan diskon dibatalkan.
                             </small>
                         @endif
                     </div>
@@ -1732,9 +1732,95 @@ $(document).ready(function() {
     // baris yang berubah ditandai dan dikirim saat tombol SAVE ditekan.
     const pendingDiscounts = {};
 
+    function recordPendingDiscount($input, discountAmount) {
+        const rentalId = $input.data('rental-id');
+        pendingDiscounts[rentalId] = { invoiceId: $input.data('invoice-id'), amount: discountAmount, $input: $input };
+        $input.removeClass('is-invalid').addClass('border-warning').attr('title', 'Belum disimpan - tekan SAVE');
+        window.invoiceHasUnsavedChanges = true;
+    }
+
+    // Item 10 (Des 2026): pratinjau total saat mengetik. Server menghitung dengan aturan
+    // PPN yang sama seperti SAVE (preview-discounts) tanpa menyimpan apa pun; tanpa SAVE,
+    // reload halaman mengembalikan angka tersimpan.
+    let discountPreviewTimer = null;
+    let discountPreviewSeq = 0;
+
+    function paintDiscountPreviewLines(lines) {
+        if (!Array.isArray(lines)) {
+            return;
+        }
+
+        // Only the derived cells: the inputs keep what the user is typing.
+        lines.forEach(function(line) {
+            $('.rental-net-total-' + line.id).text('{{ currency_symbol() }} ' + line.formatted_net_total);
+        });
+    }
+
+    function runDiscountPreview() {
+        const seq = ++discountPreviewSeq;
+        const discounts = {};
+        Object.keys(pendingDiscounts).forEach(function(rentalId) {
+            discounts[rentalId] = pendingDiscounts[rentalId].amount;
+        });
+
+        $.ajax({
+            url: "{{ route('finance.invoices.preview-discounts', $invoice->id) }}",
+            method: 'POST',
+            data: {
+                _token: '{{ csrf_token() }}',
+                discounts: discounts
+            }
+        }).done(function(response) {
+            if (seq !== discountPreviewSeq || !response || response.status !== 'success') {
+                return;
+            }
+
+            syncInvoiceTotals(response);
+            paintDiscountPreviewLines(response.lines);
+            $('#rental-total-discount').text('{{ currency_symbol() }} ' + response.formatted_discount);
+        }).fail(function(xhr) {
+            if (seq !== discountPreviewSeq) {
+                return;
+            }
+
+            const rentalId = xhr.responseJSON?.rental_detail_id;
+            if (rentalId) {
+                $('.rental-discount-input[data-rental-id="' + rentalId + '"]').addClass('is-invalid');
+            }
+        });
+    }
+
+    function scheduleDiscountPreview() {
+        clearTimeout(discountPreviewTimer);
+        discountPreviewTimer = setTimeout(runDiscountPreview, 300);
+    }
+
+    function cancelDiscountPreview() {
+        clearTimeout(discountPreviewTimer);
+        discountPreviewSeq++;
+    }
+
+    $('.rental-discount-input').on('input', function() {
+        const $input = $(this);
+        const lineTotal = parseFloat($input.data('line-total')) || 0;
+        let discountAmount = parseFloat($input.val());
+
+        // Field kosong / belum valid dihitung 0 untuk pratinjau; isinya tidak diubah.
+        if (isNaN(discountAmount) || discountAmount < 0) {
+            discountAmount = 0;
+        }
+
+        if (discountAmount > lineTotal) {
+            $input.addClass('is-invalid').attr('title', 'Diskon tidak boleh melebihi total baris ini.');
+            return;
+        }
+
+        recordPendingDiscount($input, discountAmount);
+        scheduleDiscountPreview();
+    });
+
     $('.rental-discount-input').on('change', function() {
         const $input = $(this);
-        const rentalId = $input.data('rental-id');
         const lineTotal = parseFloat($input.data('line-total')) || 0;
         const previousValue = $input.data('previous-value') ?? $input.prop('defaultValue');
         let discountAmount = parseFloat($input.val());
@@ -1747,15 +1833,21 @@ $(document).ready(function() {
         if (discountAmount > lineTotal) {
             showNotification('error', 'Diskon tidak boleh melebihi total baris ini.');
             $input.val(previousValue);
+            // The preview may still hold a lower value typed on the way; bring it
+            // back in line with what the field shows now.
+            recordPendingDiscount($input, parseFloat(previousValue) || 0);
+            scheduleDiscountPreview();
             return;
         }
 
-        pendingDiscounts[rentalId] = { invoiceId: $input.data('invoice-id'), amount: discountAmount, $input: $input };
-        $input.addClass('border-warning').attr('title', 'Belum disimpan - tekan SAVE');
-        window.invoiceHasUnsavedChanges = true;
+        recordPendingDiscount($input, discountAmount);
+        scheduleDiscountPreview();
     });
 
     window.invoiceSavePendingDiscounts = async function() {
+        // A preview still in flight must not repaint over the saved figures.
+        cancelDiscountPreview();
+
         for (const rentalId of Object.keys(pendingDiscounts)) {
             const pending = pendingDiscounts[rentalId];
             const response = await $.ajax({
