@@ -57,11 +57,11 @@
     <form method="GET" action="{{ route('report.business.show', $report->key()) }}" class="br-filters">
         <div>
             <label for="date_from">{{ $report->dateLabel() }} dari</label>
-            <input type="date" id="date_from" name="date_from" value="{{ $filters->dateFrom->toDateString() }}">
+            <input type="{{ $filters->withTime ? 'datetime-local' : 'date' }}" id="date_from" name="date_from" value="{{ $filters->inputValue($filters->dateFrom) }}">
         </div>
         <div>
             <label for="date_to">sampai</label>
-            <input type="date" id="date_to" name="date_to" value="{{ $filters->dateTo->toDateString() }}">
+            <input type="{{ $filters->withTime ? 'datetime-local' : 'date' }}" id="date_to" name="date_to" value="{{ $filters->inputValue($filters->dateTo) }}">
         </div>
         <div>
             <label for="branch_id">Branch</label>
@@ -96,7 +96,8 @@
 
     <div class="br-meta">
         Menampilkan {{ number_format($rows->total(), 0, ',', '.') }} baris ·
-        {{ $report->dateLabel() }} {{ $filters->dateFrom->format('d/m/Y') }} – {{ $filters->dateTo->format('d/m/Y') }}
+        {{ $report->dateLabel() }} {{ $filters->displayValue($filters->dateFrom) }} – {{ $filters->displayValue($filters->dateTo) }} ·
+        Digenerate {{ $generatedAt->format('d/m/Y H:i') }}
     </div>
 
     <div class="br-table-wrap">

@@ -49,6 +49,8 @@ class BusinessReportController extends Controller
             'rows' => $paginator,
             'branches' => $this->branches(),
             'exportQuery' => $filters->toQuery(),
+            // WA Pak Hengky 6 Des 2026: setiap report menampilkan tanggal & jam di-generate.
+            'generatedAt' => now(),
         ]);
     }
 
@@ -62,8 +64,13 @@ class BusinessReportController extends Controller
         if ($format === 'xlsx') {
             $columns = $definition->columns();
             $data = $rows->map(fn (array $row) => array_map(fn ($key) => $row[$key] ?? '', array_keys($columns)))->all();
+            $preamble = [
+                [$definition->title()],
+                [$definition->dateLabel().': '.$filters->displayValue($filters->dateFrom).' - '.$filters->displayValue($filters->dateTo)],
+                ['Digenerate: '.now()->format('d/m/Y H:i').' oleh '.(auth()->user()->name ?? '-')],
+            ];
 
-            return Excel::download(new BusinessReportExport(array_values($columns), $data), $filename.'.xlsx');
+            return Excel::download(new BusinessReportExport(array_values($columns), $data, $preamble), $filename.'.xlsx');
         }
 
         if ($rows->count() > self::PDF_MAX_ROWS) {
@@ -78,6 +85,7 @@ class BusinessReportController extends Controller
             'filters' => $filters,
             'rows' => $rows,
             'branchName' => $branchName,
+            'generatedAt' => now(),
         ])->setPaper('a4', 'landscape')->download($filename.'.pdf');
     }
 

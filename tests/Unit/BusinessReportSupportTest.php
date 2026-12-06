@@ -105,7 +105,11 @@ class BusinessReportSupportTest extends TestCase
     {
         $keys = array_map(fn (BusinessReport $report) => $report->key(), ReportRegistry::all());
 
-        $this->assertSame(['contract-list', 'suspend', 'lock-service', 'agreement-sign', 'rental-service', 'generate-invoice', 'sq-aroma-empty'], $keys);
+        $this->assertSame([
+            'contract-list', 'suspend', 'lock-service', 'agreement-sign', 'rental-service', 'generate-invoice', 'sq-aroma-empty',
+            // WA Pak Hengky 6 Des 2026: benchmark harian implementasi.
+            'benchmark-approval-marketing', 'benchmark-jadwal-teknisi', 'benchmark-ba-teknisi', 'benchmark-approval-invoice',
+        ], $keys);
         $this->assertSame('reports.lock-service', ReportRegistry::find('lock-service')->permission());
         $this->assertNull(ReportRegistry::find('tidak-ada'));
     }

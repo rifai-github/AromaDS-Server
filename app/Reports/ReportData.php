@@ -44,6 +44,73 @@ class ReportData
             ->whereIn('contracts.id', $allowed->select('contracts.id')->toBase());
     }
 
+    /**
+     * Quotation yang boleh dilihat user (aturan sama dengan daftar Quotation). Tabel utama tetap
+     * bernama `quotations`.
+     */
+    public function quotations(): Builder
+    {
+        $allowed = \App\Models\Quotation::query();
+        $allowed = $this->applyAccessControlFilter($allowed, null, 'created_by', 'marketing_id', $this->explicitBranchAccessField('branch_id'), null, null);
+
+        return DB::table('quotations')
+            ->whereNull('quotations.deleted_at')
+            ->whereIn('quotations.id', $allowed->select('quotations.id')->toBase());
+    }
+
+    /**
+     * Job advice yang boleh dilihat user (aturan sama dengan daftar Job Advice: Hirarki Data
+     * Branch lewat cabang quotation JA, langsung atau lewat kontrak). Tabel utama `job_advices`.
+     */
+    public function jobAdvices(): Builder
+    {
+        $branchIds = $this->explicitAccessBranchIds();
+        $branchLogic = empty($branchIds) ? null : function ($containerQuery) use ($branchIds) {
+            $containerQuery->orWhereHas('quotation', fn ($q) => $q->whereIn('branch_id', $branchIds))
+                ->orWhereHas('contract.quotation', fn ($q) => $q->whereIn('branch_id', $branchIds));
+        };
+
+        $allowed = \App\Models\JobAdvice::query();
+        $allowed = $this->applyAccessControlFilter($allowed, null, 'created_by', 'request_by', null, $branchLogic, null);
+
+        return DB::table('job_advices')
+            ->whereNull('job_advices.deleted_at')
+            ->whereIn('job_advices.id', $allowed->select('job_advices.id')->toBase());
+    }
+
+    /** True bila user boleh melihat semua data (Admin/Management/Hirarki Company). */
+    public function unrestricted(): bool
+    {
+        $user = auth()->user();
+
+        return $user ? $this->hasUnrestrictedAccessControlData($user) : false;
+    }
+
+    /** @return array<int, int> user yang datanya boleh dilihat user login (hirarki). */
+    public function accessibleUserIds(): array
+    {
+        $user = auth()->user();
+
+        return $user ? array_values(array_map('intval', (array) $this->getAccessibleUserIds($user))) : [];
+    }
+
+    /** @return array<int, int> cabang dari Hirarki Data tipe Branch user login. */
+    public function accessBranchIds(): array
+    {
+        return $this->explicitAccessBranchIds();
+    }
+
+    /**
+     * @param  array<int, int|null>  $userIds
+     * @return Collection<int, string> id => nama user
+     */
+    public function userNames(array $userIds): Collection
+    {
+        $userIds = array_values(array_unique(array_filter($userIds)));
+
+        return $userIds === [] ? collect() : DB::table('users')->whereIn('id', $userIds)->pluck('name', 'id');
+    }
+
     /** @return object{id:int,name:string,code:?string}|null */
     public function branch(?int $quotationBranchId, ?string $documentNumber): ?object
     {

@@ -45,6 +45,15 @@ abstract class BusinessReport
     }
 
     /**
+     * Filter range memakai tanggal + jam (input datetime-local), mis. "sejak 29 Nov 2026 jam
+     * 17:00" di laporan benchmark implementasi. Default: tanggal saja (seharian penuh).
+     */
+    public function usesDateTime(): bool
+    {
+        return false;
+    }
+
+    /**
      * Filter tambahan khusus laporan ini.
      *
      * @return array<string, array{label: string, options: array<string, string>}>

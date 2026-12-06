@@ -17,6 +17,11 @@ class ReportRegistry
         GenerateInvoiceReport::class,
         // Klien 24 Nov 2026 (implementasi): SQ yang aroma ruangannya masih kosong.
         SqAromaEmptyReport::class,
+        // WA Pak Hengky 6 Des 2026: benchmark harian implementasi (sejak 29 Nov 2026 17:00).
+        ImplementationApprovalReport::class,
+        TechnicianScheduleReport::class,
+        TechnicianBaReport::class,
+        InvoiceApprovalReport::class,
     ];
 
     /** @return array<int, BusinessReport> */

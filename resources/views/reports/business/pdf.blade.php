@@ -21,11 +21,11 @@
 <body>
     <h1>{{ $report->title() }}</h1>
     <div class="meta">
-        {{ $report->dateLabel() }}: {{ $filters->dateFrom->format('d/m/Y') }} – {{ $filters->dateTo->format('d/m/Y') }}
+        {{ $report->dateLabel() }}: {{ $filters->displayValue($filters->dateFrom) }} – {{ $filters->displayValue($filters->dateTo) }}
         · Branch: {{ $branchName ?? 'Semua' }}
         @if($filters->search) · Cari: "{{ $filters->search }}" @endif
         · {{ number_format($rows->count(), 0, ',', '.') }} baris
-        · Dicetak {{ now()->format('d/m/Y H:i') }} oleh {{ auth()->user()->name ?? '-' }}
+        · Digenerate {{ $generatedAt->format('d/m/Y H:i') }} oleh {{ auth()->user()->name ?? '-' }}
     </div>
 
     <table>
