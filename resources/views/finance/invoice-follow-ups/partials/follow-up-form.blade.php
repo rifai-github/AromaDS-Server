@@ -65,7 +65,8 @@
         </div>
     </div>
 
-    <div class="alert alert-danger d-none js-follow-up-errors"></div>
+    {{-- Bukan class "alert": layout menghapus semua .alert 5 detik setelah halaman dimuat. --}}
+    <div class="d-none js-follow-up-errors border border-danger rounded text-danger bg-light p-2 mb-3" role="alert"></div>
 
     @if($showSubmit)
         <div class="text-end">
@@ -135,7 +136,13 @@
         }
         event.preventDefault();
 
-        const errorBox = form.querySelector('.js-follow-up-errors');
+        let errorBox = form.querySelector('.js-follow-up-errors');
+        if (!errorBox) {
+            errorBox = document.createElement('div');
+            errorBox.className = 'd-none js-follow-up-errors border border-danger rounded text-danger bg-light p-2 mb-3';
+            errorBox.setAttribute('role', 'alert');
+            form.appendChild(errorBox);
+        }
         errorBox.classList.add('d-none');
         errorBox.textContent = '';
 
