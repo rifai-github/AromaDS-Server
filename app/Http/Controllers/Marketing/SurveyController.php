@@ -184,8 +184,11 @@ class SurveyController extends Controller
 
     public function getSurveyors()
     {
-        $surveyors = User::where('department_name', 'Marketing')
-            ->where('is_active', true)
+        // Dropdown "Nama Marketing" saat edit survey draft (show page). WA Pak Hengky 7 Des
+        // 2026: sumbernya sama persis dengan dropdown Marketing SQ (Hirarki Data; Admin &
+        // Management tanpa batas). Marketing lama yang di luar daftar tetap dipertahankan
+        // oleh JS show page.
+        $surveyors = $this->applyAccessibleUserFilter(User::where('is_active', true), Auth::user())
             ->orderBy('name')
             ->get(['id', 'name']);
         
@@ -432,6 +435,17 @@ class SurveyController extends Controller
                 'status' => 'error',
                 'message' => 'Please fix the following errors:',
                 'errors' => $errorMessages
+            ], 422);
+        }
+
+        // Marketing baru harus ada di dropdown "Nama Marketing" (Hirarki Data, sama dengan SQ);
+        // marketing lama survey ini tetap boleh supaya data lama tidak ditolak.
+        if ($request->filled('marketing_id')
+            && ! $this->canPickAccessibleUser(Auth::user(), $request->marketing_id, $survey->marketing_id)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Please fix the following errors:',
+                'errors' => ['Nama Marketing di luar Hirarki Data Anda.'],
             ], 422);
         }
 

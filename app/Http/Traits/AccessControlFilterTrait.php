@@ -424,7 +424,34 @@ trait AccessControlFilterTrait
             ->values()
             ->all();
     }
-    
+
+    /**
+     * Boleh tidaknya $marketingId dipilih/disimpan oleh $user: sama dengan isi dropdown user
+     * (applyAccessibleUserFilter). $currentId = nilai yang sudah tersimpan di data yang diedit;
+     * nilai lama itu tetap boleh walau di luar daftar, supaya data lama tidak ditolak/berubah.
+     */
+    protected function canPickAccessibleUser($user, $marketingId, $currentId = null): bool
+    {
+        if (! $marketingId) {
+            return false;
+        }
+
+        if ($currentId && (int) $marketingId === (int) $currentId) {
+            return true;
+        }
+
+        $user = $user ?: Auth::user();
+        if (! $user) {
+            return false;
+        }
+
+        if ($this->hasUnrestrictedAccessControlData($user)) {
+            return true;
+        }
+
+        return in_array((int) $marketingId, $this->accessibleUserIdsForUserPicker($user), true);
+    }
+
     /**
      * Customer yang boleh dilihat user: dibuat/diubah user itu atau bawahannya, ATAU punya
      * SQ/kontrak dengan marketing user itu atau bawahannya. Admin/Management/Hirarki

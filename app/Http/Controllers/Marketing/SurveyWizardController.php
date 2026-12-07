@@ -264,6 +264,10 @@ class SurveyWizardController extends Controller
             ], 422);
         }
 
+        if ($response = $this->rejectInaccessibleMarketing($request->marketing_id)) {
+            return $response;
+        }
+
         // Store step 1 data in session
         session(['survey_wizard' => [
             'step' => 1,
@@ -853,13 +857,35 @@ class SurveyWizardController extends Controller
     }
 
     /**
+     * Tolak marketing_id di luar dropdown Marketing Staff (Hirarki Data, sama dengan SQ).
+     * $currentId = marketing yang sudah tersimpan saat edit; nilai lama tetap diterima.
+     */
+    private function rejectInaccessibleMarketing($marketingId, $currentId = null): ?\Illuminate\Http\JsonResponse
+    {
+        if ($this->canPickAccessibleUser(Auth::user(), $marketingId, $currentId)) {
+            return null;
+        }
+
+        $message = 'Marketing Staff di luar Hirarki Data Anda.';
+
+        return response()->json([
+            'status' => 'error',
+            'message' => $message,
+            'errors' => ['marketing_id' => [$message]],
+        ], 422);
+    }
+
+    /**
      * Get marketing staff for autocomplete
      */
     public function getMarketingStaff(Request $request)
     {
         $query = $request->get('q', '');
-        
-        $staff = User::where('is_active', true)
+
+        // WA Pak Hengky 7 Des 2026: dropdown ini dulu menampilkan SEMUA user. Sumbernya kini
+        // sama persis dengan dropdown Marketing SQ (applyAccessibleUserFilter: Hirarki Data
+        // atasan->bawahan / Cabang; Admin & Management tetap tanpa batas).
+        $staff = $this->applyAccessibleUserFilter(User::where('is_active', true), Auth::user())
             ->where(function($q) use ($query) {
                 $q->where('name', 'like', '%' . $query . '%')
                   ->orWhere('email', 'like', '%' . $query . '%');
@@ -1211,6 +1237,11 @@ class SurveyWizardController extends Controller
             ], 422);
         }
 
+        // Marketing lama survey ini tetap boleh walau di luar Hirarki Data user.
+        if ($response = $this->rejectInaccessibleMarketing($request->marketing_id, $survey->marketing_id)) {
+            return $response;
+        }
+
         try {
             DB::beginTransaction();
 
@@ -1528,6 +1559,10 @@ class SurveyWizardController extends Controller
                 'message' => 'Validation failed',
                 'errors' => $validator->errors()
             ], 422);
+        }
+
+        if ($response = $this->rejectInaccessibleMarketing($request->marketing_id)) {
+            return $response;
         }
 
         // Convert string boolean values to actual booleans
@@ -2194,9 +2229,11 @@ class SurveyWizardController extends Controller
         $customers = collect();
 
         if ($includeStaffAndCustomers) {
-            $marketingStaff = Cache::remember('survey-wizard:marketing-staff', now()->addMinutes(10), function () {
-                return User::where('is_active', true)->orderBy('name')->get(['id', 'name', 'salutation']);
-            });
+            // Sama dengan get-marketing-staff / Marketing SQ: ikut Hirarki Data, tanpa cache
+            // global (cache lama dibagi semua user sehingga hirarki tidak mungkin berlaku).
+            $marketingStaff = $this->applyAccessibleUserFilter(User::where('is_active', true), Auth::user())
+                ->orderBy('name')
+                ->get(['id', 'name', 'salutation']);
 
             $customers = Cache::remember('survey-wizard:customers', now()->addMinutes(5), function () {
                 return Customer::with('customerTaxSettings')->get();
