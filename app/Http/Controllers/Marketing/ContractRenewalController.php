@@ -613,6 +613,9 @@ class ContractRenewalController extends Controller
     {
         $scope = app(RenewalOnWallScope::class);
         $activeUnitOnWalls = $scope->activeUnitsForContract($contract);
+        // Bug 7 Des 2026 (MKS-AG/25-12/0001): kontrak import Catalyst tidak punya baris UoW sama
+        // sekali; ruangan yang tidak pernah dilacak UoW tetap ditarik (reason 'untracked').
+        $unitHistory = $scope->unitHistoryForContract($contract);
 
         $rentalRows = $contract->contractRentals
             ->map(fn ($rental) => $this->buildRenewalRentalRow($contract, $rental, $activeUnitOnWalls))
@@ -624,7 +627,7 @@ class ContractRenewalController extends Controller
             'room_name' => $row['room_name'],
             'rental_id' => $row['rental_id'] ? (int) $row['rental_id'] : null,
             'rental_type' => $row['rental_type'],
-        ])->all(), $activeUnitOnWalls);
+        ])->all(), $activeUnitOnWalls, $unitHistory);
 
         $keptRentals = collect();
         $excludedRentals = collect();
@@ -650,7 +653,7 @@ class ContractRenewalController extends Controller
             $row['unit_on_wall_id'] = $unit?->id;
             $row['unit_on_wall_status'] = $unit?->status;
             $row['serial_number'] = $unit?->serial_number;
-            $row['source'] = $unit ? 'unit_on_wall' : 'refill_only';
+            $row['source'] = $unit ? 'unit_on_wall' : ($allocated['reason'] === 'untracked' ? 'contract' : 'refill_only');
             $row['source_contract_id'] = $contract->id;
             $row['source_contract_number'] = $contract->contract_number;
 
@@ -683,10 +686,17 @@ class ContractRenewalController extends Controller
 
                 return $name !== null && in_array($name, $keptRoomNames, true);
             })
-            ->map(function ($room) use ($contract) {
+            ->map(function ($room) use ($contract, $keptRentals) {
                 if (! $room['unit_on_wall_id']) {
-                    // Ruangan ikut hanya karena rental Refill Only-nya.
-                    $room['source'] = 'refill_only';
+                    // Ruangan ikut karena rental Refill Only-nya, atau karena ruangannya tidak
+                    // pernah dilacak Unit On Wall (kontrak import Catalyst) -> 'contract'.
+                    $roomName = $this->normalizeRenewalText($room['room_name'] ?? null);
+                    $untracked = $keptRentals->contains(fn ($rental) => $rental['source'] === 'contract'
+                        && (($room['contract_room_id'] && (int) $rental['contract_room_id'] === (int) $room['contract_room_id'])
+                            || ($room['master_room_id'] && (int) $rental['master_room_id'] === (int) $room['master_room_id'])
+                            || ($roomName !== null && $this->normalizeRenewalText($rental['room_name'] ?? null) === $roomName)));
+
+                    $room['source'] = $untracked ? 'contract' : 'refill_only';
                 }
 
                 $room['source_contract_id'] = $contract->id;

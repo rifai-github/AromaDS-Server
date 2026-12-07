@@ -33,6 +33,7 @@ class RenewalMultiContractTest extends TestCase
         'quotation_renewal_sources', 'contract_merges', 'contract_renewals', 'billing_groups',
         'customers', 'unit_on_walls', 'job_schedules', 'job_advices', 'contract_rentals',
         'contract_rooms', 'master_rentals', 'master_products', 'master_rooms', 'contracts', 'quotations',
+        'contract_surveys',
     ];
 
     protected function setUp(): void
@@ -444,6 +445,115 @@ class RenewalMultiContractTest extends TestCase
 
         $this->assertTrue($byRental[10]['keep']);
         $this->assertFalse($byRental[12]['keep']);
+    }
+
+    // ------------------------------------------------------------------ #28 ruangan tanpa pelacakan UoW (bug 7 Des)
+
+    public function test_rooms_never_tracked_by_unit_on_wall_keep_their_rentals(): void
+    {
+        // Kontrak import Catalyst (prod: MKS-AG/25-12/0001): 2 ruangan, tanpa satu pun baris UoW.
+        $this->contract(1, 'MKS-AG/25-12/0001');
+        $this->rental(1, 1, 10, 1);
+        $this->rental(1, 2, 10, 1);
+
+        $contract = Contract::findOrFail(1);
+        $allocation = app(RenewalOnWallScope::class)->allocateContractRentals($contract);
+
+        foreach ($contract->contractRentals as $rental) {
+            $this->assertTrue($allocation[$rental->id]['keep'], "rental ruangan {$rental->room_id} harus ikut renewal");
+            $this->assertSame('untracked', $allocation[$rental->id]['reason']);
+            $this->assertNull($allocation[$rental->id]['unit']);
+        }
+
+        // Tanpa $history perilaku literal lama tetap tersedia (semua dibuang).
+        $literal = app(RenewalOnWallScope::class)->allocate(
+            $contract->contractRentals->map(fn ($rental) => [
+                'key' => $rental->id, 'room_id' => $rental->room_id, 'room_name' => null,
+                'rental_id' => $rental->master_rental_id, 'rental_type' => 'unit_refill',
+            ])->all(),
+            collect()
+        );
+        $this->assertSame([false, false], array_values(array_map(fn ($row) => $row['keep'], $literal)));
+    }
+
+    public function test_tracked_room_whose_unit_was_removed_is_still_dropped(): void
+    {
+        $this->contract(1, 'CA-A');
+        $this->rental(1, 1, 10, 1); // Lobby: unit pernah terpasang lalu dilepas lewat ADS
+        $this->rental(1, 2, 10, 1); // Toilet: tidak pernah dilacak UoW
+        $removed = $this->unit(1, 1, 10, 'SN-REMOVED');
+        DB::table('unit_on_walls')->where('id', $removed)->update(['status' => 'removed']);
+
+        $contract = Contract::findOrFail(1);
+        $allocation = app(RenewalOnWallScope::class)->allocateContractRentals($contract);
+        $byRoom = [];
+        foreach ($contract->contractRentals as $rental) {
+            $byRoom[$rental->room_id] = $allocation[$rental->id];
+        }
+
+        $this->assertFalse($byRoom[1]['keep']);
+        $this->assertSame('no_unit', $byRoom[1]['reason']);
+        $this->assertTrue($byRoom[2]['keep']);
+        $this->assertSame('untracked', $byRoom[2]['reason']);
+    }
+
+    public function test_contract_without_rooms_and_roomless_rental_does_not_crash(): void
+    {
+        // Prod: MKS-AG/24-11/0004-1 - tanpa contract_rooms, rental tanpa ruangan. Dulu
+        // activeUnitsForContract() crash "getKey() on null" (merge koleksi Eloquent kosong).
+        $this->contract(1, 'MKS-AG/24-11/0004-1');
+        DB::table('contract_rentals')->insert([
+            'contract_id' => 1, 'master_rental_id' => 10, 'room_id' => null, 'quantity' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $contract = Contract::findOrFail(1);
+        $scope = app(RenewalOnWallScope::class);
+
+        $this->assertCount(0, $scope->activeUnitsForContract($contract));
+        $allocation = $scope->allocateContractRentals($contract);
+        $this->assertSame('untracked', $allocation[$contract->contractRentals->first()->id]['reason']);
+    }
+
+    public function test_renewal_payload_prefills_rentals_of_a_contract_without_unit_on_wall_rows(): void
+    {
+        Schema::create('contract_surveys', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('contract_id')->nullable();
+            $table->unsignedBigInteger('survey_id')->nullable();
+            $table->timestamps();
+        });
+        Schema::table('contract_rentals', function (Blueprint $table) {
+            $table->decimal('unit_price', 15, 2)->nullable();
+            $table->string('rental_alias')->nullable();
+        });
+
+        $this->contract(1, 'MKS-AG/25-12/0001');
+        $this->rental(1, 1, 10, 1);
+        $this->rental(1, 2, 10, 1);
+        DB::table('contract_rentals')->update(['unit_price' => 2000000]);
+        // Ruangan lain milik customer yang dilacak UoW & unitnya sudah dilepas -> tetap dibuang.
+        $this->rental(1, 3, 12, 1);
+        DB::table('unit_on_walls')->where('id', $this->unit(1, 3, 12, 'SN-OLD'))->update(['status' => 'removed']);
+
+        $controller = app(\App\Http\Controllers\Marketing\ContractRenewalController::class);
+        $contract = $this->invokePrivate($controller, 'loadContractForRenewal', 1);
+        $payload = $this->invokePrivate($controller, 'buildRenewalSourcePayload', $contract);
+
+        $rentals = collect($payload['rentals'])->sortBy('master_room_id')->values();
+        $this->assertSame([1, 2], $rentals->pluck('master_room_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertSame([10, 10], $rentals->pluck('rental_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertSame(['Unit + Refill', 'Unit + Refill'], $rentals->pluck('rental_name')->all());
+        $this->assertEquals([2000000, 2000000], $rentals->pluck('rental_price')->map(fn ($price) => (float) $price)->all());
+        $this->assertSame(['contract', 'contract'], $rentals->pluck('source')->all());
+
+        $rooms = collect($payload['rooms'])->sortBy('master_room_id')->values();
+        $this->assertSame([1, 2], $rooms->pluck('master_room_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertSame(['contract', 'contract'], $rooms->pluck('source')->all());
+        $this->assertNotNull($rooms[0]['contract_room_id']);
+
+        $this->assertCount(1, $payload['excluded_rentals']);
+        $this->assertSame('Pantry', $payload['excluded_rentals'][0]['room_name']);
     }
 
     // ------------------------------------------------------------------ #25 activation / cancel

@@ -20,6 +20,16 @@ use Illuminate\Support\Collection;
  * gabungan, switching - Contract::unitOwnershipLineageIds()); unit yang terbukti milik
  * kontrak lain / trial SQ lain dibuang. Dulu pencarian per customer dengan OR room/rental/
  * nama, sehingga unit kontrak lain milik customer yang sama ikut terhitung.
+ *
+ * Pengecualian ruangan tanpa pelacakan Unit On Wall (bug 7 Des 2026, MKS-AG/25-12/0001):
+ * kontrak hasil import Catalyst tidak pernah punya baris unit_on_walls (import tidak membuat
+ * UoW; per 7 Des prod hanya punya 6 baris UoW untuk 3.275 kontrak aktif). Aturan literal
+ * membuang SEMUA rental kontrak itu, sehingga wizard renewal kosong. "Unit sudah tidak
+ * terpasang" hanya bisa dibuktikan kalau ruangan itu memang dilacak: begitu unit dipasang /
+ * dilepas lewat ADS, ruangannya punya baris UoW (status apa pun - pelepasan hanya mengubah
+ * status ke 'removed', barisnya tetap ada). Jadi ruangan yang TIDAK pernah punya baris UoW
+ * sama sekali dianggap belum dilacak dan rental kontraknya tetap ditarik apa adanya
+ * (reason 'untracked'); ruangan yang dilacak tetap ikut aturan #28.
  */
 class RenewalOnWallScope
 {
@@ -30,17 +40,41 @@ class RenewalOnWallScope
      */
     public function activeUnitsForContract(Contract $contract): Collection
     {
+        $lineageIds = Contract::unitOwnershipLineageIds($contract->id);
+        $quotationNumbers = $this->lineageQuotationNumbers($lineageIds);
+
+        return $this->unitsInContractRooms($contract, true)
+            ->reject(fn (UnitOnWall $unit) => $unit->isBoundToOtherContract($lineageIds))
+            ->reject(fn (UnitOnWall $unit) => $unit->belongsToOtherQuotationTrial($quotationNumbers))
+            ->values();
+    }
+
+    /**
+     * Semua baris Unit On Wall (status apa pun, kontrak mana pun) di ruangan-ruangan kontrak.
+     * Dipakai untuk membedakan ruangan yang dilacak UoW dari ruangan yang tidak pernah
+     * dilacak (kontrak import Catalyst).
+     */
+    public function unitHistoryForContract(Contract $contract): Collection
+    {
+        return $this->unitsInContractRooms($contract, false);
+    }
+
+    private function unitsInContractRooms(Contract $contract, bool $activeOnly): Collection
+    {
         $contract->loadMissing(['contractRooms.room', 'contractRentals.room', 'quotation']);
 
-        $roomIds = $contract->contractRooms->pluck('room_id')
-            ->merge($contract->contractRentals->pluck('room_id'))
+        $roomIds = $contract->contractRooms->toBase()->pluck('room_id')
+            ->merge($contract->contractRentals->toBase()->pluck('room_id'))
             ->filter()
             ->map(fn ($id) => (int) $id)
             ->unique()
             ->values();
 
-        $roomNames = $contract->contractRooms->map(fn ($room) => $room->room?->room_name)
-            ->merge($contract->contractRentals->map(fn ($rental) => $rental->room?->room_name))
+        // toBase(): map() pada koleksi Eloquent kosong tetap koleksi Eloquent, dan merge()-nya
+        // memanggil getKey() pada tiap item -> crash untuk kontrak tanpa contract_rooms yang
+        // rental-nya tanpa ruangan (prod 7 Des: MKS-AG/24-11/0004-1).
+        $roomNames = $contract->contractRooms->toBase()->map(fn ($room) => $room->room?->room_name)
+            ->merge($contract->contractRentals->toBase()->map(fn ($rental) => $rental->room?->room_name))
             ->map(fn ($name) => $this->normalize($name))
             ->filter()
             ->unique()
@@ -50,11 +84,8 @@ class RenewalOnWallScope
             return collect();
         }
 
-        $lineageIds = Contract::unitOwnershipLineageIds($contract->id);
-        $quotationNumbers = $this->lineageQuotationNumbers($lineageIds);
-
         return UnitOnWall::with(['room', 'rental', 'product'])
-            ->whereIn('status', self::ACTIVE_UNIT_STATUSES)
+            ->when($activeOnly, fn ($query) => $query->whereIn('status', self::ACTIVE_UNIT_STATUSES))
             ->where(function ($query) use ($roomIds, $roomNames, $contract) {
                 $hasCondition = false;
 
@@ -80,24 +111,25 @@ class RenewalOnWallScope
             })
             ->orderByRaw('install_date IS NULL, install_date ASC')
             ->orderBy('id')
-            ->get()
-            ->reject(fn (UnitOnWall $unit) => $unit->isBoundToOtherContract($lineageIds))
-            ->reject(fn (UnitOnWall $unit) => $unit->belongsToOtherQuotationTrial($quotationNumbers))
-            ->values();
+            ->get();
     }
 
     /**
      * Pasangkan baris rental kontrak ke unit di dinding.
      *
      * Setiap baris: ['key', 'room_id', 'room_name', 'rental_id', 'rental_type'].
-     * Hasil per key: ['keep' => bool, 'unit' => ?UnitOnWall, 'reason' => 'unit_on_wall'|'refill_only'|'no_unit'].
+     * Hasil per key: ['keep' => bool, 'unit' => ?UnitOnWall, 'reason' => 'unit_on_wall'|'refill_only'|'untracked'|'no_unit'].
+     *
+     * $history (semua baris UoW di ruangan kontrak, lihat unitHistoryForContract()): kalau
+     * diberikan, baris tanpa unit di ruangan yang TIDAK pernah punya baris UoW tetap ditarik
+     * dengan reason 'untracked'. Tanpa $history semua baris tanpa unit dibuang (aturan literal).
      *
      * Satu unit hanya dipakai satu baris. Urutan: rental + ruangan sama persis, lalu unit di
      * ruangan yang sama yang rental-nya tidak cocok ke rental lain di ruangan itu (mis. rental
      * diganti / data lama tanpa rental_id), terakhir - hanya untuk baris tanpa ruangan - unit
      * dengan rental yang sama di mana saja.
      */
-    public function allocate(array $rows, Collection $units): array
+    public function allocate(array $rows, Collection $units, ?Collection $history = null): array
     {
         $result = [];
         $usedUnitIds = [];
@@ -163,7 +195,32 @@ class RenewalOnWallScope
             $assign($row, fn (UnitOnWall $unit) => (int) $unit->rental_id === (int) $row['rental_id']);
         }
 
+        // 4. Ruangan yang tidak pernah dilacak Unit On Wall (kontrak import Catalyst): tidak ada
+        //    bukti unitnya sudah dilepas, jadi rental kontrak tetap ditarik.
+        if ($history !== null) {
+            foreach ($unitRows as $row) {
+                if ($result[$row['key']]['keep'] || $this->roomIsTracked($row, $history)) {
+                    continue;
+                }
+
+                $result[$row['key']] = ['keep' => true, 'unit' => null, 'reason' => 'untracked'];
+            }
+        }
+
         return $result;
+    }
+
+    /**
+     * Ruangan baris ini pernah punya baris Unit On Wall (status apa pun, kontrak mana pun).
+     * Baris tanpa ruangan dianggap dilacak kalau ruangan-ruangan kontrak punya baris UoW.
+     */
+    public function roomIsTracked(array $row, Collection $history): bool
+    {
+        if (! $this->hasRoom($row)) {
+            return $history->isNotEmpty();
+        }
+
+        return $history->contains(fn (UnitOnWall $unit) => $this->roomMatches($row, $unit));
     }
 
     /**
@@ -171,10 +228,11 @@ class RenewalOnWallScope
      *
      * @return array<int, array{keep: bool, unit: ?UnitOnWall, reason: string}> keyed contract_rental_id
      */
-    public function allocateContractRentals(Contract $contract, ?Collection $units = null): array
+    public function allocateContractRentals(Contract $contract, ?Collection $units = null, ?Collection $history = null): array
     {
         $contract->loadMissing(['contractRentals.masterRental', 'contractRentals.room']);
         $units ??= $this->activeUnitsForContract($contract);
+        $history ??= $this->unitHistoryForContract($contract);
 
         $rows = $contract->contractRentals->map(fn ($rental) => [
             'key' => $rental->id,
@@ -184,7 +242,7 @@ class RenewalOnWallScope
             'rental_type' => $rental->masterRental?->rental_type,
         ])->all();
 
-        return $this->allocate($rows, $units);
+        return $this->allocate($rows, $units, $history);
     }
 
     public function isRefillOnly(?string $rentalType): bool
