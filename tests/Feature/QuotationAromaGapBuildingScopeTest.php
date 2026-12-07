@@ -211,6 +211,51 @@ class QuotationAromaGapBuildingScopeTest extends TestCase
             'Store 1 Siantar tidak boleh ikut terisi aroma Medan Fair');
     }
 
+    /** Pak Hengky 7 Des 2026: aroma per kontrak-gedung-lantai-jenis ruang-nama ruang. "Lift P2" UPPER GROUND vs LANTAI 1. */
+    private function twinFloorRoomsInSiantar(): void
+    {
+        DB::table('master_rooms')->insert(['id' => 36573, 'building_id' => 18858, 'room_name' => 'Store 1']); // lantai lain
+        DB::table('quotation_rooms')->insert(['id' => 68594, 'quotation_id' => 17110, 'room_id' => 36573, 'room_name' => 'Store 1']);
+        DB::table('job_schedule_rooms')->insert(['job_schedule_id' => 5750, 'room_id' => 36573, 'room_name' => 'Store 1']);
+    }
+
+    public function test_room_ref_in_notes_matches_only_that_floor(): void
+    {
+        $this->twinFloorRoomsInSiantar();
+        DB::table('material_issue_items')->where('id', 230)->update([
+            'notes' => 'Room: Store 1, Rental: ADS W600 1Bln 1x 250ml, RentalDetailID: 1031, RoomID: 36573',
+        ]);
+        DB::table('quotation_rooms')->where('id', 68593)->update(['aroma_product_id' => 234, 'aroma_variant' => 'Jasmine Tuberose Artisan']);
+
+        $this->assertSame([230 => true], $this->service()->emptyAromaItemIds([$this->jami(96)]),
+            'Ruangan lantai lain beraroma tidak membuat ruangan ini dianggap beraroma');
+
+        $this->assertSame(1, $this->service()->fillFromMaterialIssue($this->jami(96)));
+        $this->assertSame(512, (int) DB::table('quotation_rooms')->where('id', 68594)->value('aroma_product_id'));
+        $this->assertSame(234, (int) DB::table('quotation_rooms')->where('id', 68593)->value('aroma_product_id'));
+    }
+
+    public function test_legacy_item_without_room_ref_does_not_fill_twin_rooms_on_other_floors(): void
+    {
+        $this->twinFloorRoomsInSiantar();
+
+        $this->assertSame(0, $this->service()->fillFromMaterialIssue($this->jami(96)),
+            'Baris lama tanpa RoomID: tak jelas lantai mana, jangan isi keduanya');
+        $this->assertNull(DB::table('quotation_rooms')->where('id', 68593)->value('aroma_product_id'));
+        $this->assertNull(DB::table('quotation_rooms')->where('id', 68594)->value('aroma_product_id'));
+    }
+
+    public function test_material_issue_item_room_ref_helpers(): void
+    {
+        $notes = 'Room: Lift P2, Rental: ADS C100, RentalDetailID: 386'.\App\Models\MaterialIssueItem::roomRefNote(26442);
+        $item = new \App\Models\MaterialIssueItem(['notes' => $notes.' | Variant changed to: Lavender']);
+
+        $this->assertSame(26442, $item->room_ref_id);
+        $this->assertSame('ADS C100', $item->rental_label);
+        $this->assertSame('Room: Lift P2, Rental: ADS C100, RentalDetailID: 386', \App\Models\MaterialIssueItem::withoutRoomRef($notes));
+        $this->assertNull((new \App\Models\MaterialIssueItem(['notes' => 'Room: X, Rental: Y, RentalDetailID: 1']))->room_ref_id);
+    }
+
     public function test_room_name_still_matches_when_the_job_room_has_no_room_id(): void
     {
         DB::table('job_schedule_rooms')->where('job_schedule_id', 5750)->update(['room_id' => null]);

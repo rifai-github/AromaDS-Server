@@ -1861,6 +1861,10 @@ class JobAssignMaterialIssueController extends Controller
                     // Key by room_name + component_id for exact matching
                     $key = $item->room_name . '_' . $componentId;
                     $savedItemsMap[$key] = $item;
+                    // Pak Hengky 7 Des 2026: nama ruangan bisa kembar di lantai lain -> kunci per ruangan.
+                    if ($item->room_ref_id) {
+                        $savedItemsMap[$item->room_name . '_' . $item->room_ref_id . '_' . $componentId] = $item;
+                    }
                     \Log::info("MOM12 EDIT: Mapped saved item with key: {$key}, product: {$item->product->name}");
                 }
             }
@@ -1874,10 +1878,29 @@ class JobAssignMaterialIssueController extends Controller
         
         $assignedRooms = $this->getAssignedJobAdviceRooms($jobAdvice, $jobAssignMaterialIssue->jobAssignSchedule->jobSchedule ?? null);
 
+        // Nama ruangan yang kembar (beda lantai/jenis) di job ini: diberi keterangan lantai di layar.
+        $twinRoomNames = $assignedRooms
+            ->map(fn ($r) => $this->jobAdviceRoomRefId($r) . '|' . strtolower(trim((string) $r->room_name)))
+            ->unique()
+            ->map(fn ($key) => substr($key, strpos($key, '|') + 1))
+            ->countBy()
+            ->filter(fn ($count) => $count > 1)
+            ->keys()
+            ->all();
+
         if ($assignedRooms->isNotEmpty()) {
             foreach ($assignedRooms as $jaRoom) {
                 $rental = $jaRoom->rentalProduct;
                 if (!$rental) continue;
+                $roomRefId = $this->jobAdviceRoomRefId($jaRoom);
+                $roomLabel = $jaRoom->room_name;
+                if ($roomRefId && in_array(strtolower(trim((string) $jaRoom->room_name)), $twinRoomNames, true)) {
+                    $masterRoom = \App\Models\MasterRoom::find($roomRefId);
+                    $where = trim(implode(' - ', array_filter([$masterRoom?->room_floor, $masterRoom?->room_type])));
+                    if ($where !== '') {
+                        $roomLabel .= " ({$where})";
+                    }
+                }
                 
                 // Load rental_details dengan relationships (termasuk packagingSize)
                 $rental->load([
@@ -1965,7 +1988,8 @@ class JobAssignMaterialIssueController extends Controller
                     
                     // MOM12: Check for saved item - try exact match first, then fallback to index
                     $savedItemKey = $jaRoom->room_name . '_' . $detail->id;
-                    $savedItem = $savedItemsMap[$savedItemKey] ?? null;
+                    $savedItem = ($roomRefId ? ($savedItemsMap[$jaRoom->room_name . '_' . $roomRefId . '_' . $detail->id] ?? null) : null)
+                        ?? $savedItemsMap[$savedItemKey] ?? null;
                     
                     // Fallback: use index-based matching for old data without ComponentID
                     if (!$savedItem && isset($savedItemsByRoomIndex[$jaRoom->room_name])) {
@@ -2062,6 +2086,8 @@ class JobAssignMaterialIssueController extends Controller
                     
                     $rentalProducts[] = [
                         'room_name' => $jaRoom->room_name,
+                        'room_ref_id' => $roomRefId ?: null,
+                        'room_label' => $roomLabel,
                         'rental_name' => $rental->rental_name,
                         'component_name' => $componentName, // Dari ProductType di rental_detail (master rental)
                         'component_id' => $detail->id, // Use detail ID - PENTING untuk save function!
@@ -4669,6 +4695,12 @@ class JobAssignMaterialIssueController extends Controller
      * @param array|null $formData - Optional form data from edit request (rental_products)
      * @return void
      */
+    /** Master room ruangan JA (kontrak dulu, lalu ruangan SQ); 0 bila tak tercatat. */
+    private function jobAdviceRoomRefId($jaRoom): int
+    {
+        return (int) ($jaRoom->contractRoom?->room_id ?: $jaRoom->quotationRoom?->room_id ?: 0);
+    }
+
     private function saveMaterialIssueItems(MaterialIssue $materialIssue, JobAssignMaterialIssue $jobAssignMaterialIssue, ?array $formData = null)
     {
         // Delete existing items first
@@ -4711,6 +4743,10 @@ class JobAssignMaterialIssueController extends Controller
                     // Key by room_name + component_id to handle multiple components per room
                     $key = $roomName . '_' . $componentId;
                     $formDataMap[$key] = $item;
+                    // Pak Hengky 7 Des 2026: ruangan kembar beda lantai punya pilihan sendiri.
+                    if (!empty($item['room_ref_id'])) {
+                        $formDataMap[$roomName . '_' . (int) $item['room_ref_id'] . '_' . $componentId] = $item;
+                    }
                     \Log::info("MOM12 DEBUG: Added to map with key: {$key}");
                 }
             }
@@ -4782,6 +4818,10 @@ class JobAssignMaterialIssueController extends Controller
                 
                 // MOM12: Check if form data has changes for this room+component
                 $formKey = $jaRoom->room_name . '_' . $detail->id;
+                $roomRefId = $this->jobAdviceRoomRefId($jaRoom);
+                if ($roomRefId && isset($formDataMap[$jaRoom->room_name . '_' . $roomRefId . '_' . $detail->id])) {
+                    $formKey = $jaRoom->room_name . '_' . $roomRefId . '_' . $detail->id;
+                }
                 \Log::info("MOM12 DEBUG: Looking for key: {$formKey} (room: {$jaRoom->room_name}, detail_id: {$detail->id})");
                 // \Log::info("MOM12 DEBUG: Available keys in map: " . implode(', ', array_keys($formDataMap)));
                 
@@ -4890,7 +4930,8 @@ class JobAssignMaterialIssueController extends Controller
                     'bom_quantity' => $finalBom,
                     'unit_price' => $product->last_unit_price ?? 0,
                     'total_price' => ($product->last_unit_price ?? 0) * $finalQty,
-                    'notes' => "Room: {$jaRoom->room_name}, Rental: {$rental->rental_name}, ComponentID: {$detail->id}",
+                    'notes' => "Room: {$jaRoom->room_name}, Rental: {$rental->rental_name}, ComponentID: {$detail->id}"
+                        . ($roomRefId ? \App\Models\MaterialIssueItem::roomRefNote($roomRefId) : ''),
                     'created_by' => auth()->id(),
                     'updated_by' => auth()->id(),
                 ]);

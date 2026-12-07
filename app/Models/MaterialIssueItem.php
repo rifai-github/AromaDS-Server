@@ -54,6 +54,27 @@ class MaterialIssueItem extends Model
         return null;
     }
 
+    /**
+     * Master room asal baris ini (Pak Hengky 7 Des 2026: aroma per kontrak-gedung-lantai-jenis
+     * ruang-nama ruang). Ditulis Material Assign di catatan (", RoomID: N") karena tabel
+     * ini hanya menyimpan room_name, yang bisa kembar di lantai berbeda. NULL untuk baris lama.
+     */
+    public function getRoomRefIdAttribute(): ?int
+    {
+        // Tanpa jangkar akhir: catatan bisa diberi akhiran lain (" | Variant changed to: X", " [Copied]").
+        return preg_match('/,\s*RoomID:\s*(\d+)/', (string) $this->notes, $match) ? (int) $match[1] : null;
+    }
+
+    public static function roomRefNote(int $roomId): string
+    {
+        return ", RoomID: {$roomId}";
+    }
+
+    public static function withoutRoomRef(?string $notes): string
+    {
+        return (string) preg_replace('/,\s*RoomID:\s*\d+/', '', (string) $notes);
+    }
+
     public function materialIssue()
     {
         return $this->belongsTo(MaterialIssue::class);

@@ -62,7 +62,7 @@ class QuotationAromaGapService
             $quotation = $this->quotationFor($jami);
             $jobSchedule = $jami->jobAssignSchedule?->jobSchedule;
             foreach ($jami->materialIssue?->items ?? [] as $item) {
-                if ($this->roomAromaIsEmpty($quotation, $item->room_name, $jobSchedule)) {
+                if ($this->roomAromaIsEmpty($quotation, $item->room_name, $jobSchedule, $item->room_ref_id)) {
                     $ids[(int) $item->id] = true;
                 }
             }
@@ -82,7 +82,8 @@ class QuotationAromaGapService
         return $jami && $this->roomAromaIsEmpty(
             $this->quotationFor($jami),
             $item->room_name,
-            $jami->jobAssignSchedule?->jobSchedule
+            $jami->jobAssignSchedule?->jobSchedule,
+            $item->room_ref_id
         );
     }
 
@@ -115,7 +116,15 @@ class QuotationAromaGapService
                 continue;
             }
 
-            foreach ($this->matchingRooms($quotation, $item->room_name, $jobSchedule) as $room) {
+            $rooms = $this->matchingRooms($quotation, $item->room_name, $jobSchedule, $item->room_ref_id);
+
+            // Baris lama tanpa RoomID dengan nama ruangan kembar di lantai/jenis berbeda: tidak
+            // jelas ruangan mana yang dipilih, jadi jangan tulis aroma yang sama ke semuanya.
+            if (! $item->room_ref_id && $rooms->pluck('room_id')->filter()->unique()->count() > 1) {
+                continue;
+            }
+
+            foreach ($rooms as $room) {
                 if (! $this->aromaIsEmpty($room)) {
                     continue;
                 }
@@ -152,13 +161,13 @@ class QuotationAromaGapService
      * aromanya kosong; atau ruangan tak ketemu dan SQ itu tidak punya aroma di ruangan mana
      * pun di gedung job ini.
      */
-    private function roomAromaIsEmpty(?Quotation $quotation, ?string $roomName, ?JobSchedule $jobSchedule = null): bool
+    private function roomAromaIsEmpty(?Quotation $quotation, ?string $roomName, ?JobSchedule $jobSchedule = null, ?int $roomRefId = null): bool
     {
         if (! $quotation) {
             return true;
         }
 
-        $rooms = $this->matchingRooms($quotation, $roomName, $jobSchedule);
+        $rooms = $this->matchingRooms($quotation, $roomName, $jobSchedule, $roomRefId);
         if ($rooms->isNotEmpty()) {
             return $rooms->every(fn (QuotationRoom $room) => $this->aromaIsEmpty($room));
         }
@@ -168,19 +177,30 @@ class QuotationAromaGapService
     }
 
     /**
-     * Ruangan SQ untuk ruangan material ini: room_id ruangan job (job_schedule_rooms) lebih
-     * dulu, baru nama ruangan — dan keduanya hanya di antara ruangan SQ milik gedung job.
+     * Ruangan SQ untuk ruangan material ini: master room baris material (RoomID di catatan,
+     * Pak Hengky 7 Des 2026: aroma per kontrak-gedung-lantai-jenis ruang-nama ruang), lalu
+     * room_id ruangan job (job_schedule_rooms) bernama sama, baru nama ruangan — semuanya
+     * hanya di antara ruangan SQ milik gedung job.
      *
      * @return Collection<int, QuotationRoom>
      */
-    private function matchingRooms(Quotation $quotation, ?string $roomName, ?JobSchedule $jobSchedule = null): Collection
+    private function matchingRooms(Quotation $quotation, ?string $roomName, ?JobSchedule $jobSchedule = null, ?int $roomRefId = null): Collection
     {
+        $candidates = $this->buildingRooms($quotation, $jobSchedule);
+
+        if ($roomRefId) {
+            $exact = $candidates
+                ->filter(fn (QuotationRoom $room) => (int) $room->room_id === $roomRefId)
+                ->values();
+            if ($exact->isNotEmpty()) {
+                return $exact;
+            }
+        }
+
         $needle = strtolower(trim((string) $roomName));
         if ($needle === '') {
             return collect();
         }
-
-        $candidates = $this->buildingRooms($quotation, $jobSchedule);
 
         $roomIds = $this->jobRoomIds($jobSchedule, $needle);
         if (! empty($roomIds)) {

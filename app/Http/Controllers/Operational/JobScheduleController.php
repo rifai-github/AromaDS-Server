@@ -11753,6 +11753,47 @@ class JobScheduleController extends Controller
      * @param array $specificRoomIds Optional array of JobAdviceRoom IDs to filter which rooms to process
      * @return void
      */
+    /**
+     * Apakah baris material ini sudah ada di material issue (idempotensi Material Assign).
+     *
+     * Catatan baris kini memuat RoomID (Pak Hengky 7 Des 2026: material/aroma per ruangan, nama
+     * ruangan bisa kembar di lantai berbeda). Baris lama tanpa RoomID dipakai untuk SATU ruangan
+     * saja lalu ditandai ruangannya; ruangan kembar berikutnya dibuatkan baris sendiri, sehingga
+     * dua "Lift P2" (UPPER GROUND & LANTAI 1) tidak lagi tergabung jadi satu baris.
+     *
+     * @param  array<int, int>  $claimedLegacyItemIds  baris lama yang sudah dipakai di putaran ini
+     */
+    protected function claimExistingMaterialIssueItem(int $materialIssueId, int $jobAssignScheduleId, array $material, array &$claimedLegacyItemIds): bool
+    {
+        $base = fn () => \App\Models\MaterialIssueItem::where('material_issue_id', $materialIssueId)
+            ->where('job_assign_schedule_id', $jobAssignScheduleId)
+            ->where('product_id', $material['product']->id)
+            ->where('room_name', $material['room_name']);
+
+        if ($base()->where('notes', $material['notes'])->exists()) {
+            return true;
+        }
+
+        $legacyNotes = \App\Models\MaterialIssueItem::withoutRoomRef($material['notes']);
+        if ($legacyNotes === $material['notes']) {
+            return false;
+        }
+
+        $legacyItem = $base()
+            ->where('notes', $legacyNotes)
+            ->whereNotIn('id', $claimedLegacyItemIds ?: [0])
+            ->orderBy('id')
+            ->first();
+        if (! $legacyItem) {
+            return false;
+        }
+
+        $claimedLegacyItemIds[] = $legacyItem->id;
+        $legacyItem->update(['notes' => $material['notes']]);
+
+        return true;
+    }
+
     protected function autoCreateMaterialIssue($jobAssignSchedule, $specificRoomIds = [])
     {
         $jobSchedule = $jobAssignSchedule->jobSchedule;
@@ -12083,6 +12124,15 @@ class JobScheduleController extends Controller
                             $originalProductName = $detail->masterProduct->name ?? 'rental detail aroma slot';
                             $notesText .= " (Substituted from {$originalProductName})";
                         }
+
+                        // Pak Hengky 7 Des 2026: aroma/material spesifik per kontrak-gedung-lantai-jenis
+                        // ruang-nama ruang. Nama ruangan saja bisa kembar di lantai berbeda ("Lift P2"
+                        // UPPER GROUND vs LANTAI 1), jadi master room dicatat agar baris tiap ruangan
+                        // tidak tergabung dan aroma SQ bisa dicocokkan ke ruangan yang tepat.
+                        $roomRefId = (int) ($jobAdviceRoom->contractRoom?->room_id ?: $jobAdviceRoom->quotationRoom?->room_id ?: 0);
+                        if ($roomRefId > 0) {
+                            $notesText .= \App\Models\MaterialIssueItem::roomRefNote($roomRefId);
+                        }
                         
                         // Qty Issue = Rental Detail Quantity (how many pieces to issue)
                         // BOM Qty = Product BOM Qty (multiplier from master product)
@@ -12261,16 +12311,12 @@ class JobScheduleController extends Controller
 
         // Create MaterialIssueItems linked to MaterialIssue
         $itemsCreated = 0;
+        $claimedLegacyItemIds = [];
         foreach ($allMaterials as $material) {
             try {
                 // MOM Idempotency: keep separate rental components even when they use the same product in the same room.
                 // Example: Rental-1 and Rental-3 can both resolve to the same aroma/refill product.
-                $existsInMI = \App\Models\MaterialIssueItem::where('material_issue_id', $materialIssue->id)
-                    ->where('job_assign_schedule_id', $jobAssignSchedule->id)
-                    ->where('product_id', $material['product']->id)
-                    ->where('room_name', $material['room_name'])
-                    ->where('notes', $material['notes'])
-                    ->exists();
+                $existsInMI = $this->claimExistingMaterialIssueItem($materialIssue->id, $jobAssignSchedule->id, $material, $claimedLegacyItemIds);
 
                 if (!$existsInMI) {
                     \App\Models\MaterialIssueItem::create([

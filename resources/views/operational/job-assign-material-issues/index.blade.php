@@ -2587,10 +2587,10 @@ function openEditModal(id) {
                                         }
                                         
                                         return '<tr style="' + rowStyle + '">' +
-                                            '<td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">' + (item.room_name || 'N/A') + '</td>' +
+                                            '<td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">' + (item.room_label || item.room_name || 'N/A') + '</td>' +
                                             '<td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">' + (item.rental_name || 'N/A') + '</td>' +
                                             '<td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">' + componentCell + '</td>' +
-                                            '<td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">' + productCell + '<input type="hidden" name="rental_products[' + index + '][component_id]" value="' + item.component_id + '"><input type="hidden" name="rental_products[' + index + '][room_name]" value="' + item.room_name + '"></td>' +
+                                            '<td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">' + productCell + '<input type="hidden" name="rental_products[' + index + '][component_id]" value="' + item.component_id + '"><input type="hidden" name="rental_products[' + index + '][room_name]" value="' + item.room_name + '"><input type="hidden" name="rental_products[' + index + '][room_ref_id]" value="' + (item.room_ref_id || '') + '"></td>' +
                                             '<td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">' + packagingCell + '</td>' +
                                             '<td style="padding: 12px; text-align: center; border-bottom: 1px solid #e5e7eb;">' + qtyCell + '</td>' +
                                             '<td style="padding: 12px; text-align: center; border-bottom: 1px solid #e5e7eb;">' + convertCell + '</td>' +
