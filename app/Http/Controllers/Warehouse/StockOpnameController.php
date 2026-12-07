@@ -56,7 +56,7 @@ class StockOpnameController extends Controller
             ->values();
     }
 
-    private function resolveAdjustmentSerialNumbersFromOpnameDetail($detail, int $warehouseId): array
+    public function resolveAdjustmentSerialNumbersFromOpnameDetail($detail, int $warehouseId): array
     {
         $product = $detail->masterProduct;
         if (! $product?->requiresSerialNumber()) {
@@ -282,6 +282,18 @@ class StockOpnameController extends Controller
                         'system_stock' => $registered->get($productId)->system_stock ?? 0,
                     ]);
             }
+
+            // Pak Hengky 7 Des 2026: DISW600 sudah non-aktif (3 Des) tapi masih muncul di opname baru.
+            // Produk non-aktif hanya ikut bila gudang ini masih mencatat stoknya - barangnya masih ada
+            // dan harus dihitung sampai stoknya habis / di-adjust.
+            $inactiveIds = \App\Models\MasterProduct::query()
+                ->whereIn('id', $products->pluck('master_product_id')->unique()->values())
+                ->where('is_active', false)
+                ->pluck('id')
+                ->flip();
+            $products = $products
+                ->reject(fn ($product) => $inactiveIds->has($product->master_product_id) && (float) $product->system_stock == 0.0)
+                ->values();
 
             // Prepare data for bulk insert
             $detailsData = [];
@@ -1182,8 +1194,8 @@ class StockOpnameController extends Controller
                     $stockOpname = StockOpname::whereKey($stockOpname->id)->lockForUpdate()->firstOrFail();
                     $adjustmentReason = 'Adjustment from Stock Opname ' . $stockOpname->opname_number;
 
-                    $existingAdjustment = \App\Models\StockAdjustment::where('warehouse_id', $stockOpname->warehouse_id)
-                        ->where('reason', $adjustmentReason)
+                    // Termasuk adjustment gabungan (A + B + C) yang memuat opname ini.
+                    $existingAdjustment = $stockOpname->stockAdjustmentsQuery()
                         ->latest('id')
                         ->first();
 

@@ -60,6 +60,7 @@ class StockOpnameWarehousePickerTest extends TestCase
         Schema::create('master_products', function (Blueprint $table) {
             $table->id();
             $table->string('name')->nullable();
+            $table->boolean('is_active')->default(true);
             $table->timestamps();
             $table->softDeletes();
         });
@@ -153,6 +154,52 @@ class StockOpnameWarehousePickerTest extends TestCase
         $this->assertCount(3, $details);
         $this->assertSame(7.0, (float) $details->firstWhere('master_product_id', $stocked)->system_stock);
         $this->assertSame(0.0, (float) $details->where('master_product_id', '!=', $stocked)->sum('system_stock'));
+
+        Schema::dropIfExists('product_types');
+    }
+
+    /**
+     * Pak Hengky 7 Des 2026: DISW600 (ADS Dispenser W600) sudah non-aktif tapi masih muncul di opname
+     * baru. Produk non-aktif hanya ikut bila gudang masih mencatat stoknya.
+     */
+    public function test_inactive_products_without_stock_are_left_out_of_a_new_opname(): void
+    {
+        Schema::table('master_products', function (Blueprint $table) {
+            $table->unsignedBigInteger('product_type_id')->nullable();
+        });
+        Schema::create('product_types', function (Blueprint $table) {
+            $table->id();
+            $table->string('sku_prefix')->nullable();
+            $table->string('source_category')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        $branchId = DB::table('branches')->insertGetId(['name' => 'Cabang Makassar', 'code' => 'MKS']);
+        $warehouse = Warehouse::create(['warehouse_code' => 'WHK', 'name' => 'Gudang Makassar', 'branch_id' => $branchId, 'is_active' => true]);
+        $active = DB::table('master_products')->insertGetId(['name' => 'Refill A']);
+        $inactiveNoStock = DB::table('master_products')->insertGetId(['name' => 'ADS Dispenser W600', 'is_active' => false]);
+        $inactiveWithStock = DB::table('master_products')->insertGetId(['name' => 'Diffuser Lama', 'is_active' => false]);
+        DB::table('warehouse_products')->insert([
+            ['warehouse_id' => $warehouse->id, 'master_product_id' => $inactiveNoStock, 'quantity' => 0],
+            ['warehouse_id' => $warehouse->id, 'master_product_id' => $inactiveWithStock, 'quantity' => 4],
+        ]);
+
+        foreach ([[], ['include_all_products' => '1']] as $extra) {
+            app(StockOpnameController::class)->store(Request::create('/warehouse/stock-opnames', 'POST', [
+                'warehouse_id' => $warehouse->id,
+                'opname_date' => now()->toDateString(),
+                'status' => 'draft',
+            ] + $extra));
+
+            $opnameId = StockOpname::orderByDesc('id')->value('id');
+            $productIds = DB::table('stock_opname_details')->where('stock_opname_id', $opnameId)->pluck('master_product_id')->all();
+
+            $this->assertNotContains($inactiveNoStock, $productIds, 'non-aktif tanpa stok tidak ikut');
+            $this->assertContains($inactiveWithStock, $productIds, 'non-aktif yang masih ada stoknya tetap dihitung');
+            if ($extra) {
+                $this->assertContains($active, $productIds);
+            }
+        }
 
         Schema::dropIfExists('product_types');
     }

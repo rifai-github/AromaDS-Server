@@ -33,29 +33,52 @@ class StockAdjustment extends Model
 
     public const OPNAME_REASON_PREFIX = 'Adjustment from Stock Opname ';
 
+    /** Pemisah nomor opname di reason adjustment gabungan (stock-opnames:combine-adjustment). */
+    public const OPNAME_REASON_SEPARATOR = ' + ';
+
     /**
      * Stock opname asal adjustment ini (dibuat lewat "Create Stock Adjustment" di opname),
      * dikenali dari reason "Adjustment from Stock Opname {nomor}" + gudang yang sama.
      */
     public function sourceStockOpname(): ?StockOpname
     {
+        return $this->sourceStockOpnames()->first();
+    }
+
+    /**
+     * Semua opname asal. Adjustment gabungan (reason "... A + B + C") punya lebih dari satu.
+     *
+     * @return \Illuminate\Support\Collection<int, StockOpname>
+     */
+    public function sourceStockOpnames()
+    {
         $reason = (string) $this->reason;
         if (! str_starts_with($reason, self::OPNAME_REASON_PREFIX)) {
-            return null;
+            return collect();
         }
 
-        $opnameNumber = trim(substr($reason, strlen(self::OPNAME_REASON_PREFIX)));
-        if ($opnameNumber === '') {
-            return null;
+        $numbers = collect(explode(self::OPNAME_REASON_SEPARATOR, substr($reason, strlen(self::OPNAME_REASON_PREFIX))))
+            ->map(fn ($number) => trim($number))
+            ->filter()
+            ->values();
+        if ($numbers->isEmpty()) {
+            return collect();
         }
 
-        return StockOpname::query()
+        $opnames = StockOpname::query()
             ->where('warehouse_id', $this->warehouse_id)
-            ->where(function ($query) use ($opnameNumber) {
-                $query->where('opname_number', $opnameNumber)
-                    ->orWhere('opname_no', $opnameNumber);
+            ->where(function ($query) use ($numbers) {
+                $query->whereIn('opname_number', $numbers)
+                    ->orWhereIn('opname_no', $numbers);
             })
-            ->first();
+            ->get();
+
+        return $numbers
+            ->map(fn ($number) => $opnames->first(fn ($opname) => $opname->opname_number === $number)
+                ?? $opnames->first(fn ($opname) => $opname->opname_no === $number))
+            ->filter()
+            ->unique('id')
+            ->values();
     }
 
     /**
@@ -66,24 +89,23 @@ class StockAdjustment extends Model
      */
     public function reopenSourceStockOpname(?int $userId = null): void
     {
-        $opname = $this->sourceStockOpname();
-        if (! $opname || $opname->status !== 'completed') {
-            return;
-        }
+        foreach ($this->sourceStockOpnames() as $opname) {
+            if ($opname->status !== 'completed') {
+                continue;
+            }
 
-        $hasOtherLiveAdjustment = self::query()
-            ->where('warehouse_id', $this->warehouse_id)
-            ->where('reason', $this->reason)
-            ->whereKeyNot($this->getKey())
-            ->exists();
-        if ($hasOtherLiveAdjustment) {
-            return;
-        }
+            $hasOtherLiveAdjustment = $opname->stockAdjustmentsQuery()
+                ->whereKeyNot($this->getKey())
+                ->exists();
+            if ($hasOtherLiveAdjustment) {
+                continue;
+            }
 
-        $opname->update([
-            'status' => 'approved',
-            'updated_by' => $userId ?? $opname->updated_by,
-        ]);
+            $opname->update([
+                'status' => 'approved',
+                'updated_by' => $userId ?? $opname->updated_by,
+            ]);
+        }
     }
 
     // Relationships

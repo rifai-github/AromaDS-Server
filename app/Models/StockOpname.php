@@ -215,6 +215,27 @@ class StockOpname extends Model
     }
 
     /**
+     * Stock Adjustment milik opname ini: reason "Adjustment from Stock Opname {nomor}", atau
+     * adjustment gabungan "Adjustment from Stock Opname A + B + C" yang memuat nomor ini
+     * (opname per kondisi Baru/Bekas/Rusak yang dijumlah - Pak Hengky 7 Des 2026).
+     */
+    public function stockAdjustmentsQuery()
+    {
+        $number = $this->opname_number ?: $this->opname_no;
+        $prefix = StockAdjustment::OPNAME_REASON_PREFIX;
+        $separator = StockAdjustment::OPNAME_REASON_SEPARATOR;
+
+        return StockAdjustment::query()
+            ->where('warehouse_id', $this->warehouse_id)
+            ->where(function ($query) use ($number, $prefix, $separator) {
+                $query->where('reason', $prefix.$number)
+                    ->orWhere('reason', 'like', $prefix.$number.$separator.'%')
+                    ->orWhere('reason', 'like', $prefix.'%'.$separator.$number)
+                    ->orWhere('reason', 'like', $prefix.'%'.$separator.$number.$separator.'%');
+            });
+    }
+
+    /**
      * "Create Stock Adjustment" boleh dipakai saat opname approved, atau saat opname sudah
      * completed tapi adjustment-nya sudah dihapus sebelum di-approve (tim 7 Des 2026,
      * BTM-SO/26-12/0002). Kalau ada adjustment yang masih hidup, atau yang pernah approved
@@ -230,9 +251,8 @@ class StockOpname extends Model
             return false;
         }
 
-        $adjustments = StockAdjustment::withTrashed()
-            ->where('warehouse_id', $this->warehouse_id)
-            ->where('reason', $this->adjustmentReason())
+        $adjustments = $this->stockAdjustmentsQuery()
+            ->withTrashed()
             ->get(['id', 'status', 'deleted_at']);
 
         return $adjustments->isNotEmpty()
@@ -265,9 +285,7 @@ class StockOpname extends Model
      */
     public function liveStockAdjustments()
     {
-        return StockAdjustment::query()
-            ->where('warehouse_id', $this->warehouse_id)
-            ->where('reason', $this->adjustmentReason())
+        return $this->stockAdjustmentsQuery()
             ->orderBy('id')
             ->get(['id', 'adjustment_no', 'status']);
     }
