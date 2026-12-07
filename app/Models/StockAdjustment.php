@@ -308,8 +308,7 @@ class StockAdjustment extends Model
                 SerialNumber::create([
                     'serial_number' => $serialNumber,
                     'status' => 'ready',
-                    // Tim 6 Des 2026: unit temuan dari opname Bekas/Rusak ikut kondisi opname-nya.
-                    'condition_status' => $item->serial_condition_status ?: SerialNumber::CONDITION_NEW,
+                    'condition_status' => SerialNumber::CONDITION_NEW,
                     'location_type' => 'warehouse',
                     'location_id' => $this->warehouse_id,
                     'warehouse_id' => $this->warehouse_id,

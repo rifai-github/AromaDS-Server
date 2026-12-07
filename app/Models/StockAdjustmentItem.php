@@ -16,7 +16,6 @@ class StockAdjustmentItem extends Model
         'adjustment_type',
         'notes',
         'serial_numbers',
-        'serial_condition_status',
     ];
 
     protected $casts = [

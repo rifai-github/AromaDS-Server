@@ -8,7 +8,6 @@ use App\Models\Warehouse;
 use App\Models\Branch;
 use App\Models\User;
 use App\Services\Warehouse\BranchWarehouseResolver;
-use App\Services\Warehouse\StockOpnameConditionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Auth;
@@ -92,43 +91,6 @@ class StockOpnameController extends Controller
         }
 
         return $available->diff($scanned)->take($requiredQuantity)->values()->all();
-    }
-
-    /**
-     * Tim 6 Des 2026: daftar produk opname berkondisi. Unit ber-SN dihitung dari SN dengan
-     * kondisi itu di gudang ini; barang tanpa SN unit hanya ikut opname Baru.
-     */
-    private function applyOpnameCondition($products, int $warehouseId, string $condition)
-    {
-        $service = app(StockOpnameConditionService::class);
-        $serialStock = $service->systemStockByProduct($warehouseId, $condition);
-
-        $rows = collect($products)->keyBy('master_product_id');
-        foreach (array_keys($serialStock) as $productId) {
-            if (! $rows->has($productId)) {
-                $rows->put($productId, (object) ['master_product_id' => $productId, 'system_stock' => 0]);
-            }
-        }
-
-        $models = \App\Models\MasterProduct::with(['productCategory', 'productType'])
-            ->whereIn('id', $rows->keys()->all())
-            ->get()
-            ->keyBy('id');
-
-        return $rows
-            ->filter(fn ($row) => $models->has($row->master_product_id)
-                && $service->allowsProduct($condition, $models->get($row->master_product_id)))
-            ->map(function ($row) use ($service, $models, $serialStock) {
-                if ($service->tracksCondition($models->get($row->master_product_id))) {
-                    return (object) [
-                        'master_product_id' => $row->master_product_id,
-                        'system_stock' => $serialStock[$row->master_product_id] ?? 0,
-                    ];
-                }
-
-                return $row;
-            })
-            ->values();
     }
 
     private function resolveWarehouseFromRequest(Request $request): Warehouse
@@ -256,7 +218,6 @@ class StockOpnameController extends Controller
             'warehouse_id' => 'nullable|exists:warehouses,id',
             'person_responsible' => 'nullable|exists:users,id',
             'opname_date' => 'required|date',
-            'condition_status' => 'nullable|in:new,second_ready,damaged',
             'status' => 'required|in:draft,in-progress,completed,waiting for approval,approved',
             'notes' => 'nullable|string|max:500',
             'started_at' => 'nullable|date',
@@ -291,7 +252,7 @@ class StockOpnameController extends Controller
                 'notes' => $request->notes,
                 'created_by' => Auth::id(),
                 'updated_by' => Auth::id(),
-            ] + ($request->filled('condition_status') ? ['condition_status' => $request->input('condition_status')] : []));
+            ]);
 
             // Optimized: Create Stock Opname only for products registered in this warehouse
             $products = DB::table('master_products')
@@ -320,11 +281,6 @@ class StockOpnameController extends Controller
                         'master_product_id' => $productId,
                         'system_stock' => $registered->get($productId)->system_stock ?? 0,
                     ]);
-            }
-
-            // Tim 6 Des 2026: opname per kondisi (Baru / Bekas / Rusak).
-            if ($stockOpname->condition_status) {
-                $products = $this->applyOpnameCondition($products, (int) $warehouse->id, $stockOpname->condition_status);
             }
 
             // Prepare data for bulk insert
@@ -890,10 +846,7 @@ class StockOpnameController extends Controller
                     'scanned_count' => (int) $detail->physical_stock,
                     // A unit found here while the system has it elsewhere is a real opname
                     // finding, so it is recorded and flagged - not refused.
-                    'warehouse_note' => collect([
-                        $this->resolveSerialWarehouseNote($stockOpname, $serialNumber),
-                        app(StockOpnameConditionService::class)->scanNote($stockOpname, (int) $detail->master_product_id, $serialNumber),
-                    ])->filter()->implode(' ') ?: null,
+                    'warehouse_note' => $this->resolveSerialWarehouseNote($stockOpname, $serialNumber),
                 ],
                 'checklist' => $this->buildOpnameScanChecklist($stockOpname),
             ]);
@@ -1052,13 +1005,10 @@ class StockOpnameController extends Controller
 
         if ($candidates->isEmpty()) {
             $productName = \App\Models\MasterProduct::whereIn('id', $productIds)->value('name') ?? 'produk lain';
-            $conditionHint = $stockOpname->condition_status && $stockOpname->condition_status !== \App\Models\SerialNumber::CONDITION_NEW
-                ? ' Opname '.$stockOpname->condition_label.' hanya untuk unit ber-SN; barang tanpa SN unit dihitung di opname Baru.'
-                : '';
 
             return [
                 'status' => 'error',
-                'message' => "Serial Number {$serialNumber} terdaftar sebagai {$productName}, dan produk itu tidak ada di daftar opname ini.".$conditionHint,
+                'message' => "Serial Number {$serialNumber} terdaftar sebagai {$productName}, dan produk itu tidak ada di daftar opname ini.",
             ];
         }
 
@@ -1243,10 +1193,6 @@ class StockOpnameController extends Controller
                         ], 400);
                     }
 
-                    if ($stockOpname->condition_status) {
-                        return $this->createConditionAdjustment($stockOpname, $adjustmentReason);
-                    }
-
                     $detailsWithVariance = $stockOpname->stockOpnameDetails()
                         ->with(['masterProduct.productCategory', 'masterProduct.productType'])
                         ->where('variance', '!=', 0)
@@ -1306,150 +1252,6 @@ class StockOpnameController extends Controller
                 'message' => 'Failed to create adjustment: ' . $e->getMessage()
             ], 500);
         }
-    }
-
-    /**
-     * Tim 6 Des 2026: adjustment opname berkondisi. Untuk unit yang di-scan, selisih dihitung
-     * dari SN, bukan dari angka:
-     *  - SN belum ada di gudang ini        -> tambah stok, SN baru berkondisi opname ini;
-     *  - SN ada di gudang, beda kondisi     -> hanya kondisinya diubah (stok tetap);
-     *  - SN kondisi ini yang tidak di-scan -> kurangi stok, kecuali SN itu sudah di-scan di
-     *    opname kondisi lain gudang ini yang belum selesai (unitnya ada, beda tumpukan).
-     * Barang tanpa SN unit, atau unit yang dihitung tanpa scan, tetap memakai selisih angka.
-     */
-    private function createConditionAdjustment(StockOpname $stockOpname, string $adjustmentReason)
-    {
-        $service = app(StockOpnameConditionService::class);
-        $condition = (string) $stockOpname->condition_status;
-        $warehouseId = (int) $stockOpname->warehouse_id;
-        $scannedElsewhere = $service->serialsScannedInOtherOpenOpnames($stockOpname);
-        $note = 'From SO ' . $stockOpname->opname_number;
-
-        $items = [];
-        $conditionChanges = [];
-
-        $details = $stockOpname->stockOpnameDetails()
-            ->with(['masterProduct.productCategory', 'masterProduct.productType'])
-            ->get();
-
-        foreach ($details as $detail) {
-            $scanned = collect($this->normalizeSerialNumbers($detail->scanned_serial_numbers ?? []))
-                ->map(fn ($serial) => (string) $serial);
-
-            if (! $service->tracksCondition($detail->masterProduct) || $scanned->isEmpty()) {
-                if ((int) $detail->variance !== 0) {
-                    $items[] = [
-                        'master_product_id' => $detail->master_product_id,
-                        'adjustment_qty' => abs((int) $detail->variance),
-                        'adjustment_type' => $detail->variance > 0 ? 'increase' : 'decrease',
-                        'notes' => $note,
-                        'serial_numbers' => $this->resolveAdjustmentSerialNumbersFromOpnameDetail($detail, $warehouseId),
-                        'serial_condition_status' => $detail->variance > 0 ? $condition : null,
-                    ];
-                }
-
-                continue;
-            }
-
-            $recorded = [];
-            foreach ($service->warehouseSerialConditions($warehouseId, (int) $detail->master_product_id) as $serial => $recordedCondition) {
-                $recorded[(string) $serial] = $recordedCondition;
-            }
-            $recordedSerials = array_map('strval', array_keys($recorded));
-
-            $found = $scanned->reject(fn ($serial) => in_array($serial, $recordedSerials, true))->values();
-            $moved = $scanned->filter(fn ($serial) => in_array($serial, $recordedSerials, true)
-                && $recorded[$serial] !== $condition)->values();
-            $scannedList = $scanned->all();
-            $missing = collect($recordedSerials)
-                ->filter(fn ($serial) => $recorded[$serial] === $condition
-                    && ! in_array($serial, $scannedList, true)
-                    && ! isset($scannedElsewhere[$serial]))
-                ->values();
-
-            if ($found->isNotEmpty()) {
-                $items[] = [
-                    'master_product_id' => $detail->master_product_id,
-                    'adjustment_qty' => $found->count(),
-                    'adjustment_type' => 'increase',
-                    'notes' => $note,
-                    'serial_numbers' => $found->all(),
-                    'serial_condition_status' => $condition,
-                ];
-            }
-
-            if ($missing->isNotEmpty()) {
-                $items[] = [
-                    'master_product_id' => $detail->master_product_id,
-                    'adjustment_qty' => $missing->count(),
-                    'adjustment_type' => 'decrease',
-                    'notes' => $note,
-                    'serial_numbers' => $missing->all(),
-                    'serial_condition_status' => null,
-                ];
-            }
-
-            foreach ($moved as $serial) {
-                $conditionChanges[] = [(int) $detail->master_product_id, $serial];
-            }
-        }
-
-        if (empty($items) && empty($conditionChanges)) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'No variance found in this opname. No adjustment needed.'
-            ], 400);
-        }
-
-        $changedCount = 0;
-        foreach ($conditionChanges as [$productId, $serial]) {
-            $changedCount += $service->warehouseSerialQuery($warehouseId)
-                ->where('master_product_id', $productId)
-                ->where('serial_number', $serial)
-                ->update([
-                    'condition_status' => $condition,
-                    'updated_by' => Auth::id(),
-                    'updated_at' => now(),
-                ]);
-        }
-
-        $adjustment = null;
-        if (! empty($items)) {
-            $adjustment = \App\Models\StockAdjustment::create([
-                'adjustment_no' => \App\Models\StockAdjustment::generateAdjustmentNo($warehouseId),
-                'warehouse_id' => $warehouseId,
-                'reason' => $adjustmentReason,
-                'adjustment_date' => now(),
-                'status' => 'draft',
-                'created_by' => Auth::id(),
-                'updated_by' => Auth::id(),
-            ]);
-
-            foreach ($items as $item) {
-                \App\Models\StockAdjustmentItem::create(['stock_adjustment_id' => $adjustment->id] + $item);
-            }
-        }
-
-        $stockOpname->update([
-            'status' => 'completed',
-            'updated_by' => Auth::id()
-        ]);
-
-        $conditionText = $changedCount > 0
-            ? " Kondisi {$changedCount} SN diubah jadi {$stockOpname->condition_label}."
-            : '';
-
-        return response()->json([
-            'status' => 'success',
-            'message' => ($adjustment
-                ? "Stock Adjustment {$adjustment->adjustment_no} berhasil dibuat."
-                : 'Tidak ada selisih jumlah stok, jadi Stock Adjustment tidak dibuat.').$conditionText,
-            'data' => [
-                'adjustment_id' => $adjustment?->id,
-                'adjustment_number' => $adjustment?->adjustment_no,
-                'condition_changed' => $changedCount,
-            ]
-        ]);
     }
 
     /**
@@ -1580,26 +1382,18 @@ class StockOpnameController extends Controller
 
             $missingSkus = array_keys(array_diff_key($stockData, $opnameSkus));
             if ($missingSkus) {
-                $conditionService = app(StockOpnameConditionService::class);
                 $newProducts = \App\Models\MasterProduct::query()
-                    ->with(['productCategory', 'productType'])
                     ->where('is_active', true)
                     ->stockableGoods()
                     ->whereIn('sku', $missingSkus)
-                    ->get()
-                    ->filter(fn ($product) => $conditionService->allowsProduct($stockOpname->condition_status, $product));
-                $serialStock = $stockOpname->condition_status
-                    ? $conditionService->systemStockByProduct((int) $stockOpname->warehouse_id, $stockOpname->condition_status)
-                    : [];
+                    ->get();
                 $warehouseStock = \App\Models\WarehouseProduct::query()
                     ->where('warehouse_id', $stockOpname->warehouse_id)
                     ->whereIn('master_product_id', $newProducts->pluck('id'))
                     ->pluck('quantity', 'master_product_id');
 
                 foreach ($newProducts->unique('sku') as $product) {
-                    $systemStock = $stockOpname->condition_status && $conditionService->tracksCondition($product)
-                        ? (float) ($serialStock[$product->id] ?? 0)
-                        : (float) ($warehouseStock[$product->id] ?? 0);
+                    $systemStock = (float) ($warehouseStock[$product->id] ?? 0);
                     $stockOpname->stockOpnameDetails()->create([
                         'master_product_id' => $product->id,
                         'system_stock' => $systemStock,
@@ -1683,14 +1477,11 @@ class StockOpnameController extends Controller
             ->get()
             ->filter(fn ($detail) => $detail->masterProduct !== null && $detail->masterProduct->is_active);
         $inOpname = $opnameRows->pluck('master_product_id')->flip();
-        $conditionService = app(StockOpnameConditionService::class);
         $masterOnly = \App\Models\MasterProduct::query()
-            ->with(['productCategory', 'productType'])
             ->where('is_active', true)
             ->stockableGoods()
             ->get()
             ->reject(fn ($product) => $inOpname->has($product->id))
-            ->filter(fn ($product) => $conditionService->allowsProduct($stockOpname->condition_status, $product))
             ->map(fn ($product) => (object) ['master_product_id' => $product->id, 'masterProduct' => $product]);
 
         $warehouseProducts = $opnameRows->concat($masterOnly)
@@ -1716,8 +1507,6 @@ class StockOpnameController extends Controller
         $sheet->setCellValue('B6', ': ' . date('d M Y H:i'));
         $sheet->setCellValue('A7', 'Total Products');
         $sheet->setCellValue('B7', ': ' . $warehouseProducts->count() . ' produk');
-        $sheet->setCellValue('C2', 'Kondisi Barang');
-        $sheet->setCellValue('D2', ': ' . $stockOpname->condition_label);
         
         // Bold title
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
