@@ -260,10 +260,48 @@ class StockOpname extends Model
         return $this->status === 'waiting for approval';
     }
 
+    /**
+     * Stock Adjustment hasil opname ini yang masih ada (belum dihapus), apa pun statusnya.
+     */
+    public function liveStockAdjustments()
+    {
+        return StockAdjustment::query()
+            ->where('warehouse_id', $this->warehouse_id)
+            ->where('reason', $this->adjustmentReason())
+            ->orderBy('id')
+            ->get(['id', 'adjustment_no', 'status']);
+    }
+
+    /**
+     * Pak Hengky 7 Des 2026 (MKS-SO/26-12/0003): Unpost ditolak selama Stock Adjustment hasil
+     * opname ini masih ada - hapus dulu adjustment-nya. Null = boleh Unpost.
+     */
+    public function unpostBlockedReason(): ?string
+    {
+        $adjustments = $this->liveStockAdjustments();
+        if ($adjustments->isEmpty()) {
+            return null;
+        }
+
+        $numbers = $adjustments->pluck('adjustment_no')->implode(', ');
+        $approved = $adjustments->contains(fn ($adjustment) => $adjustment->status === 'approved');
+
+        return "Opname ini sudah punya Stock Adjustment {$numbers}. "
+            .($approved
+                ? 'Kembalikan adjustment-nya ke Draft lalu hapus, baru Unpost opname.'
+                : 'Hapus dulu adjustment-nya, baru Unpost opname.');
+    }
+
+    /**
+     * Unpost mengembalikan opname ke In-Progress (penghitungan bisa dilanjutkan dan di-Complete
+     * ulang), bukan ke Draft yang memaksa Start Opname lagi (Pak Hengky 7 Des 2026).
+     */
     public function unpost()
     {
         $this->update([
-            'status' => 'draft',
+            'status' => 'in-progress',
+            'completed_at' => null,
+            'completion_date' => null,
             'updated_by' => auth()->id()
         ]);
     }

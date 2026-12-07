@@ -639,6 +639,18 @@ class StockOpnameController extends Controller
             ], 400);
         }
 
+        if ($blocked = $stockOpname->unpostBlockedReason()) {
+            if (!$request->expectsJson()) {
+                return redirect()->route('warehouse.stock-opnames.show', $stockOpname->id)
+                    ->with('error', $blocked);
+            }
+
+            return response()->json([
+                'status' => 'error',
+                'message' => $blocked
+            ], 422);
+        }
+
         try {
             DB::beginTransaction();
             $stockOpname->unpost();
@@ -646,7 +658,7 @@ class StockOpnameController extends Controller
 
             if (!$request->expectsJson()) {
                 return redirect()->route('warehouse.stock-opnames.show', $stockOpname->id)
-                    ->with('success', 'Stock opname unposted successfully');
+                    ->with('success', 'Stock opname di-Unpost, kembali ke In-Progress.');
             }
 
             return response()->json([

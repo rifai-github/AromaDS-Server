@@ -105,6 +105,7 @@ class StockOpnameBlindCountVisibilityTest extends TestCase
             $table->string('status')->nullable();
             $table->timestamp('started_at')->nullable();
             $table->timestamp('completed_at')->nullable();
+            $table->timestamp('completion_date')->nullable();
             $table->text('notes')->nullable();
             $table->foreignId('created_by')->nullable();
             $table->foreignId('updated_by')->nullable();
@@ -132,6 +133,17 @@ class StockOpnameBlindCountVisibilityTest extends TestCase
             $table->foreignId('warehouse_id')->nullable();
             $table->string('status')->nullable();
             $table->string('location_type')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        // Tombol Unpost disembunyikan selama Stock Adjustment hasil opname masih ada.
+        Schema::create('stock_adjustments', function (Blueprint $table) {
+            $table->id();
+            $table->string('adjustment_no')->nullable();
+            $table->foreignId('warehouse_id')->nullable();
+            $table->string('reason')->nullable();
+            $table->string('status')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -258,6 +270,7 @@ class StockOpnameBlindCountVisibilityTest extends TestCase
     protected function tearDown(): void
     {
         foreach ([
+            'stock_adjustments',
             'serial_numbers',
             'stock_opname_details',
             'stock_opnames',
@@ -424,7 +437,8 @@ class StockOpnameBlindCountVisibilityTest extends TestCase
         $this->assertStringContainsString('Create Stock Adjustment', $approvedHtml);
     }
 
-    public function test_unpost_returns_approved_opname_to_draft(): void
+    // Pak Hengky 7 Des 2026: Unpost kembali ke In-Progress, bukan Draft (Start Opname).
+    public function test_unpost_returns_approved_opname_to_in_progress(): void
     {
         Auth::login(User::findOrFail(10));
 
@@ -437,7 +451,7 @@ class StockOpnameBlindCountVisibilityTest extends TestCase
             ->unpost($request, StockOpname::findOrFail(20));
 
         $this->assertSame(200, $response->getStatusCode());
-        $this->assertSame('draft', DB::table('stock_opnames')->where('id', 20)->value('status'));
+        $this->assertSame('in-progress', DB::table('stock_opnames')->where('id', 20)->value('status'));
     }
 
     public function test_scanned_serial_numbers_preserve_duplicate_batch_values(): void

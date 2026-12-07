@@ -1577,7 +1577,7 @@ function postOpname(id) {
 function unpostOpname(id) {
     confirmStockOpnameAction(
         'Unpost Stock Opname?',
-        'Status opname akan dikembalikan ke Draft.',
+        'Status opname dikembalikan ke In-Progress. Hasil hitung tetap ada dan bisa di-Complete ulang.',
         'Ya, Unpost',
         'Batal'
     ).then((confirmed) => {
