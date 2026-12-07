@@ -593,6 +593,15 @@ class DocumentNumberService
      */
     public function getBranchCodeFromBuilding(int $buildingId): ?string
     {
+        // Tim 7 Des 2026 (BDG-SR/26-12/0001): gedung di Kota Bekasi dilayani Jakarta, tapi lokasi
+        // administratifnya (provinsi Jawa Barat) jatuh ke cabang Bandung. Cabang gedung = cabang
+        // yang melayani (cabang manual gedung -> Operational Area), sama dengan nomor JA/Job;
+        // lokasi administratif hanya bila gedung belum masuk Operational Area mana pun.
+        $serviceBranchCode = $this->getBranchCodeFromOperationalArea($buildingId);
+        if ($serviceBranchCode) {
+            return $serviceBranchCode;
+        }
+
         $building = Building::with(['city', 'province'])->find($buildingId);
         if (!$building) {
             return null;

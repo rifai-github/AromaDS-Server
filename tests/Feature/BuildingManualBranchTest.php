@@ -16,7 +16,7 @@ use Tests\TestCase;
  */
 class BuildingManualBranchTest extends TestCase
 {
-    private const TABLES = ['buildings', 'branches', 'operational_areas'];
+    private const TABLES = ['buildings', 'branches', 'operational_areas', 'cities', 'provinces'];
 
     protected function setUp(): void
     {
@@ -30,10 +30,20 @@ class BuildingManualBranchTest extends TestCase
             $t->id();
             $t->string('code')->nullable();
             $t->string('name')->nullable();
+            $t->unsignedBigInteger('city_id')->nullable();
+            $t->unsignedBigInteger('province_id')->nullable();
             $t->boolean('is_active')->default(true);
             $t->timestamps();
             $t->softDeletes();
         });
+        foreach (['cities', 'provinces'] as $table) {
+            Schema::create($table, function (Blueprint $t) {
+                $t->id();
+                $t->string('name')->nullable();
+                $t->timestamps();
+                $t->softDeletes();
+            });
+        }
         Schema::create('operational_areas', function (Blueprint $t) {
             $t->id();
             $t->unsignedBigInteger('branch_id')->nullable();
@@ -93,5 +103,25 @@ class BuildingManualBranchTest extends TestCase
         // Branch nonaktif diabaikan: kembali ke area operasional.
         DB::table('buildings')->where('id', 7)->update(['branch_id' => 3]);
         $this->assertSame('JKT', $numbers->getBranchCodeFromOperationalArea(7));
+    }
+
+    public function test_survey_branch_follows_service_branch_not_administrative_province(): void
+    {
+        // Tim 7 Des 2026 (BDG-SR/26-12/0001): Kota Bekasi (Jawa Barat) dilayani Jakarta.
+        DB::table('branches')->insert(['id' => 4, 'code' => 'BDG', 'name' => 'Bandung', 'province_id' => 27, 'is_active' => true]);
+        DB::table('operational_areas')->insert(['branch_id' => 1, 'city_id' => 598, 'is_active' => true]);
+        DB::table('cities')->insert([['id' => 598, 'name' => 'KOTA BEKASI'], ['id' => 599, 'name' => 'KOTA CIMAHI']]);
+        DB::table('provinces')->insert(['id' => 27, 'name' => 'JAWA BARAT']);
+        DB::table('buildings')->insert([
+            ['id' => 15392, 'nama_gedung' => 'Avere RW Hair Studio SMB', 'city_id' => 598, 'province_id' => 27],
+            ['id' => 15393, 'nama_gedung' => 'Gedung Cimahi', 'city_id' => 599, 'province_id' => 27],
+        ]);
+
+        $numbers = app(DocumentNumberService::class);
+        $this->assertSame('JKT', $numbers->getBranchCodeFromBuilding(15392), 'Bekasi -> cabang yang melayani, bukan provinsi');
+        $this->assertSame('BDG', $numbers->getBranchCodeFromBuilding(15393), 'Tanpa area operasional: tetap lokasi administratif');
+
+        DB::table('buildings')->where('id', 15392)->update(['branch_id' => 2]);
+        $this->assertSame('BAL', $numbers->getBranchCodeFromBuilding(15392), 'Cabang manual gedung menang');
     }
 }
