@@ -11,7 +11,8 @@
         .meta { font-size: 8px; color: #475569; margin-bottom: 8px; }
         table { width: 100%; border-collapse: collapse; }
         th { background: #1e3a8a; color: #fff; padding: 4px 5px; text-align: left; font-weight: bold; }
-        td { padding: 3px 5px; border-bottom: 0.5px solid #cbd5e1; vertical-align: top; }
+        td { padding: 3px 5px; border-bottom: 0.5px solid #cbd5e1; vertical-align: top; white-space: pre-line; }
+        tr.grp td { background: #e0e7ff; color: #1e3a8a; font-weight: bold; }
         tr:nth-child(even) td { background: #f1f5f9; }
         tr.hl td { background: #fef3c7; }
         .num { text-align: right; }
@@ -30,23 +31,32 @@
 
     <table>
         <thead>
+            @php
+                $groupKey = $report->groupColumn();
+                $visibleColumns = array_filter($report->columns(), fn ($key) => $key !== $groupKey, ARRAY_FILTER_USE_KEY);
+                $previousGroup = null;
+            @endphp
             <tr>
                 <th class="num">No</th>
-                @foreach($report->columns() as $key => $label)
+                @foreach($visibleColumns as $key => $label)
                     <th class="{{ in_array($key, $report->numericColumns(), true) ? 'num' : '' }}">{{ $label }}</th>
                 @endforeach
             </tr>
         </thead>
         <tbody>
             @forelse($rows as $index => $row)
+                @if($groupKey && ($index === 0 || ($row[$groupKey] ?? null) !== $previousGroup))
+                    <tr class="grp"><td colspan="{{ count($visibleColumns) + 1 }}">{{ $row[$groupKey] ?? '-' }}</td></tr>
+                    @php($previousGroup = $row[$groupKey] ?? null)
+                @endif
                 <tr class="{{ $report->highlightRow($row) ? 'hl' : '' }}">
                     <td class="num">{{ $index + 1 }}</td>
-                    @foreach($report->columns() as $key => $label)
+                    @foreach($visibleColumns as $key => $label)
                         <td class="{{ in_array($key, $report->numericColumns(), true) ? 'num' : '' }}">{{ $row[$key] ?? '-' }}</td>
                     @endforeach
                 </tr>
             @empty
-                <tr><td colspan="{{ count($report->columns()) + 1 }}">Tidak ada data untuk filter ini.</td></tr>
+                <tr><td colspan="{{ count($visibleColumns) + 1 }}">Tidak ada data untuk filter ini.</td></tr>
             @endforelse
         </tbody>
     </table>

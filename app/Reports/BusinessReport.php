@@ -54,13 +54,23 @@ abstract class BusinessReport
     }
 
     /**
-     * Filter tambahan khusus laporan ini.
+     * Filter tambahan khusus laporan ini. 'type' => 'date' tampil sebagai input tanggal
+     * (nilai Y-m-d); tanpa type = dropdown dari 'options'.
      *
-     * @return array<string, array{label: string, options: array<string, string>}>
+     * @return array<string, array{label: string, options?: array<string, string>, type?: string, placeholder?: string}>
      */
     public function extraFilters(): array
     {
         return [];
+    }
+
+    /**
+     * Kolom pengelompokan (mis. customer di Report Pipeline): nilainya tampil sebagai baris
+     * judul grup setiap kali berganti, dan tidak diulang di baris detail. Null = tanpa grup.
+     */
+    public function groupColumn(): ?string
+    {
+        return null;
     }
 
     /** Kolom yang dirata kanan (angka). */

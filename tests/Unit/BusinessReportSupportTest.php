@@ -109,6 +109,8 @@ class BusinessReportSupportTest extends TestCase
             'contract-list', 'suspend', 'lock-service', 'agreement-sign', 'rental-service', 'generate-invoice', 'sq-aroma-empty',
             // WA Pak Hengky 6 Des 2026: benchmark harian implementasi.
             'benchmark-approval-marketing', 'benchmark-jadwal-teknisi', 'benchmark-ba-teknisi', 'benchmark-approval-invoice',
+            // WA Pak Hengky 7 Des 2026: format Report Pipeline.
+            'pipeline',
         ], $keys);
         $this->assertSame('reports.lock-service', ReportRegistry::find('lock-service')->permission());
         $this->assertNull(ReportRegistry::find('tidak-ada'));

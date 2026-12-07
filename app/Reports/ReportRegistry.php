@@ -22,6 +22,8 @@ class ReportRegistry
         TechnicianScheduleReport::class,
         TechnicianBaReport::class,
         InvoiceApprovalReport::class,
+        // Tim 4 Des 2026 poin 5, format Pak Hengky 7 Des 2026.
+        PipelineReport::class,
     ];
 
     /** @return array<int, BusinessReport> */

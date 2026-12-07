@@ -78,6 +78,20 @@ class ReportData
             ->whereIn('job_advices.id', $allowed->select('job_advices.id')->toBase());
     }
 
+    /**
+     * Pipeline yang boleh dilihat user (aturan sama dengan daftar Pipeline). Tabel utama
+     * `marketing_pipelines`.
+     */
+    public function pipelines(): Builder
+    {
+        $allowed = \App\Models\MarketingPipeline::query();
+        $allowed = $this->applyAccessControlFilter($allowed, null, 'created_by', 'assigned_to', $this->explicitBranchAccessField('building.branch_id'), null, null);
+
+        return DB::table('marketing_pipelines')
+            ->whereNull('marketing_pipelines.deleted_at')
+            ->whereIn('marketing_pipelines.id', $allowed->select('marketing_pipelines.id')->toBase());
+    }
+
     /** True bila user boleh melihat semua data (Admin/Management/Hirarki Company). */
     public function unrestricted(): bool
     {

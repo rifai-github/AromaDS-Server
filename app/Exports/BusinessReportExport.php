@@ -26,6 +26,7 @@ class BusinessReportExport implements FromArray, ShouldAutoSize, WithStrictNullC
         private array $headers,
         private array $rows,
         private array $preamble = [],
+        private array $groupRows = [],
     ) {}
 
     public function array(): array
@@ -46,6 +47,21 @@ class BusinessReportExport implements FromArray, ShouldAutoSize, WithStrictNullC
         $styles = [$this->headerRow() => ['font' => ['bold' => true]]];
         if ($this->preamble !== []) {
             $styles[1] = ['font' => ['bold' => true, 'size' => 13]];
+        }
+
+        // Baris judul grup (mis. customer di Report Pipeline) dicetak tebal.
+        foreach ($this->groupRows as $index) {
+            $styles[$this->headerRow() + 1 + $index] = ['font' => ['bold' => true]];
+        }
+
+        // Isi multi-baris (agenda, daftar dokumen): wrap supaya tiap item tampil di barisnya.
+        foreach ($this->rows as $index => $row) {
+            foreach (array_values($row) as $column => $value) {
+                if (is_string($value) && str_contains($value, "\n")) {
+                    $cell = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($column + 1).($this->headerRow() + 1 + $index);
+                    $sheet->getStyle($cell)->getAlignment()->setWrapText(true)->setVertical('top');
+                }
+            }
         }
 
         return $styles;

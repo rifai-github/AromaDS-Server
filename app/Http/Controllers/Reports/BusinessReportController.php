@@ -63,14 +63,40 @@ class BusinessReportController extends Controller
 
         if ($format === 'xlsx') {
             $columns = $definition->columns();
-            $data = $rows->map(fn (array $row) => array_map(fn ($key) => $row[$key] ?? '', array_keys($columns)))->all();
+            $groupKey = $definition->groupColumn();
+            $groupRows = [];
+
+            if ($groupKey === null) {
+                $headers = array_values($columns);
+                $data = $rows->map(fn (array $row) => array_map(fn ($key) => $row[$key] ?? '', array_keys($columns)))->all();
+            } else {
+                // Report Pipeline (format Pak Hengky 7 Des 2026): nama grup di kolom A pada barisnya
+                // sendiri, baris detail mulai kolom B.
+                $detailKeys = array_values(array_filter(array_keys($columns), fn ($key) => $key !== $groupKey));
+                $headers = array_merge([''], array_map(fn ($key) => $columns[$key], $detailKeys));
+                $data = [];
+                $previous = null;
+                foreach ($rows as $index => $row) {
+                    if ($index === 0 || ($row[$groupKey] ?? null) !== $previous) {
+                        $groupRows[] = count($data);
+                        $data[] = [$row[$groupKey] ?? '-'];
+                        $previous = $row[$groupKey] ?? null;
+                    }
+                    $data[] = array_merge([''], array_map(fn ($key) => $row[$key] ?? '', $detailKeys));
+                }
+            }
+
             $preamble = [
                 [$definition->title()],
                 [$definition->dateLabel().': '.$filters->displayValue($filters->dateFrom).' - '.$filters->displayValue($filters->dateTo)],
-                ['Digenerate: '.now()->format('d/m/Y H:i').' oleh '.(auth()->user()->name ?? '-')],
             ];
+            $activeFilters = $this->activeFilterLabels($definition, $filters);
+            if ($activeFilters !== []) {
+                $preamble[] = ['Filter: '.implode(' · ', $activeFilters)];
+            }
+            $preamble[] = ['Digenerate: '.now()->format('d/m/Y H:i').' oleh '.(auth()->user()->name ?? '-')];
 
-            return Excel::download(new BusinessReportExport(array_values($columns), $data, $preamble), $filename.'.xlsx');
+            return Excel::download(new BusinessReportExport($headers, $data, $preamble, $groupRows), $filename.'.xlsx');
         }
 
         if ($rows->count() > self::PDF_MAX_ROWS) {
@@ -121,6 +147,30 @@ class BusinessReportController extends Controller
         }
 
         return $rows;
+    }
+
+    /** @return array<int, string> "Branch: Jakarta", "Marketing: Hengky", ... untuk kepala export. */
+    private function activeFilterLabels(BusinessReport $definition, ReportFilters $filters): array
+    {
+        $labels = [];
+        if ($filters->branchId) {
+            $labels[] = 'Branch: '.(Branch::whereKey($filters->branchId)->value('name') ?? $filters->branchId);
+        }
+        foreach ($definition->extraFilters() as $key => $filter) {
+            $value = $filters->extra($key);
+            if ($value === null) {
+                continue;
+            }
+            $shown = ($filter['type'] ?? 'select') === 'date'
+                ? (\Illuminate\Support\Carbon::hasFormat($value, 'Y-m-d') ? \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $value)->format('d/m/Y') : $value)
+                : ($filter['options'][$value] ?? $value);
+            $labels[] = $filter['label'].': '.$shown;
+        }
+        if ($filters->search !== null) {
+            $labels[] = 'Cari: '.$filters->search;
+        }
+
+        return $labels;
     }
 
     private function branches(): Collection

@@ -25,7 +25,8 @@
     .br-table-wrap { overflow-x: auto; }
     .br-table { width: 100%; border-collapse: collapse; font-size: 13px; }
     .br-table th { background: #1e3a8a; color: #fff; padding: 10px 12px; text-align: left; white-space: nowrap; font-weight: 600; }
-    .br-table td { padding: 9px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .br-table td { padding: 9px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; white-space: pre-line; }
+    .br-table tr.br-group td { background: #e0e7ff; color: #1e3a8a; font-weight: 700; }
     .br-table tr:nth-child(even) td { background: #f8fafc; }
     .br-table tr.br-highlight td { background: #fef3c7; }
     .br-table td.num, .br-table th.num { text-align: right; white-space: nowrap; }
@@ -75,12 +76,16 @@
         @foreach($report->extraFilters() as $key => $filter)
             <div>
                 <label for="extra_{{ $key }}">{{ $filter['label'] }}</label>
+                @if(($filter['type'] ?? 'select') === 'date')
+                    <input type="date" id="extra_{{ $key }}" name="{{ $key }}" value="{{ $filters->extra($key) }}">
+                @else
                 <select id="extra_{{ $key }}" name="{{ $key }}" class="no-select2">
                     <option value="">{{ $filter['placeholder'] ?? 'Semua' }}</option>
-                    @foreach($filter['options'] as $value => $label)
+                    @foreach($filter['options'] ?? [] as $value => $label)
                         <option value="{{ $value }}" @selected($filters->extra($key) === (string) $value)>{{ $label }}</option>
                     @endforeach
                 </select>
+                @endif
             </div>
         @endforeach
         <div>
@@ -103,24 +108,35 @@
     <div class="br-table-wrap">
         <table class="br-table">
             <thead>
+                @php
+                    $groupKey = $report->groupColumn();
+                    $visibleColumns = array_filter($report->columns(), fn ($key) => $key !== $groupKey, ARRAY_FILTER_USE_KEY);
+                    $previousGroup = null;
+                @endphp
                 <tr>
                     <th class="num" style="width: 48px;">No</th>
-                    @foreach($report->columns() as $key => $label)
+                    @foreach($visibleColumns as $key => $label)
                         <th class="{{ in_array($key, $report->numericColumns(), true) ? 'num' : '' }}">{{ $label }}</th>
                     @endforeach
                 </tr>
             </thead>
             <tbody>
                 @forelse($rows as $index => $row)
+                    @if($groupKey && ($index === 0 || ($row[$groupKey] ?? null) !== $previousGroup))
+                        <tr class="br-group">
+                            <td colspan="{{ count($visibleColumns) + 1 }}">{{ $row[$groupKey] ?? '-' }}</td>
+                        </tr>
+                        @php($previousGroup = $row[$groupKey] ?? null)
+                    @endif
                     <tr class="{{ $report->highlightRow($row) ? 'br-highlight' : '' }}">
                         <td class="num">{{ $rows->firstItem() + $index }}</td>
-                        @foreach($report->columns() as $key => $label)
+                        @foreach($visibleColumns as $key => $label)
                             <td class="{{ in_array($key, $report->numericColumns(), true) ? 'num' : '' }}">{{ $row[$key] ?? '-' }}</td>
                         @endforeach
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ count($report->columns()) + 1 }}" class="br-empty">Tidak ada data untuk filter ini.</td>
+                        <td colspan="{{ count($visibleColumns) + 1 }}" class="br-empty">Tidak ada data untuk filter ini.</td>
                     </tr>
                 @endforelse
             </tbody>

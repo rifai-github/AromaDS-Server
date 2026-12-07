@@ -227,8 +227,9 @@ class ImplementationBenchmarkReportTest extends TestCase
 
         $this->assertSame(
             ['benchmark-approval-marketing', 'benchmark-jadwal-teknisi', 'benchmark-ba-teknisi', 'benchmark-approval-invoice'],
-            array_slice($keys, -4)
+            array_slice($keys, -5, 4)
         );
+        $this->assertSame('pipeline', end($keys), 'Report Pipeline (7 Des 2026) di urutan terakhir');
         $this->assertSame('reports.benchmark-ba-teknisi', ReportRegistry::find('benchmark-ba-teknisi')->permission());
     }
 
