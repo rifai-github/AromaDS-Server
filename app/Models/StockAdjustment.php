@@ -654,33 +654,50 @@ class StockAdjustment extends Model
             ->where('notes', 'like', "%Adjusted out via Stock Adjustment {$this->adjustment_no}.%");
     }
 
+    /**
+     * Pak Hengky 7 Des 2026 ("salah kode branch"): awalan nomor = KODE cabang (MARS, MDN, BAL,
+     * BTM — sama dengan Stock Opname MARS-SO/...), bukan 3 huruf pertama nama cabang
+     * ("Planet Mars" -> PLA, "BATAM" -> BAT).
+     */
+    public static function adjustmentNoPrefix($branch): string
+    {
+        $code = strtoupper(trim((string) ($branch?->code ?? '')));
+        if ($code === '') {
+            return self::legacyAdjustmentNoPrefix($branch);
+        }
+
+        return $code.'-ADJ';
+    }
+
+    /** Awalan lama (sebelum 7 Des 2026): 3 huruf pertama nama cabang. */
+    public static function legacyAdjustmentNoPrefix($branch): string
+    {
+        $name = trim((string) ($branch?->name ?? ''));
+
+        return $name === '' ? 'ADJ' : strtoupper(substr($name, 0, 3)).'-ADJ';
+    }
+
     // Auto-generate adjustment number
     public static function generateAdjustmentNo($warehouseId)
     {
         $warehouse = Warehouse::with('branch')->find($warehouseId);
-        if (! $warehouse || ! $warehouse->branch) {
-            $prefix = 'ADJ';
-        } else {
-            $branchCode = strtoupper(substr($warehouse->branch->name, 0, 3));
-            $prefix = $branchCode.'-ADJ';
-        }
+        $prefix = self::adjustmentNoPrefix($warehouse?->branch);
+        $legacyPrefix = self::legacyAdjustmentNoPrefix($warehouse?->branch);
 
         $yearMonth = date('y-m'); // 26-01 format
 
-        $searchPattern = $prefix.'/'.$yearMonth.'/%';
-
-        $lastAdjustment = self::withTrashed()
-            ->where('adjustment_no', 'like', $searchPattern)
-            ->orderBy('id', 'desc')
-            ->first();
-
-        if ($lastAdjustment) {
-            $parts = explode('/', $lastAdjustment->adjustment_no);
-            $lastSequence = (int) end($parts);
-            $sequence = $lastSequence + 1;
-        } else {
-            $sequence = 1;
-        }
+        // Urutan lanjut dari nomor lama berawalan 3 huruf nama cabang (sebelum 7 Des 2026) bila
+        // nomor lama itu belum diganti, supaya urutan bulan berjalan tidak mulai dari 0001 lagi.
+        $sequence = self::withTrashed()
+            ->where(function ($query) use ($prefix, $legacyPrefix, $yearMonth) {
+                $query->where('adjustment_no', 'like', $prefix.'/'.$yearMonth.'/%');
+                if ($legacyPrefix !== $prefix) {
+                    $query->orWhere('adjustment_no', 'like', $legacyPrefix.'/'.$yearMonth.'/%');
+                }
+            })
+            ->pluck('adjustment_no')
+            ->map(fn ($no) => (int) substr((string) $no, strrpos((string) $no, '/') + 1))
+            ->max() + 1;
 
         return $prefix.'/'.$yearMonth.'/'.str_pad($sequence, 4, '0', STR_PAD_LEFT);
     }
