@@ -114,9 +114,17 @@ class AuthController extends Controller
         if ($this->singleSessionManager->hasActiveWebSession($user)) {
             $this->logLoginAttempt($request, $user->id, false, 'User masih login di perangkat lain', $loginField);
 
+            // Tim 7 Des 2026: tutup tab/browser tidak sama dengan logout; sesi lama tetap aktif
+            // sampai idle timeout. Beri tahu jam akun terbuka sendiri.
+            $endsAt = $this->singleSessionManager->activeWebSessionEndsAt($user);
+            $message = 'Akun ini masih aktif di perangkat lain. Silakan logout dari perangkat tersebut terlebih dahulu';
+            $message .= $endsAt
+                ? ', atau coba lagi setelah pukul '.$endsAt->format('H:i').' (otomatis terbuka bila perangkat lain tidak dipakai).'
+                : ' atau hubungi administrator.';
+
             return response()->json([
                 'status' => 'error',
-                'message' => 'Akun ini masih aktif di perangkat lain. Silakan logout dari perangkat tersebut terlebih dahulu atau hubungi administrator.'
+                'message' => $message,
             ], 409);
         }
 
@@ -364,7 +372,10 @@ class AuthController extends Controller
                 
                 // Update login history with logout time
                 try {
+                    // Hanya baris login yang berhasil: dulu logout tercatat di baris percobaan
+                    // gagal terakhir, jadi riwayat login sukses tak pernah punya jam logout.
                     $latestLogin = \App\Models\LoginHistory::where('user_id', $user->id)
+                        ->where('is_successful', true)
                         ->whereNull('logout_at')
                         ->latest('login_at')
                         ->first();

@@ -76,6 +76,31 @@ class SingleSessionManager
         return true;
     }
 
+    /**
+     * Kapan sesi aktif user di perangkat lain dianggap selesai (aktivitas terakhir + idle timeout).
+     * Dipakai pesan login ditolak supaya user tahu kapan bisa coba lagi tanpa admin
+     * (tim 7 Des 2026: tutup tab/browser bukan logout, akun tetap terkunci sampai idle habis).
+     */
+    public function activeWebSessionEndsAt(User $user): ?\Illuminate\Support\Carbon
+    {
+        if ($user->multi_login || ! $this->hasUserSessionsTable()) {
+            return null;
+        }
+
+        $lastActivity = UserSession::where('user_id', $user->id)
+            ->where('last_activity', '>', $this->activeSessionThreshold($user))
+            ->max('last_activity');
+
+        if (! $lastActivity) {
+            return null;
+        }
+
+        $idleTimeout = max(1, (int) $this->accessControlService->getIdleTimeout($user));
+
+        return \Illuminate\Support\Carbon::createFromTimestamp((int) $lastActivity, config('app.timezone'))
+            ->addMinutes($idleTimeout);
+    }
+
     public function touchCurrentSession(User $user, Request $request): void
     {
         $sessionId = $request->session()->getId();

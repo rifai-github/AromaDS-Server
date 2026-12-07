@@ -68,6 +68,27 @@ class SingleSessionManagerTest extends TestCase
         $this->assertTrue(app(SingleSessionManager::class)->hasActiveWebSession($user));
     }
 
+    public function test_active_session_end_time_is_last_activity_plus_idle_timeout(): void
+    {
+        $this->travelTo(now()->setTime(14, 30, 0));
+        UserSession::create([
+            'user_id' => 1,
+            'session_id' => 'active-session',
+            'last_activity' => now()->subMinutes(5)->timestamp, // 14:25
+        ]);
+
+        $user = new User(['multi_login' => false]);
+        $user->id = 1;
+
+        $endsAt = app(SingleSessionManager::class)->activeWebSessionEndsAt($user);
+        $this->assertNotNull($endsAt);
+        $this->assertSame('14:55', $endsAt->format('H:i'), 'Default idle 30 menit');
+
+        $multi = new User(['multi_login' => true]);
+        $multi->id = 1;
+        $this->assertNull(app(SingleSessionManager::class)->activeWebSessionEndsAt($multi));
+    }
+
     public function test_single_login_user_with_expired_session_can_login_again(): void
     {
         UserSession::create([
