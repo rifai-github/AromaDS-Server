@@ -43,10 +43,30 @@ class InventoryRequestStockService
     }
 
     /**
+     * QA 7 Des 2026 (PSTEST-IRQ/26-12/0001): Inventory Request = cabang meminta barang ke
+     * gudang pusat. Gudang pusat tidak bisa jadi tujuannya sendiri; stok gudang pusat
+     * bertambah lewat Inventory Receiving (barang dari supplier) atau Stock Adjustment.
+     */
+    public static function centerTargetMessage(?Warehouse $warehouse): ?string
+    {
+        if (! $warehouse || ! $warehouse->is_center) {
+            return null;
+        }
+
+        return "{$warehouse->name} adalah Gudang Pusat. Inventory Request hanya untuk cabang yang meminta barang ke Gudang Pusat. "
+            .'Untuk menambah stok Gudang Pusat pakai Inventory Receiving (barang dari supplier) atau Stock Adjustment.';
+    }
+
+    /**
      * Gudang asal yang dipilih admin. Bila tidak dipilih dan hanya ada satu gudang pusat, itu yang dipakai.
      */
     public function resolveSourceWarehouse(InventoryRequest $inventoryRequest, $sourceWarehouseId = null): Warehouse
     {
+        $inventoryRequest->loadMissing('warehouse');
+        if ($message = self::centerTargetMessage($inventoryRequest->warehouse)) {
+            throw new RuntimeException($message);
+        }
+
         $eligible = $this->eligibleSourceWarehouses($inventoryRequest);
 
         if ($eligible->isEmpty()) {

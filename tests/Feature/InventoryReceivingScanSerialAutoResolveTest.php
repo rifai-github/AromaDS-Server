@@ -479,6 +479,86 @@ class InventoryReceivingScanSerialAutoResolveTest extends TestCase
         $this->assertDatabaseHas('serial_numbers', ['id' => 500, 'inventory_receiving_id' => null]);
     }
 
+    /**
+     * QA 7 Des 2026 (MARS-IRC/26-12/0010): SN asal-asalan diterima di receiving dari Inventory
+     * Request dan jadi SN baru. Barangnya dikirim dari gudang pusat, jadi SN-nya harus SN pusat.
+     */
+    public function test_inventory_request_receiving_refuses_a_serial_that_is_not_in_the_source_warehouse(): void
+    {
+        $this->seedInventoryRequestFromSource();
+        $this->seedItem(100, quantity: 1);
+
+        $payload = $this->scan(['serial_number' => 'NGASAL123', 'master_product_id' => 100], 422);
+
+        $this->assertStringContainsString('tidak ada di stok', $payload['message']);
+        $this->assertDatabaseCount('serial_numbers', 0);
+    }
+
+    public function test_inventory_request_receiving_moves_the_source_serial_instead_of_creating_one(): void
+    {
+        $this->seedInventoryRequestFromSource();
+        $this->seedItem(100, quantity: 1);
+        $this->seedSerial(600, 'DW300-PUSAT1', 100, status: 'ready');
+        DB::table('serial_numbers')->where('id', 600)->update(['warehouse_id' => 9]);
+
+        $payload = $this->scan(['serial_number' => 'DW300-PUSAT1']);
+
+        $this->assertSame('success', $payload['status']);
+        $this->assertDatabaseCount('serial_numbers', 1);
+        $this->assertDatabaseHas('serial_numbers', [
+            'id' => 600,
+            'inventory_receiving_id' => 1,
+            'warehouse_id' => 5,
+            'status' => 'pending',
+            'location_type' => 'in_transit',
+            'location_id' => 9,
+        ]);
+    }
+
+    public function test_removing_or_cancelling_returns_the_source_serial_to_the_source_warehouse(): void
+    {
+        $this->seedInventoryRequestFromSource();
+        $this->seedItem(100, quantity: 2);
+        foreach ([601 => 'DW300-PUSAT1', 602 => 'DW300-PUSAT2'] as $id => $code) {
+            $this->seedSerial($id, $code, 100, status: 'ready');
+            DB::table('serial_numbers')->where('id', $id)->update(['warehouse_id' => 9]);
+            $this->scan(['serial_number' => $code]);
+        }
+
+        $response = app(InventoryReceivingController::class)->deleteSerialNumber(
+            Request::create('/x', 'POST', ['serial_number_id' => 601]),
+            InventoryReceiving::findOrFail(1)
+        );
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertDatabaseHas('serial_numbers', [
+            'id' => 601, 'inventory_receiving_id' => null, 'warehouse_id' => 9, 'status' => 'ready', 'location_type' => 'warehouse',
+        ]);
+
+        Schema::table('inventory_receivings', fn (Blueprint $table) => $table->timestamp('cancelled_at')->nullable());
+        app(InventoryReceivingController::class)->cancel(InventoryReceiving::findOrFail(1));
+        $this->assertDatabaseHas('serial_numbers', [
+            'id' => 602, 'inventory_receiving_id' => null, 'warehouse_id' => 9, 'status' => 'ready',
+        ]);
+    }
+
+    private function seedInventoryRequestFromSource(): void
+    {
+        Schema::table('inventory_requests', fn (Blueprint $table) => $table->foreignId('source_warehouse_id')->nullable());
+
+        DB::table('warehouses')->insert([
+            'id' => 9,
+            'branch_id' => 1,
+            'name' => 'Gudang Pusat',
+            'is_active' => true,
+            'is_center' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->seedFreshReceiving();
+        DB::table('inventory_requests')->where('id', 3)->update(['source_warehouse_id' => 9, 'status' => 'shipped']);
+    }
+
     private function scan(array $body, int $expectedStatus = 200): array
     {
         $response = app(InventoryReceivingController::class)->scanSerialNumber(

@@ -299,6 +299,13 @@ class InventoryRequestController extends Controller
             DB::beginTransaction();
             $branchId = $this->resolveAuthorizedBranchId($request);
 
+            // QA 7 Des 2026: cabang yang gudang aktifnya hanya Gudang Pusat tidak bisa
+            // meminta barang ke dirinya sendiri.
+            $branchWarehouses = Warehouse::where('branch_id', $branchId)->where('is_active', true)->get(['id', 'name', 'is_center']);
+            if ($branchWarehouses->isNotEmpty() && $branchWarehouses->every(fn ($warehouse) => (bool) $warehouse->is_center)) {
+                throw new \RuntimeException(\App\Services\Warehouse\InventoryRequestStockService::centerTargetMessage($branchWarehouses->first()));
+            }
+
             // Auto-generate request number using DocumentNumberService
             $documentNumberService = new \App\Services\DocumentNumberService();
             $requestNumber = $documentNumberService->generate(
@@ -352,6 +359,14 @@ class InventoryRequestController extends Controller
 
             return redirect()->route('warehouse.inventory-requests.show', $inventoryRequest->id)
                 ->with('success', 'Inventory request created successfully.');
+        } catch (\RuntimeException $e) {
+            DB::rollback();
+
+            if (request()->expectsJson() || request()->ajax()) {
+                return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
+            }
+
+            return back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             DB::rollback();
             
@@ -422,6 +437,9 @@ class InventoryRequestController extends Controller
             'sourceWarehouseOptions' => $inventoryRequest->isReadyToIssue()
                 ? $stockService->eligibleSourceWarehouses($inventoryRequest)
                 : collect(),
+            'sourceWarehouseBlockedMessage' => $tracksSourceWarehouse
+                ? $stockService::centerTargetMessage($inventoryRequest->warehouse)
+                : null,
         ]);
     }
 
@@ -777,6 +795,10 @@ class InventoryRequestController extends Controller
         $warehouse = \App\Models\Warehouse::findOrFail($request->warehouse_id);
         if ($warehouse->branch_id !== $inventoryRequest->branch_id) {
             return back()->with('error', 'Warehouse must belong to the same branch as the request.');
+        }
+
+        if ($message = \App\Services\Warehouse\InventoryRequestStockService::centerTargetMessage($warehouse)) {
+            return back()->with('error', $message);
         }
 
         try {

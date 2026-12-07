@@ -332,6 +332,130 @@ class InventoryReceivingController extends Controller
         ]);
     }
 
+    /** SN yang sedang dalam perjalanan dari gudang pusat ke cabang (Inventory Request). */
+    private const LOCATION_IN_TRANSIT = 'in_transit';
+
+    /**
+     * QA 7 Des 2026 (MARS-IRC/26-12/0010): Gudang Asal (gudang pusat) dari Inventory Request yang
+     * jadi sumber receiving ini. Null untuk receiving lain dan request lama tanpa Gudang Asal.
+     */
+    private function inventoryRequestSourceWarehouse(InventoryReceiving $inventoryReceiving): ?Warehouse
+    {
+        if (! $inventoryReceiving->reference_no || ! \App\Services\Warehouse\InventoryRequestStockService::tracksSourceWarehouse()) {
+            return null;
+        }
+
+        $sourceId = InventoryRequest::where('request_number', $inventoryReceiving->reference_no)->value('source_warehouse_id');
+
+        return $sourceId ? Warehouse::find($sourceId) : null;
+    }
+
+    /**
+     * Barang dari Inventory Request sudah punya SN di gudang pusat. Yang di-scan di cabang harus SN
+     * itu (status Ready di Gudang Asal); SN-nya dipindah ke cabang, bukan dibuat SN baru. Dulu SN
+     * sembarang diterima dan menjadi SN baru, sementara SN aslinya tetap Ready di gudang pusat.
+     */
+    private function scanSerialFromInventoryRequestSource(Request $request, InventoryReceiving $inventoryReceiving, Warehouse $source)
+    {
+        $serialNumber = trim($request->serial_number);
+        $inventoryReceiving->loadMissing(['items.product.productCategory', 'items.product.productType']);
+
+        $serialProductIds = $inventoryReceiving->items
+            ->filter(fn ($item) => $this->productRequiresSerialNumber($item->product))
+            ->pluck('master_product_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($request->filled('master_product_id')) {
+            $serialProductIds = array_values(array_intersect($serialProductIds, [(int) $request->master_product_id]));
+        }
+
+        $candidates = \App\Models\SerialNumber::where('serial_number', $serialNumber)
+            ->where('warehouse_id', $source->id)
+            ->where('status', 'ready')
+            ->whereIn('master_product_id', $serialProductIds ?: [0])
+            ->orderBy('id')
+            ->get();
+
+        if ($candidates->isEmpty()) {
+            DB::rollBack();
+
+            return response()->json([
+                'status' => 'error',
+                'message' => "Serial Number <strong>{$serialNumber}</strong> tidak ada di stok <strong>{$source->name}</strong> (status Ready). "
+                    ."Receiving dari Inventory Request {$inventoryReceiving->reference_no} hanya menerima SN yang dikirim dari {$source->name}.",
+                'checklist' => $this->buildReceivingSerialChecklist($inventoryReceiving),
+            ], 422);
+        }
+
+        $remaining = $this->buildReceivingSerialData($inventoryReceiving)['remainingQuantities'];
+        $serial = $candidates->first(fn ($sn) => ($remaining[(int) $sn->master_product_id] ?? 0) > 0);
+
+        if (! $serial) {
+            DB::rollBack();
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Serial Number untuk produk ini sudah memenuhi qty receiving.',
+                'checklist' => $this->buildReceivingSerialChecklist($inventoryReceiving),
+            ], 422);
+        }
+
+        $target = $this->resolveReceivingTargetWarehouse($inventoryReceiving);
+        if (! $target) {
+            DB::rollBack();
+
+            return response()->json(['status' => 'error', 'message' => 'Warehouse tidak ditemukan untuk branch ini.'], 422);
+        }
+
+        $serial->update([
+            'inventory_receiving_id' => $inventoryReceiving->id,
+            'warehouse_id' => $target->id,
+            'status' => 'pending',
+            'location_type' => self::LOCATION_IN_TRANSIT,
+            'location_id' => $source->id,
+            'notes' => trim(($serial->notes ? $serial->notes."\n" : '')
+                ."Dikirim dari {$source->name} via {$inventoryReceiving->reference_no}, Receiving {$inventoryReceiving->receiving_number}."
+                .($request->notes ? ' User Note: '.$request->notes : '')),
+            'updated_by' => Auth::id(),
+        ]);
+
+        $productId = (int) $serial->master_product_id;
+        $this->syncReceivedQuantitiesForProduct($inventoryReceiving, $productId);
+
+        DB::commit();
+
+        $requestedQty = (float) $inventoryReceiving->items()->where('master_product_id', $productId)->sum('quantity');
+        $currentSNCount = \App\Models\SerialNumber::where('inventory_receiving_id', $inventoryReceiving->id)
+            ->where('master_product_id', $productId)
+            ->count();
+        $product = \App\Models\MasterProduct::find($productId);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Serial Number {$serialNumber} berhasil disimpan!",
+            'remaining_quantity' => max(0, $requestedQty - $currentSNCount),
+            'data' => $serial->fresh()->load(['warehouse', 'masterProduct']),
+            'master_product_id' => $productId,
+            'product_name' => $product?->name,
+            'checklist' => $this->buildReceivingSerialChecklist($inventoryReceiving),
+        ]);
+    }
+
+    /** SN yang belum jadi diterima kembali ke Gudang Asal dengan status Ready. */
+    private function returnInTransitSerialToSource(\App\Models\SerialNumber $serialNumber): void
+    {
+        $serialNumber->update([
+            'inventory_receiving_id' => null,
+            'warehouse_id' => $serialNumber->location_id,
+            'status' => 'ready',
+            'location_type' => 'warehouse',
+            'updated_by' => Auth::id(),
+        ]);
+    }
+
     private function releaseReceivedSerialNumbersToWarehouse(InventoryReceiving $inventoryReceiving, Warehouse $warehouse): int
     {
         $activeUnitStatuses = ['active', 'installed', 'on_wall', 'on wall', 'onwall'];
@@ -1003,6 +1127,12 @@ class InventoryReceivingController extends Controller
         try {
             DB::beginTransaction();
 
+            \App\Models\SerialNumber::where('inventory_receiving_id', $inventoryReceiving->id)
+                ->where('location_type', self::LOCATION_IN_TRANSIT)
+                ->whereNotNull('location_id')
+                ->get()
+                ->each(fn ($serial) => $this->returnInTransitSerialToSource($serial));
+
             $inventoryReceiving->update([
                 'status' => 'cancelled',
                 'cancelled_at' => now(),
@@ -1306,6 +1436,10 @@ class InventoryReceivingController extends Controller
             DB::beginTransaction();
 
             $serialNumber = trim($request->serial_number);
+
+            if ($source = $this->inventoryRequestSourceWarehouse($inventoryReceiving)) {
+                return $this->scanSerialFromInventoryRequestSource($request, $inventoryReceiving, $source);
+            }
 
             // Without an explicit product the scanned code resolves its own, so a return
             // from a technician needs no picking at all. New goods from a supplier cannot
@@ -1822,9 +1956,13 @@ class InventoryReceivingController extends Controller
             // 7 Sep 2026 removed DW300B2606022 from the auto-return SBY-IRC/26-09/0009 and
             // it vanished from SBY-IR/26-09/0006 and from Detail Stock, while
             // unit_on_walls 76 still pointed at the deleted row.
-            $keepMasterRow = $this->serialNumberHasLifeOutsideReceiving($serialNumber);
+            $returnedToSource = $serialNumber->location_type === self::LOCATION_IN_TRANSIT && $serialNumber->location_id;
+            $keepMasterRow = $returnedToSource || $this->serialNumberHasLifeOutsideReceiving($serialNumber);
 
-            if ($keepMasterRow) {
+            if ($returnedToSource) {
+                // SN dari gudang pusat (Inventory Request): kembalikan, jangan dihapus.
+                $this->returnInTransitSerialToSource($serialNumber);
+            } elseif ($keepMasterRow) {
                 $serialNumber->update([
                     'inventory_receiving_id' => null,
                     'updated_by' => Auth::id(),
@@ -1856,9 +1994,11 @@ class InventoryReceivingController extends Controller
 
             return response()->json([
                 'status' => 'success',
-                'message' => $keepMasterRow
+                'message' => $returnedToSource
+                    ? "Serial Number {$snCode} dikeluarkan dari receiving ini dan kembali Ready di gudang asal."
+                    : ($keepMasterRow
                     ? "Serial Number {$snCode} dikeluarkan dari receiving ini. Data SN-nya tetap disimpan karena unit ini punya riwayat pemasangan - kalau unit ini sebenarnya tidak dibongkar, perbaiki Job Remove-nya."
-                    : "Serial Number {$snCode} berhasil dihapus!",
+                    : "Serial Number {$snCode} berhasil dihapus!"),
                 'data' => [
                     'product_id' => $productId,
                     'remaining_quantity' => max(0, $requestedQty - $currentSNCount),

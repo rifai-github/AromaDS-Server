@@ -242,4 +242,34 @@ class InventoryRequestIssueStockTest extends TestCase
 
         $this->assertSame([self::HO], $ids);
     }
+    /**
+     * QA 7 Des 2026 (PSTEST-IRQ/26-12/0001): request untuk Gudang Pusat sendiri tidak punya Gudang
+     * Asal (dropdown kosong). Inventory Request hanya cabang -> pusat; pesannya harus jelas.
+     */
+    public function test_request_whose_target_is_a_center_warehouse_gets_a_clear_message(): void
+    {
+        DB::table('warehouse_products')->insert([['warehouse_id' => self::HO, 'master_product_id' => 1, 'quantity' => 10]]);
+        $request = $this->makeApprovedRequest([1 => [1, 1]]);
+        $request->update(['warehouse_id' => self::HO, 'branch_id' => 1]);
+
+        $this->completeIssue($request->fresh());
+
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertStringContainsString('Gudang TEST PUSAT adalah Gudang Pusat', session('error'));
+        $this->assertSame(10.0, $this->stock(self::HO, 1));
+    }
+
+    public function test_center_warehouse_cannot_be_assigned_as_request_target(): void
+    {
+        $request = $this->makeApprovedRequest([1 => [1, 1]]);
+        $request->update(['warehouse_id' => null, 'branch_id' => 1]);
+
+        app(InventoryRequestController::class)->assignWarehouse(
+            Request::create('/', 'POST', ['warehouse_id' => self::HO]),
+            $request->fresh()
+        );
+
+        $this->assertNull($request->fresh()->warehouse_id);
+        $this->assertStringContainsString('adalah Gudang Pusat', session('error'));
+    }
 }

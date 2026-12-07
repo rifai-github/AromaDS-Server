@@ -143,7 +143,12 @@
                             @if($requestData->isReadyToIssue())
                             <div class="mt-2 d-flex align-items-center justify-content-center" style="gap: 8px; flex-wrap: wrap;">
                                 {{-- Tim 6 Des 2026: stok Gudang Asal (gudang pusat) berkurang saat Complete Issue. --}}
-                                @if($tracksSourceWarehouse ?? false)
+                                @if(!empty($sourceWarehouseBlockedMessage))
+                                {{-- QA 7 Des 2026: Gudang Pusat tidak bisa meminta barang ke dirinya sendiri. --}}
+                                <div style="font-size: 0.8rem; color: #fde68a; max-width: 520px; text-align: center;">
+                                    <i class="fas fa-exclamation-triangle me-1"></i>{{ $sourceWarehouseBlockedMessage }}
+                                </div>
+                                @elseif($tracksSourceWarehouse ?? false)
                                 <label for="sourceWarehouseSelect" style="font-size: 0.8rem; color: #dbeafe; margin: 0;">Gudang Asal</label>
                                 <select id="sourceWarehouseSelect" class="form-select form-select-sm" style="width: auto; min-width: 180px;">
                                     @if(($sourceWarehouseOptions ?? collect())->count() !== 1)
@@ -154,11 +159,13 @@
                                     @endforeach
                                 </select>
                                 @endif
+                                @if(empty($sourceWarehouseBlockedMessage))
                                 <button type="button" class="btn btn-sm" 
                                     style="background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; font-weight: 600; border-radius: 6px; padding: 4px 12px; transition: all 0.2s;"
                                     onclick="confirmActionWithAutoFill('{{ route('warehouse.inventory-requests.complete-issue', $requestData->id) }}', 'Complete Issue', 'Apakah Anda ingin mengisi otomatis semua Qty Issued yang kosong sesuai Approved Qty?')">
                                     <i class="fas fa-check-double me-1"></i> Complete Issue
                                 </button>
+                                @endif
                             </div>
                             @endif
                         </div>
