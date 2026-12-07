@@ -2,6 +2,10 @@
     $bpIssues = $bottomPriceEvaluation['issues'] ?? [];
     $bpRequiredLevel = $bottomPriceEvaluation['required_level'] ?? null;
     $bpLineIssues = collect($bpIssues)->filter(fn ($issue) => ($issue['type'] ?? null) !== 'missing_details');
+    // Pak Hengky 7 Des 2026 (SBY-SQ/26-12/0001, W300200): bottom price yang belum diatur ikut
+    // ditulis "Ada harga di bawah bottom price". Bedakan: belum diatur -> wajib level tertinggi.
+    $bpMissingRentals = $bpLineIssues->where('type', 'missing_bottom_price')->pluck('rental_name')->filter()->unique()->values();
+    $bpHasBelow = $bpLineIssues->contains(fn ($issue) => ($issue['type'] ?? null) === 'below_bottom_price');
 
     // Bottom price / discount figures are approval-sensitive pricing data.
     // Only users who can approve quotations at some level (not plain
@@ -23,10 +27,17 @@
                     @endif
                 </h6>
                 <div style="font-size:13px;color:#6b7280;">
-                    @if($bpRequiredLevel)
+                    @if($bpRequiredLevel && $bpMissingRentals->isNotEmpty())
+                        <em>Bottom price</em> belum diatur di Master Rental untuk
+                        {{ $bpMissingRentals->implode(', ') }} (cabang gedung &amp; tipe penawaran ini),
+                        jadi harganya tidak bisa dibandingkan dan Quotation wajib disetujui level tertinggi
+                        ({{ $bpRequiredLevel['level_name'] }}).
+                    @elseif($bpRequiredLevel && $bpHasBelow)
                         Ada harga di bawah <em>bottom price</em>. Level {{ $bpRequiredLevel['level_name'] }}
                         boleh menyetujui diskon sampai
                         {{ rtrim(rtrim(number_format($bpRequiredLevel['max_discount_percentage'], 2, ',', '.'), '0'), ',') }}%.
+                    @elseif($bpRequiredLevel)
+                        Quotation ini butuh approval level {{ $bpRequiredLevel['level_name'] }}.
                     @else
                         Tidak ada level approval yang berwenang atas diskon sebesar ini.
                         Hubungi admin untuk mengatur <strong>Master Price Slab</strong> (Marketing).
