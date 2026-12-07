@@ -2926,7 +2926,24 @@
         if (window.jQuery && jQuery.fn && jQuery.fn.dataTable) {
             jQuery.extend(true, jQuery.fn.dataTable.defaults, {
                 stateSave: true,
-                stateDuration: 0
+                stateDuration: 0,
+                // State lama bisa rusak (length null dari dropdown "Show entries" yang dikosongkan)
+                // -> "Showing page Infinity of Infinity" dan tabel kosong walau sudah login ulang.
+                // Buang nilai paging yang tidak valid supaya tabel kembali ke default halaman itu.
+                stateLoadParams: function (settings, data) {
+                    if (!data) {
+                        return;
+                    }
+                    var length = Number(data.length);
+                    if (data.length === null || data.length === undefined || !isFinite(length) || (length < 1 && length !== -1)) {
+                        delete data.length;
+                        data.start = 0;
+                    }
+                    var start = Number(data.start);
+                    if (data.start === null || !isFinite(start) || start < 0) {
+                        data.start = 0;
+                    }
+                }
             });
         }
     })();
@@ -3171,6 +3188,13 @@
 
                 // Skip master_building_status (should not use Select2)
                 if ($select.attr('id') === 'master_building_status') {
+                    return;
+                }
+
+                // Skip DataTables "Show N entries": select2 memberi tombol clear (x), dan
+                // mengosongkannya membuat page length NaN -> tersimpan null di stateSave ->
+                // tabel kosong "Showing page Infinity of Infinity" sampai localStorage dihapus.
+                if ($select.closest('.dataTables_length').length) {
                     return;
                 }
 
