@@ -76,8 +76,12 @@ Route::prefix('v1/regions')->name('regions.')->group(function () {
     Route::get('villages', [RegionController::class, 'getVillages'])->name('villages');
 });
 
-// Frontend API Routes (no middleware for testing)
-Route::get('companies', [App\Http\Controllers\Company\CompanyController::class, 'getCompanies'])->name('api.companies');
+// Frontend API Routes - dipakai halaman web (cookie sesi lewat Sanctum stateful).
+// 8 Des 2026: blok ini dulu "no middleware for testing" = terbuka TANPA login. Pada 6 Des ada
+// pihak luar yang memakainya: Master Company PT Pink Services diubah jadi "X" dan 3 company uji
+// dibuat. Sekarang semuanya wajib login (auth:sanctum menerima sesi web maupun token APK).
+Route::middleware('auth:sanctum')->group(function () {
+Route::get('companies',[App\Http\Controllers\Company\CompanyController::class, 'getCompanies'])->name('api.companies');
 Route::get('companies/list', [App\Http\Controllers\Company\CompanyController::class, 'getCompanies'])->name('api.companies.list');
 Route::post('companies', [App\Http\Controllers\Company\CompanyController::class, 'store'])->name('api.companies.store');
 Route::put('companies/{company}', [App\Http\Controllers\Company\CompanyController::class, 'update'])->name('api.companies.update');
@@ -128,6 +132,7 @@ Route::get('teams-test', function () {
         'count' => $teams->count(),
     ]);
 })->name('api.teams.test');
+});
 
 // Public Location API Routes (no middleware required)
 Route::prefix('v1/location')->name('location.')->group(function () {
