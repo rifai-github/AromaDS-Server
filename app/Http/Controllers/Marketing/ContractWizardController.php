@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Marketing;
 
 use App\Http\Controllers\Controller;
+use App\Http\Traits\AccessControlFilterTrait;
 use App\Models\Quotation;
 use App\Models\Contract;
 use App\Models\ContractBuilding;
@@ -26,6 +27,8 @@ use Illuminate\Validation\Rule;
 
 class ContractWizardController extends Controller
 {
+    use AccessControlFilterTrait;
+
     /**
      * Build a normalized quotation payload for the wizard.
      */
@@ -195,30 +198,47 @@ class ContractWizardController extends Controller
     }
 
     /**
+     * SQ yang boleh dipilih di Step 1 "Select Quotation": approved, revisi terakhir, belum berkontrak,
+     * dan terlihat oleh user menurut Hirarki Data.
+     *
+     * Prod 7 Des 2026 (ratna01, Marketing Admin, Hirarki Data Cabang: Bali): pilihan SQ kosong karena
+     * user tanpa izin approve kontrak dulu hanya melihat SQ dengan marketing_id = dirinya. Kini sama
+     * dengan list Quotation: Hirarki Cabang = semua SQ cabang itu (quotations.branch_id) siapa pun
+     * marketingnya; hirarki/peer = SQ diri sendiri + bawahan/peer; tanpa hirarki = SQ sendiri.
+     * Admin/Management/Hirarki Perusahaan, dan pemegang izin approve kontrak, tetap tanpa batas.
+     */
+    private function contractableQuotationsQuery(User $user)
+    {
+        $query = Quotation::query()
+            ->usable()
+            ->where('status', 'approved')
+            ->whereDoesntHave('contracts');
+
+        if (! $user->hasPermission('marketing.contracts.approve')) {
+            $this->applyAccessControlFilter(
+                $query,
+                $user,
+                'created_by',
+                'marketing_id',
+                $this->explicitBranchAccessField('branch_id', $user),
+                null,
+                null
+            );
+        }
+
+        return $query;
+    }
+
+    /**
      * Show the contract wizard form
      */
     public function create()
     {
         $user = Auth::user();
-        
-        // Check if user has permission to see all quotations (Management/Admin level)
-        $isAdminOrManagement = $user->hasPermission('marketing.contracts.approve');
-        
-        // Get approved quotations
-        // If user is admin/management manager, show all quotations
-        // Otherwise, show only quotations for current user (marketing)
-        $quotationsQuery = Quotation::with(['customer.customerTaxSettings', 'marketing'])
-            ->usable()
-            ->where('status', 'approved')
-            ->whereDoesntHave('contracts');
-        
-        if (!$isAdminOrManagement) {
-            // Regular user: only see their own quotations
-            $quotationsQuery->where('marketing_id', $user->id);
-        }
-        // Admin/Management Manager: see all quotations (no additional where clause)
-        
-        $quotations = $quotationsQuery->get();
+
+        $quotations = $this->contractableQuotationsQuery($user)
+            ->with(['customer.customerTaxSettings', 'marketing'])
+            ->get();
 
 
         // Get users for signing
