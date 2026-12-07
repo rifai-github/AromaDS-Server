@@ -429,6 +429,9 @@
                             </div>
                         </div>
                         
+                        {{-- Bukan class "alert": layout menghapus semua .alert 5 detik setelah halaman dimuat. --}}
+                        <div id="opnameCameraError" class="d-none" style="margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background-color: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; font-size: 0.875rem;"></div>
+
                         <div id="opnameScanBanner" class="d-none" style="margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background-color: #fef3c7; border: 1px solid #fcd34d; color: #92400e; font-size: 0.875rem;"></div>
 
                         <!-- Per-product progress -->
@@ -477,7 +480,17 @@
         const scanBtn = document.getElementById('scanQRBtn');
         
         if (!container) return;
-        
+
+        // Tim 7 Des 2026: dari HP lewat http://IP kamera tidak pernah minta izin (browser hanya
+        // memberi akses kamera di HTTPS/localhost) dan dulu gagal diam-diam. Tampilkan sebabnya.
+        hideOpnameCameraError();
+        const secure = window.isSecureContext || window.location.protocol === 'https:'
+            || ['localhost', '127.0.0.1'].includes(window.location.hostname);
+        if (!secure || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showOpnameCameraError(true);
+            return;
+        }
+
         container.style.display = 'block';
         scanBtn.innerHTML = '<i class="fas fa-stop me-1"></i>Stop';
         isScannerActive = true;
@@ -493,7 +506,41 @@
         };
         
         html5QrcodeScanner.start({ facingMode: "environment" }, config, onScanSuccess)
-            .catch(err => console.error("Camera error:", err));
+            .catch(err => {
+                console.error("Camera error:", err);
+                html5QrcodeScanner = null;
+                isScannerActive = false;
+                container.style.display = 'none';
+                if (scanBtn) scanBtn.innerHTML = '<i class="fas fa-camera me-1"></i>Scan';
+                showOpnameCameraError(false, err);
+            });
+    }
+
+    function hideOpnameCameraError() {
+        const box = document.getElementById('opnameCameraError');
+        if (box) {
+            box.classList.add('d-none');
+            box.innerHTML = '';
+        }
+    }
+
+    function showOpnameCameraError(insecure, err) {
+        const box = document.getElementById('opnameCameraError');
+        if (!box) return;
+        const origin = @json(url('/'));
+        const reason = insecure
+            ? 'Akses kamera membutuhkan koneksi HTTPS atau localhost.'
+            : 'Kamera tidak bisa dibuka: ' + String((err && (err.message || err)) || 'izin kamera ditolak atau kamera sedang dipakai aplikasi lain.');
+        box.innerHTML = '<strong><i class="fas fa-exclamation-triangle me-1"></i>Kamera tidak dapat diakses</strong><br>'
+            + '<small>' + reason.replace(/[<>&]/g, '') + '<br><br>'
+            + (insecure
+                ? '<strong>Solusi (Chrome HP):</strong><br>'
+                    + '&bull; Ketik di browser <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code><br>'
+                    + '&bull; Isi kotak "Insecure origins treated as secure" dengan <code>' + origin + '</code><br>'
+                    + '&bull; Ubah Disabled jadi Enabled, lalu Relaunch Chrome<br>'
+                : '&bull; Izinkan akses kamera untuk situs ini di pengaturan browser, lalu coba lagi<br>')
+            + '&bull; Atau ketik Serial Number secara manual di kolom di atas</small>';
+        box.classList.remove('d-none');
     }
     
     function stopQRScanner() {
