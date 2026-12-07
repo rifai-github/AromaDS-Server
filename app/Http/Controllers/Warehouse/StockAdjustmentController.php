@@ -363,8 +363,20 @@ class StockAdjustmentController extends Controller
     public function destroy(StockAdjustment $stock_adjustment)
     {
         $adjustment = $stock_adjustment;
+
+        // Adjustment approved sudah mengubah stok & SN; menghapusnya membuat stok tanpa jejak.
+        if ($adjustment->status === 'approved') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Stock adjustment '.$adjustment->adjustment_no.' sudah approved. Rollback dulu sebelum dihapus.',
+            ], 422);
+        }
+
         try {
-            $adjustment->delete();
+            DB::transaction(function () use ($adjustment) {
+                $adjustment->delete();
+                $adjustment->reopenSourceStockOpname(Auth::id());
+            });
 
             return response()->json([
                 'status' => 'success',
@@ -386,9 +398,24 @@ class StockAdjustmentController extends Controller
         ]);
 
         try {
+            $adjustments = StockAdjustment::whereIn('id', $request->ids)->get();
+            $approved = $adjustments->where('status', 'approved');
+            if ($approved->isNotEmpty()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Stock adjustment sudah approved tidak bisa dihapus (rollback dulu): '.$approved->pluck('adjustment_no')->implode(', '),
+                ], 422);
+            }
+
             DB::beginTransaction();
 
-            $deletedCount = StockAdjustment::whereIn('id', $request->ids)->delete();
+            $deletedCount = 0;
+            foreach ($adjustments as $adjustment) {
+                if ($adjustment->delete()) {
+                    $deletedCount++;
+                    $adjustment->reopenSourceStockOpname(Auth::id());
+                }
+            }
 
             DB::commit();
 

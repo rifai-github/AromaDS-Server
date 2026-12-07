@@ -79,11 +79,12 @@
                                 <i class="fas fa-undo"></i> Unpost
                             </button>
                             @endif
-                            @if($canUpdate)
+                            @endif
+
+                            @if($canUpdate && $stockOpname->canCreateStockAdjustment())
                             <button type="button" class="btn btn-info btn-sm" onclick="createStockAdjustment()">
                                 <i class="fas fa-exchange-alt"></i> Create Stock Adjustment
                             </button>
-                            @endif
                             @endif
                         </div>
                     </div>

@@ -31,6 +31,61 @@ class StockAdjustment extends Model
         'approved_at' => 'datetime',
     ];
 
+    public const OPNAME_REASON_PREFIX = 'Adjustment from Stock Opname ';
+
+    /**
+     * Stock opname asal adjustment ini (dibuat lewat "Create Stock Adjustment" di opname),
+     * dikenali dari reason "Adjustment from Stock Opname {nomor}" + gudang yang sama.
+     */
+    public function sourceStockOpname(): ?StockOpname
+    {
+        $reason = (string) $this->reason;
+        if (! str_starts_with($reason, self::OPNAME_REASON_PREFIX)) {
+            return null;
+        }
+
+        $opnameNumber = trim(substr($reason, strlen(self::OPNAME_REASON_PREFIX)));
+        if ($opnameNumber === '') {
+            return null;
+        }
+
+        return StockOpname::query()
+            ->where('warehouse_id', $this->warehouse_id)
+            ->where(function ($query) use ($opnameNumber) {
+                $query->where('opname_number', $opnameNumber)
+                    ->orWhere('opname_no', $opnameNumber);
+            })
+            ->first();
+    }
+
+    /**
+     * Tim 7 Des 2026 (BTM-SO/26-12/0002): adjustment dari opname yang belum di-approve
+     * dihapus -> opname dibuka lagi (completed -> approved) supaya "Create Stock Adjustment"
+     * bisa dipakai ulang. Adjustment approved tidak boleh dihapus (lihat controller), jadi
+     * stok tidak pernah ikut terhitung dua kali.
+     */
+    public function reopenSourceStockOpname(?int $userId = null): void
+    {
+        $opname = $this->sourceStockOpname();
+        if (! $opname || $opname->status !== 'completed') {
+            return;
+        }
+
+        $hasOtherLiveAdjustment = self::query()
+            ->where('warehouse_id', $this->warehouse_id)
+            ->where('reason', $this->reason)
+            ->whereKeyNot($this->getKey())
+            ->exists();
+        if ($hasOtherLiveAdjustment) {
+            return;
+        }
+
+        $opname->update([
+            'status' => 'approved',
+            'updated_by' => $userId ?? $opname->updated_by,
+        ]);
+    }
+
     // Relationships
     public function warehouse()
     {

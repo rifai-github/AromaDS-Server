@@ -1186,7 +1186,9 @@ class StockOpnameController extends Controller
                         ], 400);
                     }
 
-                    if ($stockOpname->status !== 'approved') {
+                    // Opname completed yang adjustment-nya dihapus sebelum di-approve boleh dibuatkan
+                    // ulang (tim 7 Des 2026, BTM-SO/26-12/0002).
+                    if (! $stockOpname->canCreateStockAdjustment()) {
                         return response()->json([
                             'status' => 'error',
                             'message' => 'Only approved opnames can create adjustment.'

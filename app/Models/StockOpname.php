@@ -209,6 +209,36 @@ class StockOpname extends Model
         ]);
     }
 
+    public function adjustmentReason(): string
+    {
+        return StockAdjustment::OPNAME_REASON_PREFIX.($this->opname_number ?: $this->opname_no);
+    }
+
+    /**
+     * "Create Stock Adjustment" boleh dipakai saat opname approved, atau saat opname sudah
+     * completed tapi adjustment-nya sudah dihapus sebelum di-approve (tim 7 Des 2026,
+     * BTM-SO/26-12/0002). Kalau ada adjustment yang masih hidup, atau yang pernah approved
+     * (stoknya sudah masuk), tombol tidak muncul.
+     */
+    public function canCreateStockAdjustment(): bool
+    {
+        if ($this->status === 'approved') {
+            return true;
+        }
+
+        if ($this->status !== 'completed') {
+            return false;
+        }
+
+        $adjustments = StockAdjustment::withTrashed()
+            ->where('warehouse_id', $this->warehouse_id)
+            ->where('reason', $this->adjustmentReason())
+            ->get(['id', 'status', 'deleted_at']);
+
+        return $adjustments->isNotEmpty()
+            && $adjustments->every(fn ($adjustment) => $adjustment->trashed() && $adjustment->status !== 'approved');
+    }
+
     public function approve()
     {
         $this->update([

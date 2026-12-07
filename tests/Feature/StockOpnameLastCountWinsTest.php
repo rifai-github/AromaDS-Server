@@ -200,6 +200,67 @@ class StockOpnameLastCountWinsTest extends TestCase
         $this->assertSame(3, StockOpname::count());
     }
 
+    /** Opname approved + adjustment draft dibuat, belum di-approve. */
+    private function opnameWithDraftAdjustment(int $physical): array
+    {
+        $controller = app(StockOpnameController::class);
+        $controller->store(Request::create('/', 'POST', [
+            'warehouse_id' => 1,
+            'opname_date' => now()->toDateString(),
+            'status' => 'draft',
+        ]));
+        $opname = StockOpname::latest('id')->firstOrFail();
+        $detail = $opname->stockOpnameDetails()->where('master_product_id', 20)->firstOrFail();
+        $detail->update(['physical_stock' => $physical, 'variance' => $physical - $detail->system_stock]);
+        $opname->update(['status' => 'approved']);
+        $controller->createAdjustment(Request::create('/', 'POST'), $opname);
+
+        return [$opname->fresh(), StockAdjustment::where('reason', $opname->adjustmentReason())->firstOrFail()];
+    }
+
+    public function test_deleting_draft_opname_adjustment_reopens_opname_so_it_can_be_recreated(): void
+    {
+        // Tim 7 Des 2026 (BTM-SO/26-12/0002): adjustment dihapus -> opname tidak bisa dibuatkan lagi.
+        [$opname, $adjustment] = $this->opnameWithDraftAdjustment(5);
+        $this->assertSame('completed', $opname->status);
+        $this->assertFalse($opname->canCreateStockAdjustment());
+
+        $response = app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class)->destroy($adjustment);
+        $this->assertSame('success', $response->getData(true)['status']);
+        $this->assertSame('approved', $opname->fresh()->status);
+
+        app(StockOpnameController::class)->createAdjustment(Request::create('/', 'POST'), $opname->fresh());
+        $recreated = StockAdjustment::where('reason', $opname->adjustmentReason())->firstOrFail();
+        $this->assertNotSame($adjustment->id, $recreated->id);
+        $recreated->approve(1);
+        $this->assertSame(5, $this->stock());
+    }
+
+    public function test_opname_completed_whose_adjustment_was_already_deleted_can_create_again(): void
+    {
+        // Data prod yang sudah terlanjur: adjustment terhapus dengan kode lama, opname tetap completed.
+        [$opname, $adjustment] = $this->opnameWithDraftAdjustment(6);
+        $adjustment->delete();
+        $opname->update(['status' => 'completed']);
+
+        $this->assertTrue($opname->fresh()->canCreateStockAdjustment());
+        $response = app(StockOpnameController::class)->createAdjustment(Request::create('/', 'POST'), $opname->fresh());
+        $this->assertSame('success', $response->getData(true)['status'], json_encode($response->getData(true)));
+        $this->assertFalse($opname->fresh()->canCreateStockAdjustment(), 'Tidak bisa dobel setelah dibuat ulang');
+    }
+
+    public function test_approved_adjustment_cannot_be_deleted(): void
+    {
+        [$opname, $adjustment] = $this->opnameWithDraftAdjustment(5);
+        $adjustment->approve(1);
+
+        $response = app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class)->destroy($adjustment->fresh());
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertNotNull(StockAdjustment::find($adjustment->id));
+        $this->assertSame('completed', $opname->fresh()->status);
+        $this->assertSame(5, $this->stock());
+    }
+
     public function test_create_opname_form_has_no_condition_picker(): void
     {
         $view = file_get_contents(resource_path('views/warehouse/stock-opnames/index.blade.php'));
