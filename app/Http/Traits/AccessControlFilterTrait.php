@@ -405,24 +405,25 @@ trait AccessControlFilterTrait
      *
      * Tanpa Hirarki Cabang: diri sendiri + bawahan + peer (getAccessibleUserIds).
      *
+     * Hirarki Cabang DAN Hirarki atasan->bawahan sekaligus: gabungan keduanya (tim 7 Des 2026:
+     * admin Tiwi = Hirarki Edward + Cabang Lampung/Padang/Palembang; Edward & bawahannya
+     * berkantor Jakarta sehingga hilang dari dropdown, dan survey dengan marketing bawahan
+     * Edward ditolak saat disimpan). Sama dengan dataAccessibleUserIds untuk data.
+     *
      * @return array<int, int>
      */
     protected function accessibleUserIdsForUserPicker(User $user): array
     {
+        $ids = array_map('intval', $this->getAccessibleUserIds($user));
         $branchIds = $this->explicitAccessBranchIds($user);
 
-        if (empty($branchIds)) {
-            return array_values(array_map('intval', $this->getAccessibleUserIds($user)));
+        if (! empty($branchIds)) {
+            $ids = array_merge($ids, User::query()->whereIn('branch_id', $branchIds)->pluck('id')->map(fn ($id) => (int) $id)->all());
         }
 
-        return User::query()
-            ->whereIn('branch_id', $branchIds)
-            ->pluck('id')
-            ->push($user->id)
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        $ids[] = (int) $user->id;
+
+        return array_values(array_unique($ids));
     }
 
     /**
@@ -541,6 +542,14 @@ trait AccessControlFilterTrait
             $config = $peerAccess->access_config ?? [];
             $peerUsers = $config['peer_users'] ?? [];
             $accessibleIds = array_merge($accessibleIds, $peerUsers);
+
+            // Tim 7 Des 2026: Indah (Peer: Tjen Maria) membuat SQ/survey untuk Fahrul, bawahan
+            // Maria, dan ditolak. Peer ikut membuka bawahan peer itu (rekursif), sama seperti
+            // Hirarki membuka bawahan dari bawahan.
+            $accessControlService = $accessControlService ?? app(AccessControlService::class);
+            foreach (User::whereIn('id', $peerUsers)->get() as $peer) {
+                $accessibleIds = array_merge($accessibleIds, $accessControlService->getAllSubordinateIds($peer));
+            }
         }
         
         // Remove duplicates

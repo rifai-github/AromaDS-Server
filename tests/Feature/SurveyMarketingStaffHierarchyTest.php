@@ -201,12 +201,32 @@ class SurveyMarketingStaffHierarchyTest extends TestCase
 
     public function test_branch_hierarchy_matches_quotation_branch_rule(): void
     {
-        // Hirarki Cabang = batas (aturan SQ 3 Des): semua user cabang Lampung + diri sendiri.
+        // Tim 7 Des 2026: Hirarki Cabang + Hirarki atasan->bawahan = gabungan. Tiwi (Hirarki Edward
+        // + Cabang Lampung) melihat Edward & bawahannya (Jakarta) plus user cabang Lampung.
         $expected = $this->quotationMarketingIds(User::find(660));
 
-        $this->assertSame([660, 627, 645], $expected);
+        $this->assertSame([700, 660, 771, 811, 584, 585, 627, 902, 645], $expected);
         $this->assertSame($expected, $this->wizardStaffIds(660));
         $this->assertSame($expected, $this->showPageSurveyorIds(660));
+    }
+
+    public function test_peer_opens_the_peers_subordinates(): void
+    {
+        // Tim 7 Des 2026: Indah (Peer: Tjen Maria, One Yuliani) membuat survey/SQ untuk Fahrul,
+        // bawahan Maria -> dulu ditolak "Marketing Staff di luar Hirarki Data Anda".
+        foreach ([[1001, 'Septi Nurul Indah'], [1002, 'Tjen Maria'], [1003, 'One Yuliani'], [1004, 'Fahrul Hidayat']] as [$id, $name]) {
+            DB::table('users')->insert(['id' => $id, 'name' => $name, 'email' => $id.'@example.test', 'branch_id' => self::JKT, 'is_active' => true]);
+        }
+        DB::table('user_roles')->insert(['user_id' => 1001, 'role_id' => 1]);
+        $this->accessLevel(1001, 'peer', ['peer_users' => [1002, 1003]]);
+        $this->accessLevel(1002, 'hierarchical', ['subordinates' => [1003, 1004]]);
+
+        $this->assertSame([1004, 1003, 1001, 1002], $this->wizardStaffIds(1001));
+
+        $this->actingAs(User::find(1001));
+        $accepted = app(SurveyWizardController::class)
+            ->processStep1(Request::create('/step1', 'POST', ['marketing_id' => 1004, 'survey_date' => '2026-12-07']));
+        $this->assertSame(200, $accepted->getStatusCode(), 'Fahrul (bawahan peer Maria) boleh dipilih');
     }
 
     public function test_management_stays_unrestricted(): void
