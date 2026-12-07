@@ -30,6 +30,7 @@ class CombineStockOpnameAdjustment extends Command
 {
     protected $signature = 'stock-opnames:combine-adjustment
         {opnames* : Nomor opname yang dijumlah, mis. BAL-SO/26-12/0002 BAL-SO/26-12/0003 BAL-SO/26-12/0004}
+        {--user= : ID user pembuat adjustment (default: pembuat opname pertama)}
         {--apply : Tulis perubahan (default hanya laporan)}';
 
     protected $description = 'Gabungkan Stock Fisik beberapa opname (per kondisi) satu gudang menjadi satu Stock Adjustment';
@@ -152,7 +153,15 @@ class CombineStockOpnameAdjustment extends Command
             return self::SUCCESS;
         }
 
-        $adjustment = DB::transaction(function () use ($existing, $opnames, $warehouseId, $lines, $products, $labels) {
+        // stock_adjustments.created_by NOT NULL di prod (8 Des 2026: --apply pertama gagal, ter-rollback).
+        $userId = (int) ($this->option('user') ?: $opnames->first()->created_by ?: $opnames->first()->updated_by);
+        if ($userId <= 0) {
+            $this->error('Tidak tahu user pembuat; isi --user=ID.');
+
+            return self::FAILURE;
+        }
+
+        $adjustment = DB::transaction(function () use ($existing, $opnames, $warehouseId, $lines, $products, $labels, $userId) {
             foreach ($existing as $old) {
                 $old->delete();
             }
@@ -165,6 +174,8 @@ class CombineStockOpnameAdjustment extends Command
                 'notes' => 'Gabungan opname per kondisi: '.$labels->implode(' + ').'. Stok = jumlah Stock Fisik ketiganya (Pak Hengky 7 Des 2026).',
                 'adjustment_date' => now(),
                 'status' => 'draft',
+                'created_by' => $userId,
+                'updated_by' => $userId,
             ]);
 
             $controller = app(StockOpnameController::class);

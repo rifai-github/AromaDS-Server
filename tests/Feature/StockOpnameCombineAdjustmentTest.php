@@ -133,7 +133,7 @@ class StockOpnameCombineAdjustmentTest extends TestCase
             $table->foreignId('approved_by')->nullable();
             $table->timestamp('approved_at')->nullable();
             $table->string('status')->default('draft');
-            $table->foreignId('created_by')->nullable();
+            $table->foreignId('created_by'); // NOT NULL seperti prod
             $table->foreignId('updated_by')->nullable();
             $table->timestamps();
             $table->softDeletes();
@@ -177,7 +177,7 @@ class StockOpnameCombineAdjustmentTest extends TestCase
         foreach ([[5, 4], [2, null], [1, null]] as $index => [$refill, $battery]) {
             $number = 'JKT-SO/26-12/000'.($index + 2);
             $id = DB::table('stock_opnames')->insertGetId([
-                'opname_number' => $number, 'warehouse_id' => 1, 'branch_id' => 1, 'status' => 'approved',
+                'opname_number' => $number, 'warehouse_id' => 1, 'branch_id' => 1, 'status' => 'approved', 'created_by' => 1,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             DB::table('stock_opname_details')->insert([
@@ -190,7 +190,7 @@ class StockOpnameCombineAdjustmentTest extends TestCase
 
         // Adjustment draft "terakhir berlaku" yang sudah terlanjur dibuat dari opname Bekas.
         DB::table('stock_adjustments')->insert([
-            'adjustment_no' => 'JKT-ADJ/26-12/0002', 'warehouse_id' => 1, 'status' => 'draft',
+            'adjustment_no' => 'JKT-ADJ/26-12/0002', 'warehouse_id' => 1, 'status' => 'draft', 'created_by' => 1,
             'reason' => 'Adjustment from Stock Opname '.$numbers[1], 'created_at' => now(), 'updated_at' => now(),
         ]);
 
@@ -217,6 +217,7 @@ class StockOpnameCombineAdjustmentTest extends TestCase
         $adjustment = StockAdjustment::firstOrFail();
         $this->assertSame('Adjustment from Stock Opname '.implode(' + ', $numbers), $adjustment->reason);
         $this->assertSame('draft', $adjustment->status);
+        $this->assertSame(1, (int) $adjustment->created_by, 'created_by wajib di prod');
 
         $items = DB::table('stock_adjustment_items')->where('stock_adjustment_id', $adjustment->id)->get()->keyBy('master_product_id');
         $this->assertSame(['increase', 5], [$items[20]->adjustment_type, (int) $items[20]->adjustment_qty], '5+2+1 = 8, stok 3');
