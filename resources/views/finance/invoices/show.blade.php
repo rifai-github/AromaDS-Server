@@ -554,6 +554,41 @@
                                             @endif
                                         </div>
                                     </div>
+                                    @if(config('accurate.enabled') && \Illuminate\Support\Facades\Schema::hasTable('accurate_invoice_syncs'))
+                                        @php $accurateSync = $invoice->accurateSync; @endphp
+                                        <div class="invoice-field">
+                                            <div class="invoice-field-label">Accurate</div>
+                                            <div class="invoice-field-value">
+                                                @if($accurateSync)
+                                                    <span class="badge {{ $accurateSync->statusBadgeClass() }}">{{ $accurateSync->statusLabel() }}</span>
+                                                    @if($accurateSync->accurate_number)
+                                                        <span class="fw-bold ms-1">{{ $accurateSync->accurate_number }}</span>
+                                                    @endif
+                                                    @if($accurateSync->sent_at)
+                                                        <div class="text-muted small">Dikirim {{ $accurateSync->sent_at->format('d M Y H:i') }}</div>
+                                                    @endif
+                                                    @if((float) $accurateSync->accurate_paid_amount > 0)
+                                                        <div class="text-muted small">Pelunasan di Accurate: {{ currency_symbol() }} {{ number_format((float) $accurateSync->accurate_paid_amount, 0, ',', '.') }}</div>
+                                                    @endif
+                                                    @if($accurateSync->payment_mismatch)
+                                                        <div class="text-danger small">Pembayaran di Accurate lebih kecil dari yang tercatat di ERP.</div>
+                                                    @endif
+                                                    @if($accurateSync->last_error)
+                                                        <div class="text-danger small">{{ $accurateSync->last_error }}</div>
+                                                    @endif
+                                                @else
+                                                    <span class="text-muted">Belum dikirim</span>
+                                                @endif
+                                                @if(config('accurate.push_enabled') && in_array($invoice->invoice_status, ['approved', 'tax_approved', 'sent', 'paid', 'overdue'], true))
+                                                    <div class="mt-1">
+                                                        <button type="button" id="btnAccurateResend" class="btn btn-outline-primary btn-sm">
+                                                            <i class="fas fa-paper-plane me-1"></i>{{ $accurateSync && $accurateSync->accurate_id ? 'Kirim ulang ke Accurate' : 'Kirim ke Accurate' }}
+                                                        </button>
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @endif
                                 </div>
                             </div>
                         </div>
@@ -1563,6 +1598,26 @@ $(document).ready(function() {
             }
         });
     });
+    // Accurate Online: kirim / kirim ulang invoice sekarang (tanpa menunggu scheduler).
+    $('#btnAccurateResend').on('click', function() {
+        const $btn = $(this);
+        const originalHtml = $btn.html();
+        $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i>Mengirim...');
+        $.ajax({
+            url: "{{ route('finance.invoices.accurate-resend', $invoice->id) }}",
+            type: "POST",
+            data: { _token: "{{ csrf_token() }}" },
+            success: function(response) {
+                Swal.fire('Accurate', response.message, 'success').then(() => location.reload());
+            },
+            error: function(xhr) {
+                const msg = (xhr.responseJSON && xhr.responseJSON.message) || 'Terjadi kesalahan sistem.';
+                Swal.fire('Gagal', msg, 'error').then(() => location.reload());
+                $btn.prop('disabled', false).html(originalHtml);
+            }
+        });
+    });
+
     // Invoice moves to Tax Approved automatically when the CoreTax result file is
     // imported on Finance > Tax File Imports — there is no manual tax approval.
 

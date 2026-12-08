@@ -15,6 +15,7 @@ use App\Models\Finance\InvoiceRentalDetail;
 use App\Models\FinanceTaxCode;
 use App\Models\TaxSetting;
 use App\Models\User;
+use App\Services\Accurate\AccurateInvoiceSyncService;
 use App\Services\DocumentNumberService;
 use App\Services\Finance\InvoiceGenerationService;
 use App\Services\Finance\InvoiceTaxResolver;
@@ -2136,6 +2137,8 @@ class InvoiceController extends Controller
 
             DB::commit();
 
+            $this->queueAccurateSync(fn (AccurateInvoiceSyncService $sync) => $sync->enqueue($invoice, Auth::id()));
+
             return response()->json([
                 'success' => true,
                 'message' => 'Invoice approved successfully',
@@ -2147,6 +2150,19 @@ class InvoiceController extends Controller
                 'success' => false,
                 'message' => 'Error approving invoice: '.$e->getMessage(),
             ], 500);
+        }
+    }
+
+    /**
+     * Accurate Online outbox hook. Runs after the commit and swallows every
+     * error: the integration must never block or undo an approval/cancel.
+     */
+    private function queueAccurateSync(callable $action): void
+    {
+        try {
+            $action(app(AccurateInvoiceSyncService::class));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Accurate sync hook failed: '.$e->getMessage());
         }
     }
 
@@ -2175,6 +2191,8 @@ class InvoiceController extends Controller
             ]);
 
             DB::commit();
+
+            $this->queueAccurateSync(fn (AccurateInvoiceSyncService $sync) => $sync->markCancelled($invoice));
 
             return response()->json([
                 'success' => true,
