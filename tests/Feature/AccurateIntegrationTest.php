@@ -51,11 +51,12 @@ class AccurateIntegrationTest extends TestCase
 
     public function test_integration_is_off_by_default(): void
     {
-        $defaults = require base_path('config/accurate.php');
+        // Check the code default, not the developer's .env.
+        $source = file_get_contents(base_path('config/accurate.php'));
 
-        $this->assertFalse($defaults['enabled']);
-        $this->assertFalse($defaults['push_enabled']);
-        $this->assertFalse($defaults['pull_enabled']);
+        foreach (['ACCURATE_ENABLED', 'ACCURATE_PUSH_ENABLED', 'ACCURATE_PULL_ENABLED', 'ACCURATE_AUTO_CREATE_CUSTOMER'] as $key) {
+            $this->assertStringContainsString("env('{$key}', false)", $source);
+        }
     }
 
     public function test_nothing_is_queued_when_push_disabled(): void
