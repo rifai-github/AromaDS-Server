@@ -400,8 +400,8 @@ class StockOpnameController extends Controller
                 'opname_date' => $request->opname_date,
                 'status' => $request->status,
                 'notes' => $request->notes,
-                'started_at' => $request->started_at,
-                'completed_at' => $request->completed_at,
+                // Pak Hengky 8 Des 2026: waktu Start Opname / Complete dicatat sistem saat tombolnya
+                // diklik, tidak diubah lewat Edit (dulu form mengirim jam UTC = mundur 7 jam).
                 'updated_by' => Auth::id(),
             ]);
 

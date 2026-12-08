@@ -136,6 +136,10 @@
                             <div style="font-size: 1rem; color: #212529;">{{ $stockOpname->started_at ? $stockOpname->started_at->format('d/M/Y H:i') : '-' }}</div>
                         </div>
                         <div>
+                            <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Completed At</div>
+                            <div style="font-size: 1rem; color: #212529;">{{ $stockOpname->completed_at ? $stockOpname->completed_at->format('d/M/Y H:i') : '-' }}</div>
+                        </div>
+                        <div>
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Notes</div>
                             <div style="font-size: 1rem; color: #212529;">{{ $stockOpname->notes ?? '-' }}</div>
                         </div>

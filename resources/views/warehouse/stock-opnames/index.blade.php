@@ -779,6 +779,9 @@
                         <th data-column="personResponsible__name">Person Responsible</th>
                         <th data-column="opname_date" data-type="date">Opname Date</th>
                         <th data-column="status">Status</th>
+                        {{-- Pak Hengky 8 Des 2026: waktu klik Start Opname & Complete, bukan Last Updated --}}
+                        <th data-column="started_at" data-type="date">Start Opname</th>
+                        <th data-column="completed_at" data-type="date">Complete</th>
                         <th data-column="created_at" data-type="date">Created At</th>
                         <th data-column="createdBy.name">Created By</th>
                         <th data-column="updated_at" data-type="date">Updated At</th>
@@ -805,6 +808,8 @@
                                 {{ $opname->status_label }}
                             </span>
                         </td>
+                        <td>{{ $opname->started_at ? $opname->started_at->format('d/M/Y H:i') : '-' }}</td>
+                        <td>{{ $opname->completed_at ? $opname->completed_at->format('d/M/Y H:i') : '-' }}</td>
                         <td>{{ $opname->created_at ? \Carbon\Carbon::parse($opname->created_at)->format('d/M/Y H:i') : '-' }}</td>
                         <td>{{ $opname->createdBy->name ?? '-' }}</td>
                         <td>{{ $opname->updated_at ? \Carbon\Carbon::parse($opname->updated_at)->format('d/M/Y H:i') : '-' }}</td>
@@ -846,7 +851,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="{{ $canDeleteStockOpname ? 13 : 12 }}" class="p-8 text-center">
+                        <td colspan="{{ $canDeleteStockOpname ? 14 : 13 }}" class="p-8 text-center">
                             <div class="text-gray-600">
                                 <i class="fas fa-inbox text-4xl mb-3"></i>
                                 <p class="text-lg">No stock opnames found</p>
@@ -1266,12 +1271,12 @@ function openEditModal(id) {
                         <div class="modal-section-title">Schedule Information</div>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div class="form-group">
-                                <label class="form-label">Start Date</label>
-                                <input type="datetime-local" name="started_at" class="form-input" value="${data.data.started_at ? new Date(data.data.started_at).toISOString().slice(0, 16) : ''}">
+                                <label class="form-label">Start Opname</label>
+                                <input type="text" class="form-input" readonly disabled value="${data.data.started_at ? new Date(data.data.started_at).toLocaleString('id-ID') : '-'}">
                             </div>
                             <div class="form-group">
-                                <label class="form-label">End Date</label>
-                                <input type="datetime-local" name="completed_at" class="form-input" value="${data.data.completed_at ? new Date(data.data.completed_at).toISOString().slice(0, 16) : ''}">
+                                <label class="form-label">Complete</label>
+                                <input type="text" class="form-input" readonly disabled value="${data.data.completed_at ? new Date(data.data.completed_at).toLocaleString('id-ID') : '-'}">
                             </div>
                         </div>
                     </div>

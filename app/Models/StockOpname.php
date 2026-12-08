@@ -304,10 +304,20 @@ class StockOpname extends Model
 
     public function submitForApproval()
     {
-        $this->update([
+        $attributes = [
             'status' => 'waiting for approval',
             'updated_by' => auth()->id()
-        ]);
+        ];
+
+        // Pak Hengky 8 Des 2026: Get Approved dari Draft/In Progress = Complete, jadi waktunya
+        // juga dicatat (sebelumnya hanya tombol Complete yang mengisi completed_at).
+        if (in_array($this->status, ['draft', 'in-progress'], true)) {
+            $attributes['started_at'] = $this->started_at ?? now();
+            $attributes['completed_at'] = now();
+            $attributes['completion_date'] = now();
+        }
+
+        $this->update($attributes);
     }
 
     public function getIsWaitingForApprovalAttribute()

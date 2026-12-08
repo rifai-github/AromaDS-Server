@@ -126,6 +126,21 @@ class StockOpnameDeleteAndResubmitGuardTest extends TestCase
     }
 
     /** Tim 8 Des 2026: opname baru tampil Completed setelah adjustment-nya Approved. */
+    /** Pak Hengky 8 Des 2026: Get Approved dari In Progress juga mencatat waktu Complete. */
+    public function test_get_approved_from_in_progress_records_the_complete_time(): void
+    {
+        DB::table('stock_opnames')->where('id', 31)->update(['status' => 'in-progress', 'completed_at' => null, 'completion_date' => null]);
+        $startedAt = StockOpname::findOrFail(31)->started_at;
+
+        $this->travelTo(now()->addMinutes(5));
+        StockOpname::findOrFail(31)->submitForApproval();
+
+        $opname = StockOpname::findOrFail(31);
+        $this->assertSame('waiting for approval', $opname->status);
+        $this->assertSame(now()->format('Y-m-d H:i'), $opname->completed_at->format('Y-m-d H:i'));
+        $this->assertEquals($startedAt, $opname->started_at, 'waktu Start tidak berubah');
+    }
+
     public function test_completed_opname_shows_adjustment_draft_until_the_adjustment_is_approved(): void
     {
         DB::table('stock_opnames')->where('id', 31)->update(['status' => 'completed']);
