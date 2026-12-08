@@ -8586,6 +8586,17 @@ class JobController extends Controller
             }
         }
 
+        // DR 8 Des 2026 (MDN-CSR/26-12/0024, kontrak Catalyst): Scan SN di dialog Pilih Ruangan
+        // (resolve_only) sengaja tidak mencatat SN baru - ruangannya belum dipilih. Unit lama
+        // yang belum punya SN di sistem jadi selalu gagal di sini, dengan pesan "pastikan SN
+        // sudah terverifikasi" yang menyesatkan. Beri tahu teknisi jalan yang benar: pilih
+        // ruangan dari daftar, lalu scan di dalam ruangan (SN dicatat otomatis di sana).
+        $roomPickerHint = null;
+        if ($request->boolean('resolve_only') && ! $teamHeldRejection
+            && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job))) {
+            $roomPickerHint = $this->roomPickerHintForUnknownSerial(trim($serialNumberInput));
+        }
+
         // Not found in either materials or unit on wall
         \Log::warning("❌ Serial number not found for job", [
             'serial_number' => $serialNumberInput,
@@ -8598,8 +8609,43 @@ class JobController extends Controller
             'status' => 'error',
             'message' => $teamHeldRejection
                 ? "Serial number tidak bisa dipakai di job ini: {$teamHeldRejection}"
-                : 'Serial number tidak terdaftar untuk job ini. Pastikan SN sudah terverifikasi saat verifikasi material.'
+                : ($roomPickerHint ?? 'Serial number tidak terdaftar untuk job ini. Pastikan SN sudah terverifikasi saat verifikasi material.')
         ], 404);
+    }
+
+    /**
+     * Pesan Scan SN di Pilih Ruangan (job service/complain) untuk SN yang tidak ketemu di
+     * Unit On Wall job ini. null = SN terdaftar di tempat lain, pesan biasa yang berlaku.
+     */
+    private function roomPickerHintForUnknownSerial(string $serial): ?string
+    {
+        $stockLocation = $this->warehouseStockLocationForSerial($serial);
+        if ($stockLocation) {
+            return "SN {$serial} tercatat sebagai stok di {$stockLocation}, bukan unit yang terpasang di customer ini. Cek lagi SN unit di ruangan, atau pilih ruangan dari daftar.";
+        }
+
+        $known = \App\Models\SerialNumber::whereRaw('TRIM(serial_number) = ?', [$serial])->exists()
+            || \App\Models\UnitOnWall::whereRaw('TRIM(serial_number) = ?', [$serial])->exists();
+        if ($known) {
+            return null;
+        }
+
+        return "SN {$serial} belum tercatat di sistem (unit lama). Pilih ruangan dari daftar, lalu scan SN di dalam ruangan. SN akan dicatat otomatis.";
+    }
+
+    /** Nama gudang bila SN ini tercatat sebagai stok gudang (bukan unit terpasang), selain itu null. */
+    private function warehouseStockLocationForSerial(string $serial): ?string
+    {
+        $row = \App\Models\SerialNumber::with('warehouse:id,name')
+            ->whereRaw('TRIM(serial_number) = ?', [$serial])
+            ->where('location_type', 'warehouse')
+            ->first();
+
+        if (! $row) {
+            return null;
+        }
+
+        return $row->warehouse?->name ?: 'gudang';
     }
 
     /**
@@ -8654,9 +8700,13 @@ class JobController extends Controller
         $knownSerial = \App\Models\SerialNumber::whereRaw('TRIM(serial_number) = ?', [$serial])->exists()
             || \App\Models\UnitOnWall::whereRaw('TRIM(serial_number) = ?', [$serial])->exists();
         if ($knownSerial) {
+            $stockLocation = $this->warehouseStockLocationForSerial($serial);
+
             return response()->json([
                 'status' => 'error',
-                'message' => "Serial Number {$serial} sudah terdaftar di sistem untuk unit lain. Scan SN unit yang ada di ruangan ini.",
+                'message' => $stockLocation
+                    ? "Serial Number {$serial} tercatat sebagai stok di {$stockLocation}, bukan unit terpasang. Scan SN unit yang ada di ruangan ini."
+                    : "Serial Number {$serial} sudah terdaftar di sistem untuk unit lain. Scan SN unit yang ada di ruangan ini.",
             ], 404); // 404 sama dengan "tidak terdaftar untuk job ini" sebelumnya; APK tak berubah perilaku
         }
 

@@ -710,11 +710,39 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
             $job->id
         );
         $this->assertSame(404, $response->getStatusCode());
+        $this->assertStringContainsString('Pilih ruangan dari daftar, lalu scan SN di dalam ruangan', $response->getData(true)['message']);
 
         $job->update(['type' => 'install']);
         [$status] = $this->validate($job, 'NEW-SN-0005');
         $this->assertSame(404, $status);
 
+        $this->assertSame(0, UnitOnWall::count());
+    }
+
+    /** DR 8 Des 2026: SN yang tercatat sebagai stok gudang ditolak dengan nama gudangnya. */
+    public function test_serial_registered_as_warehouse_stock_names_the_warehouse(): void
+    {
+        $job = $this->seedNoMaterialFixture('service');
+        UnitOnWall::query()->delete();
+        SerialNumber::query()->delete();
+        $warehouseId = DB::table('warehouses')->insertGetId(['name' => 'Gudang MEDAN', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('serial_numbers')->insert([
+            'serial_number' => 'STOCK-SN-0001', 'status' => 'ready', 'location_type' => 'warehouse',
+            'location_id' => $warehouseId, 'warehouse_id' => $warehouseId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $response = app(JobController::class)->validateSerialNumber(
+            Request::create("/api/v1/mobile/jobs/{$job->id}/validate-serial-number", 'POST', [
+                'serial_number' => 'STOCK-SN-0001', 'resolve_only' => true,
+            ]),
+            $job->id
+        );
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertStringContainsString('stok di Gudang MEDAN', $response->getData(true)['message']);
+
+        [$status, $payload] = $this->validate($job, 'STOCK-SN-0001');
+        $this->assertSame(404, $status);
+        $this->assertStringContainsString('stok di Gudang MEDAN', $payload['message']);
         $this->assertSame(0, UnitOnWall::count());
     }
 
