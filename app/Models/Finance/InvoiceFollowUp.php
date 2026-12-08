@@ -156,6 +156,20 @@ class InvoiceFollowUp extends Model
         return $this->follow_up_date ? $this->follow_up_date->format('d/m/Y') : '-';
     }
 
+    /**
+     * Kolom Type di Riwayat Follow Up. Mas Roy 8 Des 2026: baris dari form Invoice Follow Up
+     * (tab Activities / halaman pencarian) memang tanpa Tipe lama, jadi tampil "N/A" seolah tidak
+     * tersimpan. Sekarang tampil "Invoice Follow Up - <Feedback>".
+     */
+    public function getHistoryTypeLabelAttribute(): string
+    {
+        if (! $this->isInvoiceFollowUpForm()) {
+            return $this->follow_up_type_label;
+        }
+
+        return 'Invoice Follow Up'.($this->feedback_label ? ' - '.$this->feedback_label : '');
+    }
+
     public function getFollowUpTypeLabelAttribute()
     {
         $labels = [

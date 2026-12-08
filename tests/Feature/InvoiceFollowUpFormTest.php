@@ -196,6 +196,23 @@ class InvoiceFollowUpFormTest extends TestCase
         $this->assertSame(0, DB::table('invoice_activities')->where('invoice_id', $invoiceId)->count());
     }
 
+    /** Mas Roy 8 Des 2026: kolom Type di Riwayat Follow Up tampil "N/A" untuk baris form baru. */
+    public function test_history_type_label_covers_both_forms(): void
+    {
+        $invoiceId = $this->makeInvoice();
+        $this->store($invoiceId, [
+            'follow_up_date' => '2026-12-06',
+            'feedback_option_id' => $this->feedbackId('Siap diambil'),
+            'notes' => 'x',
+        ]);
+
+        $followUp = \App\Models\Finance\InvoiceFollowUp::firstOrFail();
+        $this->assertSame('Invoice Follow Up - Siap diambil', $followUp->history_type_label);
+
+        $followUp->follow_up_type = 'email';
+        $this->assertSame('Email', $followUp->history_type_label);
+    }
+
     public function test_timeline_shows_the_invoice_follow_up_fields(): void
     {
         $invoiceId = $this->makeInvoice();

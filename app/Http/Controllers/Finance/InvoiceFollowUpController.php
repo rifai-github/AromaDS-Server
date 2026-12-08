@@ -225,7 +225,7 @@ class InvoiceFollowUpController extends Controller
      */
     public function history(Request $request)
     {
-        $query = InvoiceFollowUp::with(['invoice:id,invoice_number,customer_id', 'invoice.customer:id,name', 'creator:id,name', 'updater:id,name']);
+        $query = InvoiceFollowUp::with(['invoice:id,invoice_number,customer_id', 'invoice.customer:id,name', 'creator:id,name', 'updater:id,name', 'feedbackOption']);
 
         // Apply per-column filters (table id: invoiceFollowUpsTable)
         try {
@@ -401,13 +401,17 @@ class InvoiceFollowUpController extends Controller
     public function show($id)
     {
         try {
-            $followUp = InvoiceFollowUp::with(['invoice.customer', 'creator', 'updater'])
+            $followUp = InvoiceFollowUp::with(['invoice.customer', 'creator', 'updater', 'feedbackOption'])
                 ->findOrFail($id);
 
             if (request()->ajax()) {
                 return response()->json([
                     'success' => true,
-                    'data' => $followUp
+                    'data' => array_merge($followUp->toArray(), [
+                        'history_type_label' => $followUp->history_type_label,
+                        'feedback_label' => $followUp->feedback_label,
+                        'target_date_label' => optional($followUp->target_date)->format('d/M/Y'),
+                    ]),
                 ]);
             }
 

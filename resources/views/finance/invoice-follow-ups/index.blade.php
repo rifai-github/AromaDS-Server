@@ -70,7 +70,7 @@
                         <td>{{ $followUp->invoice->invoice_number ?? 'N/A' }}</td>
                         <td>{{ $followUp->invoice->customer->name ?? 'N/A' }}</td>
                         <td>{{ $followUp->follow_up_date ? \Carbon\Carbon::parse($followUp->follow_up_date)->format('d/M/Y') : 'N/A' }}</td>
-                        <td>{{ ucfirst($followUp->follow_up_type ?? 'N/A') }}</td>
+                        <td>{{ $followUp->history_type_label }}</td>
                         <td>
                             @if($followUp->status == 'pending')
                                 <span class="status-badge status-pending">Pending</span>
@@ -262,8 +262,21 @@ function openViewModal(id) {
                     </div>
                     <div class="detail-item">
                         <label class="form-label">Type</label>
-                        <p class="detail-value">${data.follow_up_type ? data.follow_up_type.charAt(0).toUpperCase() + data.follow_up_type.slice(1) : 'N/A'}</p>
+                        <p class="detail-value">${data.history_type_label || 'N/A'}</p>
                     </div>
+                    ${data.follow_up_type ? '' : `
+                    <div class="detail-item">
+                        <label class="form-label">Diterima Oleh</label>
+                        <p class="detail-value">${data.received_by || '-'}</p>
+                    </div>
+                    <div class="detail-item">
+                        <label class="form-label">Feedback</label>
+                        <p class="detail-value">${data.feedback_label || '-'}</p>
+                    </div>
+                    <div class="detail-item">
+                        <label class="form-label">Target Date</label>
+                        <p class="detail-value">${data.target_date_label || '-'}</p>
+                    </div>`}
                     <div class="detail-item">
                         <label class="form-label">Status</label>
                         <p class="detail-value">${data.status ? data.status.charAt(0).toUpperCase() + data.status.slice(1) : 'N/A'}</p>
