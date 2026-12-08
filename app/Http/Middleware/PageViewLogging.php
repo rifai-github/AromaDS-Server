@@ -10,6 +10,41 @@ use App\Models\AuditLog;
 class PageViewLogging
 {
     /**
+     * Tim 8 Des 2026: Transaction No. di Audit Trail kosong untuk halaman detail yang route-nya
+     * memakai {id} biasa (bukan model binding), mis. Inventory Issuing, Job Advice, Role, Pipeline.
+     * Segmen URL sebelum id menentukan jenis datanya.
+     */
+    private const PATH_MODELS = [
+        'contracts' => \App\Models\Contract::class,
+        'quotations' => \App\Models\Quotation::class,
+        'surveys' => \App\Models\Survey::class,
+        'job-advices' => \App\Models\JobAdvice::class,
+        'pipeline' => \App\Models\MarketingPipeline::class,
+        'prospects' => \App\Models\Prospect::class,
+        'job-schedules' => \App\Models\JobSchedule::class,
+        'inventory-issuings' => \App\Models\InventoryIssuing::class,
+        'inventory-receivings' => \App\Models\InventoryReceiving::class,
+        'inventory-requests' => \App\Models\InventoryRequest::class,
+        'inventory-transfers' => \App\Models\InventoryTransfer::class,
+        'stock-adjustments' => \App\Models\StockAdjustment::class,
+        'stock-opnames' => \App\Models\StockOpname::class,
+        'invoices' => \App\Models\Finance\Invoice::class,
+        'billing-groups' => \App\Models\Finance\BillingGroup::class,
+        'aroma-changes' => \App\Models\AromaChange::class,
+        'lost-unit-reports' => \App\Models\LostUnitReport::class,
+        'contract-terminations' => \App\Models\ContractTermination::class,
+        'contract-switchings' => \App\Models\ContractSwitching::class,
+        'customers' => \App\Models\Customer::class,
+        'buildings' => \App\Models\Building::class,
+        'warehouses' => \App\Models\Warehouse::class,
+        'roles' => \App\Models\Role::class,
+        'users' => \App\Models\User::class,
+    ];
+
+    /** Data tanpa nomor dokumen (Role, Gudang, Gedung, User): pakai namanya sebagai Transaction No. */
+    private const NAME_KEYS = ['name', 'nama_gedung', 'building_name', 'warehouse_name', 'customer_name'];
+
+    /**
      * Handle an incoming request.
      *
      * @param  \Illuminate\Http\Request  $request
@@ -38,13 +73,20 @@ class PageViewLogging
             return false;
         }
 
+        // Tim 8 Des 2026: hanya membuka halaman (GET) yang dicatat sebagai page view. Aksi
+        // POST/PUT (update-qty, post, save, approve) sudah dicatat audit model-nya sendiri dan
+        // dulu muncul di kolom Menu sebagai "Update-qty", "Post", "Save".
+        if (! $request->isMethod('GET')) {
+            return false;
+        }
+
         // Skip AJAX requests
         if ($request->ajax() || $request->wantsJson()) {
             return false;
         }
 
-        // Skip API routes
-        if ($request->is('api/*')) {
+        // Skip API routes (termasuk endpoint data seperti operational/api/check-operational-area/{id})
+        if ($request->is('api/*') || $request->is('*/api/*')) {
             return false;
         }
 
@@ -98,8 +140,7 @@ class PageViewLogging
 
         // QA 25 Nov 2026: catat transaksi mana yang dibuka (halaman detail dengan model terikat),
         // supaya ketahuan siapa membuka modul apa dan transaksi apa.
-        $viewedModel = collect($request->route()?->parameters() ?? [])
-            ->first(fn ($parameter) => $parameter instanceof \Illuminate\Database\Eloquent\Model);
+        $viewedModel = $this->resolveViewedModel($request);
 
         AuditLog::create([
             'user_id' => $user->id,
@@ -108,7 +149,7 @@ class PageViewLogging
             'model_id' => $viewedModel ? (int) $viewedModel->getKey() : 0,
             'old_values' => null,
             'new_values' => [
-                'reference' => $viewedModel ? AuditLog::referenceFromValues($viewedModel->getAttributes()) : null,
+                'reference' => $viewedModel ? $this->referenceFor($viewedModel) : null,
                 'page' => $request->path(),
                 'method' => $request->method(),
                 'url' => $request->fullUrl(),
@@ -123,6 +164,54 @@ class PageViewLogging
             'page_name' => $this->getCurrentPageName($request),
             'module_name' => $this->getCurrentModuleName($request),
         ]);
+    }
+
+    /** Data yang sedang dibuka: model binding route, atau dari segmen URL "<jenis>/<id>". */
+    protected function resolveViewedModel(Request $request): ?\Illuminate\Database\Eloquent\Model
+    {
+        $bound = collect($request->route()?->parameters() ?? [])
+            ->first(fn ($parameter) => $parameter instanceof \Illuminate\Database\Eloquent\Model);
+        if ($bound) {
+            return $bound;
+        }
+
+        $segments = array_values(array_filter(explode('/', $request->path()), 'strlen'));
+        foreach ($segments as $index => $segment) {
+            if ($index === 0 || ! ctype_digit($segment)) {
+                continue;
+            }
+
+            $class = self::PATH_MODELS[$segments[$index - 1]] ?? null;
+            if (! $class) {
+                return null;
+            }
+
+            try {
+                return $class::query()->find((int) $segment);
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    protected function referenceFor(\Illuminate\Database\Eloquent\Model $model): ?string
+    {
+        $attributes = $model->getAttributes();
+        $reference = AuditLog::referenceFromValues($attributes);
+        if ($reference !== null) {
+            return $reference;
+        }
+
+        foreach (self::NAME_KEYS as $key) {
+            $value = $attributes[$key] ?? null;
+            if (is_scalar($value) && trim((string) $value) !== '') {
+                return mb_substr(trim((string) $value), 0, 100);
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -59,4 +59,37 @@ class AuditLogReferenceNumberTest extends TestCase
         $none = AuditLog::create(['action' => 'page_view', 'new_values' => ['page' => 'dashboard']]);
         $this->assertNull($none->fresh()->reference_number);
     }
+
+    /** Tim 8 Des 2026: halaman detail berpola {id} biasa ikut punya Transaction No.; POST tidak dicatat. */
+    public function test_page_view_resolves_the_record_from_the_url_and_skips_actions(): void
+    {
+        Schema::dropIfExists('roles');
+        Schema::create('roles', function (Blueprint $t) {
+            $t->id();
+            $t->string('name');
+            $t->longText('permissions')->nullable();
+            $t->boolean('is_active')->default(true);
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        $roleId = \Illuminate\Support\Facades\DB::table('roles')->insertGetId(['name' => 'Regional Manager', 'created_at' => now(), 'updated_at' => now()]);
+
+        $user = new \App\Models\User;
+        $user->forceFill(['id' => 7, 'name' => 'Tester']);
+        \Illuminate\Support\Facades\Auth::setUser($user);
+
+        $middleware = app(\App\Http\Middleware\PageViewLogging::class);
+        $middleware->handle(\Illuminate\Http\Request::create("/system/roles/{$roleId}/edit", 'GET'), fn () => response('ok'));
+
+        $log = AuditLog::where('action', 'page_view')->firstOrFail();
+        $this->assertSame(\App\Models\Role::class, $log->model_type);
+        $this->assertSame($roleId, (int) $log->model_id);
+        $this->assertSame('Regional Manager', $log->reference_number);
+
+        $middleware->handle(\Illuminate\Http\Request::create('/operational/job-assign-material-issues/update-qty/5', 'POST'), fn () => response('ok'));
+        $middleware->handle(\Illuminate\Http\Request::create('/operational/api/check-operational-area/5', 'GET'), fn () => response('ok'));
+        $this->assertSame(1, AuditLog::count());
+
+        Schema::dropIfExists('roles');
+    }
 }
