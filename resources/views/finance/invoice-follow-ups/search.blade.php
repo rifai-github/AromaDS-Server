@@ -19,11 +19,13 @@
             <div class="row g-2 align-items-end">
                 <div class="col-md-5">
                     <label for="searchCustomer" class="form-label fw-bold mb-1">Nama Customer</label>
-                    <input type="text" id="searchCustomer" name="customer" class="form-control" value="{{ $customerSearch }}" placeholder="Ketik nama customer">
+                    <input type="text" id="searchCustomer" name="customer" class="form-control" value="{{ $customerSearch }}" placeholder="Ketik nama customer" list="suggestCustomer" autocomplete="off" data-suggest-field="customer">
+                    <datalist id="suggestCustomer"></datalist>
                 </div>
                 <div class="col-md-4">
                     <label for="searchInvoice" class="form-label fw-bold mb-1">Nomor Invoice</label>
-                    <input type="text" id="searchInvoice" name="invoice_number" class="form-control" value="{{ $invoiceSearch }}" placeholder="Ketik nomor invoice">
+                    <input type="text" id="searchInvoice" name="invoice_number" class="form-control" value="{{ $invoiceSearch }}" placeholder="Ketik nomor invoice" list="suggestInvoice" autocomplete="off" data-suggest-field="invoice_number">
+                    <datalist id="suggestInvoice"></datalist>
                 </div>
                 <div class="col-md-3 d-flex gap-2">
                     <button type="submit" class="btn btn-primary flex-fill"><i class="fas fa-search me-1"></i> Cari</button>
@@ -39,7 +41,13 @@
         </form>
 
         <div class="bg-white p-3 border-top">
-            @if(! $hasSearch)
+            @if($outstandingTotal === 0)
+                <div class="text-center text-muted py-5">
+                    <i class="fas fa-inbox fa-2x mb-2"></i>
+                    <p class="mb-0">Belum ada invoice outstanding yang bisa di-follow up.</p>
+                    <p class="small mb-0">Invoice yang masih <strong>Draft</strong> belum ikut; invoice muncul di sini setelah diterbitkan dan belum lunas.</p>
+                </div>
+            @elseif(! $hasSearch)
                 <div class="text-center text-muted py-5">
                     <i class="fas fa-search fa-2x mb-2"></i>
                     <p class="mb-0">Masukkan nama customer atau nomor invoice untuk mencari invoice outstanding.</p>
@@ -187,3 +195,45 @@
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+// Mas Roy 8 Des 2026: saran customer / nomor invoice saat mengetik (min. 2 huruf).
+document.querySelectorAll('[data-suggest-field]').forEach(function (input) {
+    const list = document.getElementById(input.getAttribute('list'));
+    let timer = null;
+    let lastTerm = '';
+
+    input.addEventListener('input', function () {
+        const term = input.value.trim();
+        const options = Array.from(list.options).map(function (option) { return option.value; });
+        if (options.includes(input.value)) {
+            input.form.submit();
+            return;
+        }
+        clearTimeout(timer);
+        if (term.length < 2 || term === lastTerm) {
+            return;
+        }
+        timer = setTimeout(function () {
+            lastTerm = term;
+            const url = new URL(@json(route('finance.invoice-follow-ups.suggest')), window.location.origin);
+            url.searchParams.set('q', term);
+            url.searchParams.set('field', input.dataset.suggestField);
+            fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (response) { return response.ok ? response.json() : { data: [] }; })
+                .then(function (result) {
+                    list.innerHTML = '';
+                    (result.data || []).forEach(function (value) {
+                        const option = document.createElement('option');
+                        option.value = value;
+                        list.appendChild(option);
+                    });
+                })
+                .catch(function () {});
+        }, 250);
+    });
+});
+</script>
+@endpush
+

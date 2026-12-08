@@ -300,6 +300,33 @@ class InvoiceFollowUpSearchTest extends TestCase
         $this->assertCount(0, $empty['groups']);
     }
 
+    /** Mas Roy 8 Des 2026: saran customer / nomor invoice saat mengetik + pesan "belum ada outstanding". */
+    public function test_suggestions_come_from_outstanding_invoices_only(): void
+    {
+        DB::table('users')->insert(['id' => 1, 'name' => 'Admin', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('roles')->insert(['id' => 1, 'name' => 'Admin', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('user_roles')->insert(['user_id' => 1, 'role_id' => 1]);
+        $this->actingAs(User::findOrFail(1));
+
+        DB::table('customers')->insert([
+            ['id' => 1, 'name' => 'PT Harum Sejahtera', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 2, 'name' => 'PT Harum Draft', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $this->invoice(['invoice_number' => 'SBY-INV/26-10/0001', 'customer_id' => 1]);
+        $this->invoice(['invoice_number' => 'SBY-INV/26-10/0002', 'customer_id' => 2, 'invoice_status' => 'draft']);
+
+        $controller = app(InvoiceFollowUpController::class);
+        $suggest = fn (array $query) => $controller->suggest(Request::create('/x', 'GET', $query))->getData(true)['data'];
+
+        $this->assertSame(['PT Harum Sejahtera'], $suggest(['q' => 'har', 'field' => 'customer']));
+        $this->assertSame(['SBY-INV/26-10/0001'], $suggest(['q' => '26-10', 'field' => 'invoice_number']));
+        $this->assertSame([], $suggest(['q' => 'h', 'field' => 'customer']), 'minimal 2 huruf');
+
+        $this->assertSame(1, $controller->index(Request::create('/x', 'GET'))->getData()['outstandingTotal']);
+        DB::table('invoices')->update(['invoice_status' => 'draft']);
+        $this->assertSame(0, $controller->index(Request::create('/x', 'GET'))->getData()['outstandingTotal']);
+    }
+
     public function test_pic_email_and_phone_are_masked_without_pic_info_permission(): void
     {
         DB::table('customer_contacts')->insert([

@@ -83,13 +83,59 @@ class InvoiceFollowUpController extends Controller
             ])->values()->all();
         }
 
+        // Mas Roy 8 Des 2026: pencarian kosong karena belum ada invoice outstanding sama sekali
+        // (semua invoice di prod masih Draft). Bedakan "tidak cocok" dari "belum ada".
+        $outstandingTotal = $this->outstandingQuery()->count();
+
         $feedbackOptions = InvoiceFollowUp::feedbackOptions();
         $canCreateFollowUp = (bool) (Auth::user()?->canPerform('finance.invoice-follow-ups.create')
             || Auth::user()?->canPerform('invoice-follow-ups.create'));
 
         return view('finance.invoice-follow-ups.search', compact(
-            'customerSearch', 'invoiceSearch', 'hasSearch', 'groups', 'invoiceChoices', 'truncated', 'feedbackOptions', 'canCreateFollowUp'
+            'customerSearch', 'invoiceSearch', 'hasSearch', 'groups', 'invoiceChoices', 'truncated', 'feedbackOptions', 'canCreateFollowUp',
+            'outstandingTotal'
         ));
+    }
+
+    /**
+     * Mas Roy 8 Des 2026: saran nama customer / nomor invoice saat mengetik (min. 2 huruf), hanya
+     * dari invoice outstanding yang boleh dilihat user.
+     */
+    public function suggest(Request $request)
+    {
+        $term = trim((string) $request->input('q'));
+        $field = $request->input('field') === 'invoice_number' ? 'invoice_number' : 'customer';
+
+        if (mb_strlen($term) < 2) {
+            return response()->json(['data' => []]);
+        }
+
+        $query = $this->outstandingQuery();
+
+        if ($field === 'invoice_number') {
+            $values = $query->where('invoice_number', 'like', '%'.$term.'%')
+                ->orderBy('invoice_number')
+                ->limit(10)
+                ->pluck('invoice_number');
+        } else {
+            $values = \App\Models\Customer::query()
+                ->whereIn('id', $query->whereNotNull('customer_id')->select('customer_id'))
+                ->where('name', 'like', '%'.$term.'%')
+                ->orderBy('name')
+                ->limit(10)
+                ->pluck('name');
+        }
+
+        return response()->json(['data' => $values->filter()->unique()->values()]);
+    }
+
+    /** Invoice outstanding yang boleh dilihat user (hirarki data sama dengan daftar invoice). */
+    private function outstandingQuery()
+    {
+        $query = Invoice::query()->outstandingForFollowUp();
+        $this->applyContractRelatedAccessControlFilter($query, Auth::user(), 'contract', 'created_by', true);
+
+        return $query;
     }
 
     /**
