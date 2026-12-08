@@ -3061,6 +3061,21 @@ class JobScheduleController extends Controller
         // existed.
         $serialNumbers = collect($serialNumbers)->concat($this->resolveSwapIssuedSerialNumbersForJob($jobSchedule));
 
+        // Tim 8 Des 2026 (BTM-IR/26-12/0001): unit di dinding yang discan teknisi saat Job Check /
+        // Service tidak keluar dari gudang, jadi dulu hanya tampil di Device Details.
+        $scannedUnitOnWallIds = \DB::table('job_schedule_units')
+            ->whereIn('job_schedule_id', $siblingJobIds)
+            ->whereNotNull('unit_on_wall_id')
+            ->pluck('unit_on_wall_id');
+        if ($scannedUnitOnWallIds->isNotEmpty()) {
+            $serialNumbers = $serialNumbers->concat(
+                \App\Models\UnitOnWall::whereIn('id', $scannedUnitOnWallIds)
+                    ->with(['serialNumber.masterProduct.productType', 'serialNumber.warehouse'])
+                    ->get()
+                    ->pluck('serialNumber')
+            );
+        }
+
         $serialNumbers = collect($serialNumbers)
             ->filter()
             ->unique(fn ($serialNumber) => trim((string) $serialNumber->serial_number) ?: $serialNumber->id)
