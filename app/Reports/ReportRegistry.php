@@ -44,7 +44,7 @@ class ReportRegistry
             return [];
         }
 
-        $bypass = $user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasRoleStartingWith('Management');
+        $bypass = $user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasManagementBypassRole();
 
         return array_values(array_filter(
             self::all(),

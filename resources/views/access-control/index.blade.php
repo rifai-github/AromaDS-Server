@@ -283,7 +283,7 @@
             $protectionReleased = (bool) ($screenProtection['released'] ?? false);
             $canManageProtection = auth()->user()?->hasAnyPermission(['access-control.update', 'system.access-control.update'])
                 || auth()->user()?->hasRole('Admin')
-                || auth()->user()?->hasRoleStartingWith('Management');
+                || auth()->user()?->hasManagementBypassRole();
         @endphp
         <div id="screenProtectionBanner" style="margin: 0 0 16px; padding: 12px 16px; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: {{ $protectionReleased ? '#fef3c7' : '#ecfdf5' }}; border: 1px solid {{ $protectionReleased ? '#f59e0b' : '#10b981' }};">
             <div style="font-size: 14px; color: #1f2937;">

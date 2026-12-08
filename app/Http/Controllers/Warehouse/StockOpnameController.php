@@ -1093,7 +1093,7 @@ class StockOpnameController extends Controller
         return (bool) ($user?->hasPermission('warehouse.stock-opnames.view-system-stock')
             || $user?->hasRole('Admin')
             || $user?->hasRole('super_admin')
-            || $user?->hasRoleStartingWith('Management'));
+            || $user?->hasManagementBypassRole());
     }
 
     /**

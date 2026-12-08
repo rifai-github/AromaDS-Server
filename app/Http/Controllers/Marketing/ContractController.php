@@ -2840,9 +2840,9 @@ class ContractController extends Controller
 
         try {
             $user = Auth::user();
-            $canEditOperation = $user->hasRoleStartingWith('Operational') || $user->hasRoleStartingWith('Marketing') || $user->hasRoleStartingWith('Management') || $user->hasRole('Admin');
-            $canEditFinance = $user->hasRoleStartingWith('Finance') || $user->hasRoleStartingWith('Marketing') || $user->hasRoleStartingWith('Management') || $user->hasRole('Admin');
-            $canEditSales = $user->hasRoleStartingWith('Marketing') || $user->hasRoleStartingWith('Management') || $user->hasRole('Admin');
+            $canEditOperation = $user->hasRoleStartingWith('Operational') || $user->hasRoleStartingWith('Marketing') || $user->hasManagementBypassRole() || $user->hasRole('Admin');
+            $canEditFinance = $user->hasRoleStartingWith('Finance') || $user->hasRoleStartingWith('Marketing') || $user->hasManagementBypassRole() || $user->hasRole('Admin');
+            $canEditSales = $user->hasRoleStartingWith('Marketing') || $user->hasManagementBypassRole() || $user->hasRole('Admin');
 
             $updateData = ['updated_by' => Auth::id()];
             if ($canEditOperation) {

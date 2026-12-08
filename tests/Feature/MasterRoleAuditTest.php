@@ -167,6 +167,24 @@ class MasterRoleAuditTest extends TestCase
         $this->assertFalse(DashboardController::canView($this->user('Admin Cabang')));
     }
 
+    /**
+     * Pak Hengky 8 Des 2026: role "Management Staff" hanya dicentang Pipeline, tapi semua menu
+     * Report muncul karena semua role berawalan "Management" lolos cek izin.
+     */
+    public function test_management_staff_role_follows_its_master_role_checkboxes(): void
+    {
+        foreach (['Management Staff', 'Management Staf'] as $role) {
+            $staff = $this->user($role);
+            $this->assertFalse($staff->bypassesPermissionChecks(), $role);
+            $this->assertFalse($staff->hasManagementBypassRole(), $role);
+            $this->assertFalse($this->passesMiddleware($staff, 'system.roles.*'), $role);
+            $this->assertSame([], \App\Reports\ReportRegistry::visibleFor($staff), $role.' tanpa centang report apa pun');
+        }
+
+        $this->assertTrue($this->user('Management Manager')->hasManagementBypassRole());
+        $this->assertNotEmpty(\App\Reports\ReportRegistry::visibleFor($this->user('Management Manager')));
+    }
+
     private function passesRoute(User $user, string $controllerMethod, string ...$permissions): bool
     {
         Auth::login($user);

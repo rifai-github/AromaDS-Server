@@ -26,7 +26,7 @@ class MobileJobVisibilityController extends Controller
     {
         $user = $request->user();
         abort_unless(
-            $user && ($user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasRoleStartingWith('Management')),
+            $user && ($user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasManagementBypassRole()),
             403
         );
 

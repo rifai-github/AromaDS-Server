@@ -69,6 +69,11 @@ class SurveyRejectedRevisionTest extends TestCase
                 return false;
             }
 
+            public function hasManagementBypassRole(): bool
+            {
+                return false;
+            }
+
             public function hasPermission($permission)
             {
                 return $permission === 'marketing.surveys.edit';

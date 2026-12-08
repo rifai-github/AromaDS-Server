@@ -11,7 +11,7 @@ trait AccessControlFilterTrait
     protected function hasUnrestrictedAccessControlData(User $user): bool
     {
         if (\Illuminate\Support\Facades\Schema::hasTable('roles')) {
-            if ($user->hasRole('super_admin') || $user->hasRoleStartingWith('Management') || $user->hasRole('Admin')) {
+            if ($user->hasRole('super_admin') || $user->hasManagementBypassRole() || $user->hasRole('Admin')) {
                 return true;
             }
         }

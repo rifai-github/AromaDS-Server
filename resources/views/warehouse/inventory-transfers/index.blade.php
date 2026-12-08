@@ -8,7 +8,7 @@
     $transferUser = auth()->user();
     $hasTransferPermissionBypass = $transferUser->hasRole('Admin')
         || $transferUser->hasRole('super_admin')
-        || $transferUser->hasRoleStartingWith('Management');
+        || $transferUser->hasManagementBypassRole();
     $canCreateTransfer = $hasTransferPermissionBypass || $transferUser->hasPermission('warehouse.inventory-transfers.create');
     $canDeleteTransfer = $hasTransferPermissionBypass || $transferUser->hasPermission('warehouse.inventory-transfers.delete');
 @endphp

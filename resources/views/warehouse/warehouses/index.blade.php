@@ -773,7 +773,7 @@ input[type="date"]:focus, input[type="text"]:focus, select:focus {
                         || str_starts_with($effectiveRole, 'management')
                         || $user->hasRole('Admin')
                         || $user->hasRole('super_admin')
-                        || $user->hasRoleStartingWith('Management')
+                        || $user->hasManagementBypassRole()
                         || $user->hasPermission('warehouse.warehouses.create');
                 @endphp
                 @if($canCreateWarehouse)

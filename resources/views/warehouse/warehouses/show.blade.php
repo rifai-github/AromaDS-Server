@@ -411,7 +411,7 @@
                         $canUpdateWarehouse = $currentUser && (
                             $currentUser->hasRole('Admin')
                             || $currentUser->hasRole('super_admin')
-                            || $currentUser->hasRoleStartingWith('Management')
+                            || $currentUser->hasManagementBypassRole()
                             || $currentUser->hasPermission('warehouse.warehouses.update')
                         );
                     @endphp

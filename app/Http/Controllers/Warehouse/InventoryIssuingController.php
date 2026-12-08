@@ -882,7 +882,7 @@ class InventoryIssuingController extends Controller
             
             // Warehouse Manager / Admin Lock Logic
             $isWarehouseManager = $user->hasRole('Warehouse Manager');
-            $isAdmin = $user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasRoleStartingWith('Management');
+            $isAdmin = $user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasManagementBypassRole();
             $managedWarehouseId = null;
 
             // If it's a Warehouse Manager, find their assigned warehouse

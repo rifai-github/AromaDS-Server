@@ -194,7 +194,7 @@ class JobScheduleController extends Controller
 
         // Apply access control filter
         $user = Auth::user();
-        if (!$user->hasRoleStartingWith('Management')) {
+        if (!$user->hasManagementBypassRole()) {
             $accessibleUserIds = $this->getAccessibleUserIds($user);
             
             // Get teams where user is leader or member
@@ -3485,7 +3485,7 @@ class JobScheduleController extends Controller
             return true;
         }
 
-        if ($user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasRoleStartingWith('Management')) {
+        if ($user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasManagementBypassRole()) {
             return true;
         }
 

@@ -45,7 +45,7 @@ class JobAssignScheduleController extends Controller
         // Default: Jika tidak set hirarki, hanya bisa lihat data sendiri
         // Filter by created_by and also by jobSchedule.jobAdvice.created_by/requested_by
         $user = Auth::user();
-        if (!$user->hasRoleStartingWith('Management')) {
+        if (!$user->hasManagementBypassRole()) {
             $accessibleUserIds = $this->getAccessibleUserIds($user);
             
             // Get teams where user is leader or member

@@ -527,7 +527,7 @@ class User extends Authenticatable
      */
     public function canPerform(string $permission): bool
     {
-        if ($this->hasRole('Admin') || $this->hasRole('super_admin') || $this->hasRoleStartingWith('Management')) {
+        if ($this->hasRole('Admin') || $this->hasRole('super_admin') || $this->hasManagementBypassRole()) {
             return true;
         }
 
@@ -691,7 +691,7 @@ class User extends Authenticatable
         }
 
         // Management/Admin can access all modules
-        if ($this->hasRoleStartingWith('Management') || $this->hasRole('Admin')) {
+        if ($this->hasManagementBypassRole() || $this->hasRole('Admin')) {
             return $this->resolvedModuleAccessCache[$module] = true;
         }
 
@@ -708,7 +708,7 @@ class User extends Authenticatable
         }
 
         // Management/Admin can access all menu items
-        if ($this->hasRoleStartingWith('Management') || $this->hasRole('Admin')) {
+        if ($this->hasManagementBypassRole() || $this->hasRole('Admin')) {
             return $this->resolvedMenuAccessCache[$permissionName] = true;
         }
 
@@ -729,7 +729,7 @@ class User extends Authenticatable
     public function canCreateInModule($module)
     {
         // Management/Admin can create in all modules
-        if ($this->hasRoleStartingWith('Management') || $this->hasRole('Admin') || $this->hasRole('super_admin')) {
+        if ($this->hasManagementBypassRole() || $this->hasRole('Admin') || $this->hasRole('super_admin')) {
             return true;
         }
 
@@ -745,7 +745,7 @@ class User extends Authenticatable
     public function canEditInModule($module)
     {
         // Management/Admin can edit in all modules
-        if ($this->hasRoleStartingWith('Management') || $this->hasRole('Admin') || $this->hasRole('super_admin')) {
+        if ($this->hasManagementBypassRole() || $this->hasRole('Admin') || $this->hasRole('super_admin')) {
             return true;
         }
 
@@ -756,7 +756,7 @@ class User extends Authenticatable
     public function canDeleteInModule($module)
     {
         // Management/Admin can delete in all modules
-        if ($this->hasRoleStartingWith('Management') || $this->hasRole('Admin') || $this->hasRole('super_admin')) {
+        if ($this->hasManagementBypassRole() || $this->hasRole('Admin') || $this->hasRole('super_admin')) {
             return true;
         }
 
@@ -813,7 +813,7 @@ class User extends Authenticatable
     public function canApprove($module)
     {
         // Admin sistem & Management selalu boleh approve (sama seperti short-circuit CheckPermission).
-        if ($this->hasRole('Admin') || $this->hasRole('super_admin') || $this->hasRoleStartingWith('Management')) {
+        if ($this->hasRole('Admin') || $this->hasRole('super_admin') || $this->hasManagementBypassRole()) {
             return true;
         }
 
@@ -1046,6 +1046,24 @@ class User extends Authenticatable
     /**
      * Check if user role name starts with department name (e.g., "Marketing Staff" starts with "Marketing")
      */
+    /**
+     * Role Management yang melewati cek izin & hirarki: nama diawali "Management", KECUALI role
+     * staf ("Management Staff"/"Management Staf"). Pak Hengky 8 Des 2026: role Management Staff
+     * hanya dicentang Pipeline tapi semua menu Report muncul, karena dulu semua role berawalan
+     * "Management" ikut lolos. Role staf mengikuti centang Master Role seperti role lain.
+     */
+    public function hasManagementBypassRole(): bool
+    {
+        foreach ($this->getResolvedRoleNames() as $roleName) {
+            $lower = strtolower(trim((string) $roleName));
+            if (str_starts_with($lower, 'management') && ! preg_match('/\bstaf+\b/', $lower)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function hasRoleStartingWith($prefix)
     {
         foreach ($this->getResolvedRoleNames() as $roleName) {
@@ -1215,12 +1233,12 @@ class User extends Authenticatable
     {
         foreach ($this->getResolvedRoleNames() as $roleName) {
             $lower = strtolower(trim((string) $roleName));
-            if (in_array($lower, ['admin', 'super_admin', 'super admin'], true) || str_starts_with($lower, 'management')) {
+            if (in_array($lower, ['admin', 'super_admin', 'super admin'], true)) {
                 return true;
             }
         }
 
-        return false;
+        return $this->hasManagementBypassRole();
     }
 
     /** True bila user punya izin apa pun di keluarga $prefix ($prefix sendiri atau "$prefix.*"). */

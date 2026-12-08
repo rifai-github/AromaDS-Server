@@ -832,7 +832,7 @@ class SurveyController extends Controller
     public function revise(Survey $survey)
     {
         $user = Auth::user();
-        $canRevise = $user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasRoleStartingWith('Management')
+        $canRevise = $user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasManagementBypassRole()
             || $user->hasPermission('marketing.surveys.edit')
             || $user->hasPermission('marketing.surveys.update')
             || $user->hasPermission('marketing.surveys.create');

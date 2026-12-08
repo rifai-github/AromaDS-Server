@@ -8,7 +8,7 @@
     $user = auth()->user();
     $hasStockOpnamePermissionBypass = $user->hasRole('Admin')
         || $user->hasRole('super_admin')
-        || $user->hasRoleStartingWith('Management');
+        || $user->hasManagementBypassRole();
     $canApprove = $hasStockOpnamePermissionBypass
         || $user->hasPermission('warehouse.stock-opnames.approve');
     $canUpdate = $hasStockOpnamePermissionBypass

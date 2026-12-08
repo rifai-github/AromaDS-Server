@@ -809,7 +809,7 @@ class BuildingController extends Controller
             return;
         }
 
-        if ($user->hasRoleStartingWith('Management') || $user->hasPermission('admin.view')) {
+        if ($user->hasManagementBypassRole() || $user->hasPermission('admin.view')) {
             return;
         }
 

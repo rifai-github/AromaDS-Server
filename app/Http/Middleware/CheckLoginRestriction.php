@@ -28,7 +28,7 @@ class CheckLoginRestriction
             $user = Auth::user();
             
             // Skip login restriction check for Admin and Management
-            if ($user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasRoleStartingWith('Management')) {
+            if ($user->hasRole('Admin') || $user->hasRole('super_admin') || $user->hasManagementBypassRole()) {
                 return $next($request);
             }
 

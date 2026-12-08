@@ -170,7 +170,7 @@ class InventoryTransfer extends Model
             if (
                 $user->hasRole('Admin')
                 || $user->hasRole('super_admin')
-                || $user->hasRoleStartingWith('Management')
+                || $user->hasManagementBypassRole()
                 || $user->hasRole('Warehouse Pusat Manager')
             ) {
                 return true;

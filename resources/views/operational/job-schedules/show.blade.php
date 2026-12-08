@@ -610,7 +610,7 @@
                                     $currentUser->hasPermission('operational.job-schedules.update') ||
                                     $currentUser->hasRole('Admin') ||
                                     $currentUser->hasRole('super_admin') ||
-                                    $currentUser->hasRoleStartingWith('Management')
+                                    $currentUser->hasManagementBypassRole()
                                 );
                                 $arrivedAllowed = $jobSchedule->job_number && in_array($jobSchedule->status, ['barang_diambil','barang_dipersiapkan','assign_material','assign_team','scheduled','new_job','meninggalkan_lokasi'], true);
                                 $startAllowed = in_array($jobSchedule->status, ['teknisi_tiba_dilokasi','barang_diambil'], true);

@@ -8,7 +8,7 @@
     $transferUser = auth()->user();
     $hasTransferPermissionBypass = $transferUser->hasRole('Admin')
         || $transferUser->hasRole('super_admin')
-        || $transferUser->hasRoleStartingWith('Management');
+        || $transferUser->hasManagementBypassRole();
     $submitTransferPermissions = [
         'warehouse.inventory-transfers.submit',
         'warehouse.inventory-transfers.submit.create',

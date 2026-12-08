@@ -31,7 +31,7 @@ class TaxCodeController extends Controller
             ->get();
 
         $canEdit = auth()->user()->hasPermission('finance.tax-codes.edit')
-            || auth()->user()->hasRoleStartingWith('Management')
+            || auth()->user()->hasManagementBypassRole()
             || auth()->user()->hasRole('Admin');
 
         $ppnStatusOptions = FinanceTaxCode::PPN_STATUS_OPTIONS;

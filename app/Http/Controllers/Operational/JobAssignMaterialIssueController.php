@@ -728,7 +728,7 @@ class JobAssignMaterialIssueController extends Controller
 
     private function applyMaterialAssignIssueAccessFilter($query, $user)
     {
-        if ($user->hasRoleStartingWith('Management')) {
+        if ($user->hasManagementBypassRole()) {
             return $query;
         }
 

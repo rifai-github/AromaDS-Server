@@ -25,7 +25,7 @@
     $canSuspendRooms = auth()->check() && (
         auth()->user()->hasRole('super_admin')
         || auth()->user()->hasRole('Admin')
-        || auth()->user()->hasRoleStartingWith('Management')
+        || auth()->user()->hasManagementBypassRole()
         || auth()->user()->hasPermission('marketing.contract-room-suspend.update')
     );
 @endphp
@@ -949,14 +949,14 @@
                                     @php
                                         $canViewOperationNotes = auth()->user()->hasRoleStartingWith('Operational')
                                             || auth()->user()->hasRoleStartingWith('Marketing')
-                                            || auth()->user()->hasRoleStartingWith('Management')
+                                            || auth()->user()->hasManagementBypassRole()
                                             || auth()->user()->hasRole('Admin');
                                         $canViewFinanceNotes = auth()->user()->hasRoleStartingWith('Finance')
                                             || auth()->user()->hasRoleStartingWith('Marketing')
-                                            || auth()->user()->hasRoleStartingWith('Management')
+                                            || auth()->user()->hasManagementBypassRole()
                                             || auth()->user()->hasRole('Admin');
                                         $canViewSalesNotes = auth()->user()->hasRoleStartingWith('Marketing')
-                                            || auth()->user()->hasRoleStartingWith('Management')
+                                            || auth()->user()->hasManagementBypassRole()
                                             || auth()->user()->hasRole('Admin');
                                     @endphp
                                     <div class="row g-3">
@@ -3711,14 +3711,14 @@ body.modal-open {
             @php
                 $userCanEditOperation = auth()->user()->hasRoleStartingWith('Operational')
                     || auth()->user()->hasRoleStartingWith('Marketing')
-                    || auth()->user()->hasRoleStartingWith('Management')
+                    || auth()->user()->hasManagementBypassRole()
                     || auth()->user()->hasRole('Admin');
                 $userCanEditFinance = auth()->user()->hasRoleStartingWith('Finance')
                     || auth()->user()->hasRoleStartingWith('Marketing')
-                    || auth()->user()->hasRoleStartingWith('Management')
+                    || auth()->user()->hasManagementBypassRole()
                     || auth()->user()->hasRole('Admin');
                 $userCanEditSales = auth()->user()->hasRoleStartingWith('Marketing')
-                    || auth()->user()->hasRoleStartingWith('Management')
+                    || auth()->user()->hasManagementBypassRole()
                     || auth()->user()->hasRole('Admin');
             @endphp
             <form id="contractNotesForm">

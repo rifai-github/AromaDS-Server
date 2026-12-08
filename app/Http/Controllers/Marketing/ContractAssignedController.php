@@ -436,7 +436,7 @@ class ContractAssignedController extends Controller
             return [];
         }
 
-        if ($user->hasRoleStartingWith('Management')) {
+        if ($user->hasManagementBypassRole()) {
             return null;
         }
 
