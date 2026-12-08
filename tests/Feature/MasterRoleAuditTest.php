@@ -31,7 +31,7 @@ use Tests\TestCase;
  */
 class MasterRoleAuditTest extends TestCase
 {
-    private const TABLES = ['user_permission', 'role_permissions', 'user_roles', 'permissions', 'roles', 'users'];
+    private const TABLES = ['audit_logs', 'user_permission', 'role_permissions', 'user_roles', 'permissions', 'roles', 'users'];
 
     protected function setUp(): void
     {
@@ -355,6 +355,65 @@ class MasterRoleAuditTest extends TestCase
         ];
         sort($expected);
         $this->assertSame($expected, $final);
+    }
+
+    /** DR 8 Des 2026: centang Master Role hilang dan "di audit trail g kelacak". */
+    public function test_saving_a_role_writes_the_permission_diff_to_the_audit_trail(): void
+    {
+        Schema::create('audit_logs', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('user_id')->nullable();
+            $table->string('action');
+            $table->string('model_type')->nullable();
+            $table->unsignedBigInteger('model_id')->nullable();
+            $table->string('reference_number')->nullable();
+            $table->longText('old_values')->nullable();
+            $table->longText('new_values')->nullable();
+            $table->longText('changed_fields')->nullable();
+            $table->string('ip_address')->nullable();
+            $table->text('user_agent')->nullable();
+            $table->string('page_name')->nullable();
+            $table->string('module_name')->nullable();
+            $table->timestamps();
+        });
+
+        $roleId = $this->role('Regional Manager', ['marketing.surveys.view', 'marketing.surveys.create']);
+        $quotationsView = $this->permissionId('marketing.quotations.view');
+        $admin = $this->user('Admin');
+        Auth::login($admin);
+
+        $state = fn (string $name, bool $checked) => [
+            'checked' => $checked,
+            'has_existing_id' => true,
+            'existing_id' => $this->permissionId($name),
+        ];
+        $request = Request::create("/system/roles/{$roleId}", 'PUT', [
+            'name' => 'Regional Manager',
+            'system_reserved' => '0',
+            'is_active' => '1',
+            'checkbox_states' => json_encode([
+                'marketing.surveys.view' => $state('marketing.surveys.view', true),
+                'marketing.surveys.create' => $state('marketing.surveys.create', false),
+                'marketing.quotations.view' => $state('marketing.quotations.view', true),
+            ]),
+        ]);
+        app(RoleController::class)->update($request, $roleId);
+
+        $this->assertTrue(DB::table('role_permissions')->where('role_id', $roleId)->where('permission_id', $quotationsView)->exists());
+
+        $log = \App\Models\AuditLog::where('model_type', Role::class)->where('model_id', $roleId)
+            ->where('page_name', 'Master Role')->firstOrFail();
+        $this->assertSame($admin->id, (int) $log->user_id);
+        $this->assertSame('Regional Manager', $log->reference_number);
+        $this->assertSame('marketing.surveys.create', $log->new_values['izin_dihapus']);
+        $this->assertSame('marketing.quotations.view', $log->new_values['izin_ditambah']);
+        $this->assertSame(2, $log->old_values['jumlah_izin']);
+        $this->assertSame(2, $log->new_values['jumlah_izin']);
+        $this->assertSame(['old' => '-', 'new' => 'marketing.surveys.create'], $log->changes['izin_dihapus']);
+
+        // Simpan tanpa perubahan tidak menambah baris audit izin.
+        app(RoleController::class)->update($request, $roleId);
+        $this->assertSame(1, \App\Models\AuditLog::where('model_type', Role::class)->where('page_name', 'Master Role')->count());
     }
 
     public function test_grant_command_is_dry_run_by_default_and_applies_with_flag(): void

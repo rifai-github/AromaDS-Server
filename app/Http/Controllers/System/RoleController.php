@@ -898,6 +898,10 @@ class RoleController extends Controller
             // Use the merged permissions from request (which includes new ones)
             $finalPermissionIds = $allPermissionIds; // Use the merged array that includes new permissions
             
+            // DR 8 Des 2026: centang Master Role 3 role hilang dan "di audit trail g kelacak".
+            // Catat izin sebelum simpan supaya selisihnya bisa ditulis ke audit trail.
+            $permissionIdsBefore = $role->rolePermissions()->pluck('permission_id')->map(fn ($id) => (int) $id)->all();
+
             // Always delete existing permissions first
             $deletedCount = $role->rolePermissions()->delete();
             
@@ -960,6 +964,8 @@ class RoleController extends Controller
 
             DB::commit();
 
+            $this->auditRolePermissionChange($role, $permissionIdsBefore);
+
             if ($request->ajax()) {
                 return response()->json([
                     'status' => 'success',
@@ -988,6 +994,58 @@ class RoleController extends Controller
             return redirect()->back()
                            ->withInput()
                            ->with('error', 'Error updating role: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * DR 8 Des 2026: simpan Master Role tidak tercatat di audit trail, jadi tidak ketahuan siapa
+     * yang mencentang/menghapus centang. Tulis satu baris audit berisi izin yang ditambah dan
+     * dihapus (nama izin), siapa, kapan, dari IP mana. Gagal menulis log tidak menggagalkan simpan.
+     *
+     * @param  int[]  $permissionIdsBefore
+     */
+    private function auditRolePermissionChange(Role $role, array $permissionIdsBefore): void
+    {
+        try {
+            $after = $role->rolePermissions()->pluck('permission_id')->map(fn ($id) => (int) $id)->all();
+            $addedIds = array_values(array_diff($after, $permissionIdsBefore));
+            $removedIds = array_values(array_diff($permissionIdsBefore, $after));
+
+            if (empty($addedIds) && empty($removedIds)) {
+                return;
+            }
+
+            $names = Permission::whereIn('id', array_merge($addedIds, $removedIds))->pluck('name', 'id');
+            // Teks, bukan array: modal Audit Trail menampilkan "field: 'lama' -> 'baru'".
+            $label = fn (array $ids) => collect($ids)->map(fn ($id) => $names[$id] ?? '#'.$id)->sort()->implode(', ');
+
+            \App\Models\AuditLog::create([
+                'user_id' => Auth::id(),
+                'action' => 'updated',
+                'model_type' => Role::class,
+                'model_id' => $role->id,
+                'reference_number' => $role->name,
+                // Kunci sama di lama & baru supaya kolom "changes" Audit Trail menampilkan keduanya.
+                'old_values' => [
+                    'role' => $role->name,
+                    'jumlah_izin' => count($permissionIdsBefore),
+                    'izin_ditambah' => '-',
+                    'izin_dihapus' => '-',
+                ],
+                'new_values' => [
+                    'role' => $role->name,
+                    'jumlah_izin' => count($after),
+                    'izin_ditambah' => $label($addedIds) ?: '-',
+                    'izin_dihapus' => $label($removedIds) ?: '-',
+                ],
+                'changed_fields' => ['permissions'],
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->userAgent(),
+                'page_name' => 'Master Role',
+                'module_name' => 'System',
+            ]);
+        } catch (\Throwable $e) {
+            \Log::warning('Audit Master Role gagal ditulis: '.$e->getMessage(), ['role_id' => $role->id]);
         }
     }
 
