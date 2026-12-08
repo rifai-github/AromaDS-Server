@@ -267,6 +267,23 @@ class CompanyVirtualAccount extends Model
      * berurutan sepanjang `length` dalam rentang start_number..end_number (aturan yang sama
      * dengan VA manual). Bank tanpa prefix memakai format lama (kode perusahaan 5 digit + 6 digit).
      */
+    /**
+     * Habitat 8 Des 2026 (MDO-AG/26-08/0001): VA lama Catalyst hanya menyimpan nomor urut
+     * (003690). Nomor yang ditampilkan/dicetak = prefix Bank Payment + nomor urut (00007003690).
+     */
+    public function getFullAccountNumberAttribute(): string
+    {
+        $number = trim((string) $this->account_number);
+        $bankPayment = $this->bankPayment;
+        $prefix = preg_replace('/\D/', '', (string) ($bankPayment?->bank_va_number ?? ''));
+
+        if ($prefix !== '' && ctype_digit($number) && strlen($number) === (int) $bankPayment->va_suffix_length) {
+            return $prefix.$number;
+        }
+
+        return $number;
+    }
+
     public static function generateAccountNumberForBank(BankPayment $bankPayment, $companyId = null): string
     {
         $prefix = preg_replace('/\D/', '', (string) ($bankPayment->bank_va_number ?? ''));

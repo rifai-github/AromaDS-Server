@@ -411,9 +411,9 @@
             $bankPayment = $companyVirtualAccount->bankPayment ?: $bankPayment;
             $paymentAccountName = trim((string) ($companyVirtualAccount->account_name ?: $paymentAccountName));
             $paymentAccountNumber =
-                $contractVirtualAccount !== ''
+                $contractVirtualAccount !== '' && $contractVirtualAccount !== trim((string) $companyVirtualAccount->account_number)
                     ? $contractVirtualAccount
-                    : trim((string) $companyVirtualAccount->account_number);
+                    : $companyVirtualAccount->full_account_number;
         }
 
         if ($bankPayment) {

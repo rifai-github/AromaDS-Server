@@ -120,7 +120,8 @@ class ContractPdfCatalystLayoutTest extends TestCase
         $this->assertStringContainsString('GROUND, TOILET - MALE TOILET&nbsp;&nbsp;&nbsp;&nbsp;ADS 105 12 SVC / YR PCKG 225,750', $text);
 
         // Tanpa billing group: satu blok cadangan dengan identitas customer.
-        $this->assertStringContainsString('Billing To : PT. WIJAYA KARYA BANGUNAN GEDUNG NPWP : - Alamat Penagihan : Jl. Braga No.10, Braga De Braga Hotel', $text);
+        // Habitat 8 Des 2026: Billing To = alamat penagihan, Alamat Pajak, gedung + alamat satu baris.
+        $this->assertStringContainsString('Billing To : Jl. Braga No.10, Braga NPWP : - Alamat Pajak : - De Braga Hotel - Jl. Braga No.10 1,711,500', $text);
     }
 
     public function test_room_basis_prints_room_then_alias_on_room_page(): void
@@ -132,11 +133,15 @@ class ContractPdfCatalystLayoutTest extends TestCase
             $rental->masterRental->rental_code = 'CODE'.$rental->room_id;
         });
         $contract->contractRentals->firstWhere('room_id', 22)->rental_alias = null;
+        // Alias kontrak = kode rental (import Catalyst): pakai alias master.
+        $contract->contractRentals->firstWhere('room_id', 12)->rental_alias = 'CODE12';
+        $contract->contractRentals->firstWhere('room_id', 12)->masterRental->alias = 'Master Alias 12';
 
         $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
 
         $this->assertStringContainsString('GROUND, LOBBY - LOBBY ADS&nbsp;&nbsp;&nbsp;&nbsp;Alias 11 924,000', $text);
         $this->assertStringContainsString('GROUND, TOILET - FEMALE TOILET&nbsp;&nbsp;&nbsp;&nbsp;Alias 21 225,750', $text);
+        $this->assertStringContainsString('GROUND, MEETING ROOM - MEETING ROOM&nbsp;&nbsp;&nbsp;&nbsp;Master Alias 12 561,750', $text);
         $this->assertStringNotContainsString('ADS 303 12 SVC / YR PCKG', $text);
         // Alias kosong: printLabel jatuh ke nama rental asli (perilaku 3 Des dipertahankan).
         $this->assertStringContainsString('GROUND, TOILET - MALE TOILET&nbsp;&nbsp;&nbsp;&nbsp;ADS 105 12 SVC / YR PCKG 225,750', $text);
@@ -188,21 +193,22 @@ class ContractPdfCatalystLayoutTest extends TestCase
         $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
 
         $this->assertStringContainsString(
-            'Billing To : ADS-BIL-11/0007 &nbsp;(a.n. PT WIKA Hotel Braga) NPWP : 02.222.222.2-222.000 Alamat Penagihan : Jl. Braga No.99 (Finance) De Braga Hotel Jl. Braga No.10 1,711,500',
+            'Billing To : Jl. Braga No.99 (Finance) NPWP : 02.222.222.2-222.000 Alamat Pajak : - De Braga Hotel - Jl. Braga No.10 1,711,500',
             $text
         );
         // NPWP dari tax_type/tax_number; alamat penagihan kosong -> alamat customer.
         $this->assertStringContainsString(
-            'Billing To : ADS-BIL-11/0008 NPWP : 03.333.333.3-333.000 Alamat Penagihan : Jl. Braga No.10, Braga Wijaya Karya Bangunan Gedung - De Braga Hotel Jl. Braga No.10, Braga 451,500',
+            'Billing To : Jl. Braga No.10, Braga NPWP : 03.333.333.3-333.000 Alamat Pajak : - Wijaya Karya Bangunan Gedung - De Braga Hotel - Jl. Braga No.10, Braga 451,500',
             $text
         );
         // Gedung tanpa billing group: blok cadangan dengan NPWP & alamat customer.
         $this->assertStringContainsString(
-            'Billing To : PT. WIJAYA KARYA BANGUNAN GEDUNG NPWP : 01.111.111.1-111.000 Alamat Penagihan : Jl. Braga No.10, Braga Kantor Pusat WIKA Jl. MT Haryono 100,000',
+            'Billing To : Jl. Braga No.10, Braga NPWP : 01.111.111.1-111.000 Alamat Pajak : - Kantor Pusat WIKA - Jl. MT Haryono 100,000',
             $text
         );
         // Urutan blok mengikuti id billing group; NPWP customer tak dipakai untuk blok BG.
-        $this->assertLessThan(strpos($text, 'ADS-BIL-11/0008'), strpos($text, 'ADS-BIL-11/0007'));
+        $this->assertLessThan(strpos($text, '03.333.333.3-333.000'), strpos($text, '02.222.222.2-222.000'));
+        $this->assertStringNotContainsString('ADS-BIL-11/0007', $text);
         $this->assertSame(1, substr_count($text, '01.111.111.1-111.000'));
         $this->assertMatchesRegularExpression('/TOTAL \/ TOP :\S*\s*2,263,000/', $text);
     }
@@ -217,7 +223,33 @@ class ContractPdfCatalystLayoutTest extends TestCase
         $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
 
         $this->assertSame(1, substr_count($text, 'Billing To :'));
-        $this->assertStringContainsString('Billing To : ADS-BIL-11/0009 NPWP : 04.444.444.4-444.000 Alamat Penagihan : Jl. Tagihan 1 De Braga Hotel', $text);
+        $this->assertStringContainsString('Billing To : Jl. Tagihan 1 NPWP : 04.444.444.4-444.000 Alamat Pajak : - De Braga Hotel', $text);
         $this->assertStringContainsString('Jl. Braga No.10, Braga 451,500', $text);
+    }
+
+    public function test_tax_label_follows_billing_group_tax_type_and_prints_tax_address(): void
+    {
+        $contract = $this->contract();
+        $group = (new BillingGroup)->forceFill([
+            'id' => 10, 'billing_group_name' => 'ADS-BIL-12/0515', 'tax_type' => 'KTP', 'tax_number' => '3171000000000009',
+            'pic_address' => 'JL. NUSA DUA SELATAN', 'npwp_address' => 'Jl. Pajak 5',
+        ]);
+        $group->setRelation('buildings', collect());
+        $contract->setRelation('billingGroups', collect([$group]));
+
+        $text = preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
+
+        $this->assertStringContainsString('Billing To : JL. NUSA DUA SELATAN KTP : 3171000000000009 Alamat Pajak : Jl. Pajak 5', $text);
+    }
+
+    public function test_legacy_virtual_account_gets_bank_prefix(): void
+    {
+        $bank = (new \App\Models\BankPayment)->forceFill(['bank_va_number' => '00007', 'length' => 11]);
+        $account = (new \App\Models\CompanyVirtualAccount)->forceFill(['account_number' => '003690']);
+        $account->setRelation('bankPayment', $bank);
+        $this->assertSame('00007003690', $account->full_account_number);
+
+        $account->account_number = '00007003691';
+        $this->assertSame('00007003691', $account->full_account_number);
     }
 }

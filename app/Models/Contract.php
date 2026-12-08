@@ -519,13 +519,16 @@ class Contract extends Model
         // bank yang dipakai Billing Group kontrak ini; tanpa bank di Billing Group, semua seperti dulu.
         $billingBanks = $this->billingGroupBankKeys();
         $customerAccounts = $this->collectCustomerVirtualAccounts();
+        // VA kontrak yang tersimpan tanpa prefix (import Catalyst) ditampilkan lengkap.
+        $contractNumber = trim((string) $this->virtual_account);
+        $contractNumber = $customerAccounts->firstWhere('raw', $contractNumber)['number'] ?? $contractNumber;
         if ($billingBanks->isNotEmpty()) {
             $customerAccounts = $customerAccounts->filter(
                 fn ($entry) => $billingBanks->contains(self::bankKey($entry['bank'] ?? null))
             );
         }
 
-        $entries = collect([['number' => $this->virtual_account, 'bank' => null, 'source' => 'Kontrak']])
+        $entries = collect([['number' => $contractNumber, 'bank' => null, 'source' => 'Kontrak']])
             ->merge($this->collectBillingGroupVirtualAccounts($this))
             ->merge($customerAccounts);
 
@@ -940,7 +943,8 @@ class Contract extends Model
                     ->with('bankPayment.bank')
                     ->get()
                     ->map(fn ($account) => [
-                        'number' => $account->account_number,
+                        'number' => $account->full_account_number,
+                        'raw' => trim((string) $account->account_number),
                         'bank' => $account->bankPayment?->bank?->bank_name,
                         'source' => 'VA Customer',
                     ])

@@ -153,7 +153,7 @@ class MasterRental extends Model
      * Di layar (UI / detail SQ) selalu nama rental asli; helper ini hanya untuk cetakan.
      * Alias yang isinya sama dengan kode rental (warisan import Catalyst) dianggap kosong.
      */
-    public static function printLabel(?string $alias, ?string $rentalName, ?string $rentalCode, ?string $priceBasis): string
+    public static function printLabel(?string $alias, ?string $rentalName, ?string $rentalCode, ?string $priceBasis, ?string $masterAlias = null): string
     {
         $alias = trim((string) $alias);
         $rentalName = trim((string) $rentalName);
@@ -161,6 +161,12 @@ class MasterRental extends Model
 
         if ($alias !== '' && $rentalCode !== '' && strcasecmp($alias, $rentalCode) === 0) {
             $alias = '';
+        }
+        // Habitat 8 Des 2026 (BAL-AG/27-01/0001): alias kontrak hasil import berisi kode rental;
+        // pakai alias master (kolom I Category) supaya basis ruangan tetap mencetak alias.
+        $masterAlias = trim((string) $masterAlias);
+        if ($alias === '' && $masterAlias !== '' && strcasecmp($masterAlias, $rentalCode) !== 0) {
+            $alias = $masterAlias;
         }
 
         if (strtolower(trim((string) $priceBasis)) === 'rental') {

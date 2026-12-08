@@ -252,6 +252,11 @@
             padding-top: 60px;
         }
 
+        /* Habitat 8 Des 2026: tanggal, satu baris kosong, lalu nama perusahaan. */
+        .signature-table tr.party-row td {
+            padding-top: 14px;
+        }
+
         .signature-table .party-title {
             font-weight: bold;
         }
@@ -612,6 +617,7 @@
                     $rental->masterRental->rental_name ?? null,
                     $rental->masterRental->rental_code ?? null,
                     $contractPriceBasis,
+                    $rental->masterRental->alias ?? null,
                 ))
                 ->reject(fn ($label) => $label === '-')
                 ->filter()->unique()->implode(' + ') ?: '-';
@@ -670,11 +676,18 @@
                     $taxMap[$type] = $numbers[$idx];
                 }
             }
-            $npwp = trim((string) ($group->npwp ?? '')) ?: ($taxMap['NPWP'] ?? '') ?: trim((string) ($group->npwp_number ?? ''));
+            // Habitat 8 Des 2026: label mengikuti Tipe Pajak billing group (NPWP/KTP/NIK/...).
+            if (isset($taxMap['NPWP'])) {
+                return ['NPWP', $taxMap['NPWP']];
+            }
+            if ($taxMap !== []) {
+                return [array_key_first($taxMap), reset($taxMap)];
+            }
+            $npwp = trim((string) ($group->npwp ?? '')) ?: trim((string) ($group->npwp_number ?? ''));
             if ($npwp !== '') {
                 return ['NPWP', $npwp];
             }
-            $nik = trim((string) ($group->nik ?? '')) ?: ($taxMap['NIK'] ?? '');
+            $nik = trim((string) ($group->nik ?? ''));
 
             return $nik !== '' ? ['NIK', $nik] : ['NPWP', '-'];
         };
@@ -702,6 +715,7 @@
                     'tax_label' => $taxLabel,
                     'tax_number' => $taxNumber,
                     'address' => trim((string) ($group->pic_address ?? '')) ?: ($billToAddress ?: '-'),
+                    'tax_address' => trim((string) ($group->npwp_address ?? '')) ?: '-',
                     'buildings' => $buildingRowsOf($roomsByBillingGroup->get($group->id)),
                     'is_fallback' => false,
                 ];
@@ -719,9 +733,38 @@
                 'tax_label' => 'NPWP',
                 'tax_number' => $fallbackNpwp ?: '-',
                 'address' => $billToAddress ?: '-',
+                'tax_address' => trim((string) ($contract->customer->npwp_address ?? '')) ?: '-',
                 'buildings' => $buildingRowsOf($roomsByBillingGroup->get('fallback', collect())),
                 'is_fallback' => true,
             ]);
+        }
+
+        /* ===== Payment to (Habitat 8 Des 2026, format invoice Catalyst) =====
+         * VA lengkap dengan prefix (VA Catalyst tersimpan tanpa prefix), cabang & alamat bank VA;
+         * billing group non-VA juga mencetak rekening bank default customer. */
+        $paymentVa = trim((string) $contract->virtual_account);
+        if ($contract->exists) {
+            $paymentVa = $contract->virtual_account_entries->first()['number'] ?? $paymentVa;
+        }
+        $paymentVaAccount = ($paymentVa !== '' && $contract->customer_id && \Illuminate\Support\Facades\Schema::hasTable('company_virtual_accounts'))
+            ? \App\Models\CompanyVirtualAccount::with('bankPayment.bank')->where('customer_id', $contract->customer_id)->get()
+                ->first(fn ($account) => $account->full_account_number === $paymentVa)
+            : null;
+        $paymentVaBank = $paymentVaAccount?->bankPayment;
+        $shortBankName = fn ($bankPayment) => trim(preg_replace('/^bank\s+/i', '', (string) ($bankPayment?->bank?->bank_name ?: $bankPayment?->bank?->name ?: '')));
+        $paymentVaBankName = $shortBankName($paymentVaBank) ?: trim(preg_replace('/^bank\s+/i', '', (string) ($contractBillingGroups->first()->bank_name ?? '')));
+        $paymentLines = [];
+        if ($paymentVaBank && trim((string) $paymentVaBank->branch_name) !== '') {
+            $paymentLines[] = trim('Bank '.$paymentVaBankName.' '.$paymentVaBank->branch_name);
+        }
+        if ($paymentVaBank && trim((string) $paymentVaBank->address) !== '') {
+            $paymentLines[] = trim((string) $paymentVaBank->address);
+        }
+        $billingPaymentMethod = strtolower((string) ($contractBillingGroups->first()->payment_method ?? ''));
+        $billingIsVa = $billingPaymentMethod === '' || str_starts_with($billingPaymentMethod, 'va_') || str_contains($billingPaymentMethod, 'virtual');
+        $defaultBank = $contract->customer?->defaultBankPayment;
+        if (! $billingIsVa && $defaultBank && trim((string) $defaultBank->account_number) !== '') {
+            $paymentLines[] = trim($shortBankName($defaultBank).' '.$defaultBank->account_number);
         }
 
         /* ===== Signatories ===== */
@@ -780,7 +823,7 @@
         // Page 2: letterhead + intro + payment-info + signature date + signature table.
         // Fixed-height content, no row-count dependency.
         // Baris kedua grid penandatangan customer (customer 3/4) menambah ±110px.
-        $page2ContentHeight = 497 + (max(0, $customerSignatureCells->count() - 1) * 110);
+        $page2ContentHeight = 451 + (count($paymentLines) * 15) + (max(0, $customerSignatureCells->count() - 1) * 110);
         $page2SpacerHeight = max(0, 850 - $page2ContentHeight);
 
         // Page 5: letterhead + doc-title + info block + room table.
@@ -877,19 +920,14 @@
             @foreach ($billingBlocks as $billingBlock)
                 <tr class="billing-group-row">
                     <td colspan="2">
-                        <div><span class="billing-label">Billing To</span> : <span class="bg-name">{{ strtoupper($billingBlock['name']) }}</span>@if ($billingBlock['npwp_name']) &nbsp;(a.n. {{ $billingBlock['npwp_name'] }})@endif</div>
+                        <div>Billing To : {{ $billingBlock['address'] }}</div>
                         <div>{{ $billingBlock['tax_label'] }} : {{ $billingBlock['tax_number'] }}</div>
-                        <div>Alamat Penagihan : {{ $billingBlock['address'] }}</div>
+                        <div>Alamat Pajak : {{ $billingBlock['tax_address'] }}</div>
                     </td>
                 </tr>
                 @foreach ($billingBlock['buildings'] as $buildingRow)
-                    @if ($buildingRow['name'] !== '')
-                        <tr class="building-row">
-                            <td colspan="2">{{ $buildingRow['name'] }}</td>
-                        </tr>
-                    @endif
                     <tr>
-                        <td>{{ $buildingRow['address'] !== '' ? $buildingRow['address'] : '-' }}</td>
+                        <td>{{ collect([$buildingRow['name'], $buildingRow['address']])->filter(fn ($v) => $v !== '')->implode(' - ') ?: '-' }}</td>
                         <td class="right">{{ number_format($buildingRow['total'], 0) }}</td>
                     </tr>
                 @endforeach
@@ -957,7 +995,10 @@
 
     <div class="payment-info">
         <div class="payment-info-title">Payment to : {{ $companyName }}</div>
-        <div>Virtual Account Bank : {{ $contract->virtual_account ?: '-' }}</div>
+        <div>Virtual Account Bank{{ $paymentVaBankName !== '' ? ' '.$paymentVaBankName : '' }} : {{ $paymentVa ?: '-' }}</div>
+        @foreach ($paymentLines as $paymentLine)
+            <div>{{ $paymentLine }}</div>
+        @endforeach
     </div>
 
     <div class="signature-date">
@@ -965,7 +1006,7 @@
     </div>
 
     <table class="signature-table">
-        <tr>
+        <tr class="party-row">
             <td>
                 <div class="party-title">{{ $companyName }}</div>
             </td>
