@@ -272,6 +272,66 @@ class QuotationApprovalAuthorizerTest extends TestCase
         $this->assertSame('gm', $this->authorizer()->highestLevelFor($user)->level_code);
     }
 
+    /**
+     * Pak Hengky 8 Des 2026: role khusus untuk melewati "bottom price belum diatur" (biasanya
+     * wajib level tertinggi). Rental lain yang di bawah bottom price tetap ikut Price Slab.
+     */
+    public function test_missing_bottom_price_bypass_permission_approves_rentals_without_a_floor(): void
+    {
+        $quotation = $this->quotationWithMissingBottomPrice();
+
+        $this->assertFalse($this->authorizer()->canApprove($this->userWithLevels('manager'), $quotation), 'tanpa izin: wajib level tertinggi');
+
+        $bypass = $this->grantMissingBottomPriceBypass($this->userWithoutBasePermission());
+        $this->assertTrue($this->authorizer()->canApprove($bypass, $quotation));
+    }
+
+    public function test_missing_bottom_price_bypass_still_checks_other_rentals_below_the_floor(): void
+    {
+        $quotation = $this->quotationWithMissingBottomPrice(otherLineDiscount: 30);
+
+        $this->assertFalse($this->authorizer()->canApprove($this->grantMissingBottomPriceBypass($this->userWithoutBasePermission()), $quotation), 'tanpa izin approve & level');
+        $this->assertFalse($this->authorizer()->canApprove($this->grantMissingBottomPriceBypass($this->userWithLevels('manager')), $quotation), 'manager hanya 20%');
+        $this->assertTrue($this->authorizer()->canApprove($this->grantMissingBottomPriceBypass($this->userWithLevels('gm')), $quotation), 'gm sampai 50%');
+        $this->assertFalse($this->authorizer()->canApprove($this->userWithLevels('gm'), $quotation), 'tanpa izin bypass tetap level tertinggi');
+    }
+
+    /** Baris rental 10 tanpa bottom price; opsional baris rental 11 $otherLineDiscount% di bawah 1.000.000. */
+    private function quotationWithMissingBottomPrice(?float $otherLineDiscount = null): Quotation
+    {
+        DB::table('quotations')->insert([
+            'id' => 1, 'quotation_number' => 'SBY-SQ/26-12/0001', 'branch_id' => 2, 'rental_unit' => 'bulan',
+            'status' => 'waiting_for_approval', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('quotation_details')->insert([
+            'quotation_id' => 1, 'master_rental_id' => 10, 'room_name' => 'Ruang 1', 'quantity' => 1, 'qty_free' => 0,
+            'unit_price' => 650_000, 'total_price' => 650_000, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        if ($otherLineDiscount !== null) {
+            $price = 1_000_000 * (1 - $otherLineDiscount / 100);
+            DB::table('master_rentals')->insert(['id' => 11, 'rental_name' => 'Rental 2', 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('quotation_details')->insert([
+                'quotation_id' => 1, 'master_rental_id' => 11, 'room_name' => 'Ruang 2', 'quantity' => 1, 'qty_free' => 0,
+                'unit_price' => $price, 'total_price' => $price, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('rental_bottom_prices')->insert([
+                'master_rental_id' => 11, 'branch_id' => 2, 'offer_type' => 'bulan', 'bottom_price' => 1_000_000,
+                'replacement_price' => 0, 'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return Quotation::findOrFail(1);
+    }
+
+    private function grantMissingBottomPriceBypass(User $user): User
+    {
+        $permission = Permission::firstOrCreate(['name' => QuotationApprovalAuthorizer::MISSING_BOTTOM_PRICE_PERMISSION], ['is_active' => true]);
+        DB::table('user_permission')->insert(['user_id' => $user->id, 'permission_id' => $permission->id]);
+
+        return User::findOrFail($user->id);
+    }
+
     private function authorizer(): QuotationApprovalAuthorizer
     {
         return app(QuotationApprovalAuthorizer::class);

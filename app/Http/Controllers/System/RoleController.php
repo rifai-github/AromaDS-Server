@@ -468,6 +468,9 @@ class RoleController extends Controller
                          $resourceLabel = 'Contracts';
                     } elseif ($cleanResource === 'pipeline') {
                          $resourceLabel = 'Pipeline';
+                    } elseif ($cleanResource === 'quotation-missing-bottom-price') {
+                         // Pak Hengky 8 Des 2026: lewati penjagaan bottom price belum diatur.
+                         $resourceLabel = 'Quotation Approval - Bottom Price Belum Diatur';
                     } elseif (str_starts_with($cleanResource, 'job-advice-type-')) {
                          // Tim 4 Des 2026: approve Job Advice per tipe.
                          $resourceLabel = 'Job Advice Approval - '.ucwords(str_replace('-', ' ', substr($cleanResource, strlen('job-advice-type-'))));

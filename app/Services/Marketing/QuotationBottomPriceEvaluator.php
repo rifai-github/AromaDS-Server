@@ -9,7 +9,13 @@ use App\Models\RentalBottomPrice;
 
 class QuotationBottomPriceEvaluator
 {
-    public function evaluate(Quotation $quotation): array
+    /**
+     * @param  bool  $skipMissingBottomPrice  baris yang bottom price-nya belum diatur dilewati
+     *                                        (dipakai untuk user dengan izin
+     *                                        QuotationApprovalAuthorizer::MISSING_BOTTOM_PRICE_PERMISSION);
+     *                                        baris lain tetap dinilai seperti biasa.
+     */
+    public function evaluate(Quotation $quotation, bool $skipMissingBottomPrice = false): array
     {
         $quotation->loadMissing('quotationDetails.masterRental');
 
@@ -58,6 +64,10 @@ class QuotationBottomPriceEvaluator
             // total floor cannot be computed at all, so the whole quotation
             // takes the most senior level regardless of the total comparison.
             if (! $bottomPrice || (float) $bottomPrice->bottom_price <= 0) {
+                if ($skipMissingBottomPrice) {
+                    continue;
+                }
+
                 $missingBottomPriceIssues[] = $this->withRequiredLevel([
                     'type' => 'missing_bottom_price',
                     'quotation_detail_id' => $detail->id,

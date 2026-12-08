@@ -10,7 +10,8 @@
     // Bottom price / discount figures are approval-sensitive pricing data.
     // Only users who can approve quotations at some level (not plain
     // Marketing staff) may see this breakdown.
-    $bpCanViewApprovalDetail = auth()->user()?->canApprove('quotations') ?? false;
+    $bpCanViewApprovalDetail = (auth()->user()?->canApprove('quotations') ?? false)
+        || app(\App\Services\Marketing\QuotationApprovalAuthorizer::class)->bypassesMissingBottomPrice(auth()->user());
 @endphp
 
 @if($bpCanViewApprovalDetail && !empty($bottomPriceEvaluation['requires_approval']) && $quotation->status === 'waiting_for_approval')
@@ -31,7 +32,8 @@
                         <em>Bottom price</em> belum diatur di Master Rental untuk
                         {{ $bpMissingRentals->implode(', ') }} (cabang gedung &amp; tipe penawaran ini),
                         jadi harganya tidak bisa dibandingkan dan Quotation wajib disetujui level tertinggi
-                        ({{ $bpRequiredLevel['level_name'] }}).
+                        ({{ $bpRequiredLevel['level_name'] }}) atau user dengan izin
+                        <strong>Quotation Approval - Bottom Price Belum Diatur</strong>.
                     @elseif($bpRequiredLevel && $bpHasBelow)
                         Ada harga di bawah <em>bottom price</em>. Level {{ $bpRequiredLevel['level_name'] }}
                         boleh menyetujui diskon sampai

@@ -15,6 +15,15 @@ use App\Models\User;
  */
 class QuotationApprovalAuthorizer
 {
+    /**
+     * Pak Hengky 8 Des 2026: role khusus untuk melewati penjagaan "bottom price belum diatur"
+     * (rental tanpa bottom price = wajib level tertinggi). Pemegang izin ini boleh approve/reject
+     * SQ meski ada rental yang belum punya bottom price; rental lain yang di bawah bottom price
+     * tetap mengikuti Price Slab. Dicentang lewat System Role (Marketing > Quotation Approval -
+     * Bottom Price Belum Diatur > Approve).
+     */
+    public const MISSING_BOTTOM_PRICE_PERMISSION = 'marketing.quotation-missing-bottom-price.approve';
+
     public function __construct(private QuotationBottomPriceEvaluator $evaluator) {}
 
     public function evaluate(Quotation $quotation): array
@@ -43,16 +52,31 @@ class QuotationApprovalAuthorizer
             return true;
         }
 
+        $bypassesMissingBottomPrice = $this->bypassesMissingBottomPrice($user);
+
         // The pre-existing base gate still applies to everyone else.
-        if (! $user->canApprove('quotations')) {
+        if (! $user->canApprove('quotations') && ! $bypassesMissingBottomPrice) {
             return false;
         }
 
         $evaluation ??= $this->evaluate($quotation);
 
+        if ($bypassesMissingBottomPrice && $this->hasMissingBottomPrice($evaluation)) {
+            // Nilai ulang tanpa rental yang belum punya bottom price.
+            $evaluation = $this->evaluator->evaluate($quotation, skipMissingBottomPrice: true);
+
+            if (empty($evaluation['requires_approval'])) {
+                return true;
+            }
+        }
+
         // Nothing breached the floor, so there is no level to satisfy.
         if (empty($evaluation['requires_approval'])) {
             return true;
+        }
+
+        if (! $user->canApprove('quotations')) {
+            return false;
         }
 
         $required = $this->requiredLevel($quotation, $evaluation);
@@ -67,6 +91,16 @@ class QuotationApprovalAuthorizer
         return $this->assignedLevelsQuery($user)
             ->where('max_discount_percentage', '>=', $required->max_discount_percentage)
             ->exists();
+    }
+
+    public function bypassesMissingBottomPrice(?User $user): bool
+    {
+        return $user !== null && $user->hasPermission(self::MISSING_BOTTOM_PRICE_PERMISSION);
+    }
+
+    public function hasMissingBottomPrice(array $evaluation): bool
+    {
+        return collect($evaluation['issues'] ?? [])->contains(fn ($issue) => ($issue['type'] ?? null) === 'missing_bottom_price');
     }
 
     /** Highest level the user personally holds, for UI messaging. */
@@ -97,6 +131,6 @@ class QuotationApprovalAuthorizer
     {
         return $user->hasRole('Admin')
             || $user->hasRole('super_admin')
-            || $user->hasRoleStartingWith('Management');
+            || $user->hasManagementBypassRole();
     }
 }
