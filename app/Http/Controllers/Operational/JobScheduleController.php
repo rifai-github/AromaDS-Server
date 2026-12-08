@@ -194,7 +194,9 @@ class JobScheduleController extends Controller
 
         // Apply access control filter
         $user = Auth::user();
-        if (!$user->hasManagementBypassRole()) {
+        // Tim 8 Des 2026 (Mantaria): Hirarki Data "Company" = semua data, sama seperti Management.
+        $hasCompanyAccess = $user->accessLevels()->where('access_type', 'company')->where('is_active', true)->exists();
+        if (!$user->hasManagementBypassRole() && !$hasCompanyAccess) {
             $accessibleUserIds = $this->getAccessibleUserIds($user);
             
             // Get teams where user is leader or member

@@ -45,7 +45,9 @@ class JobAssignScheduleController extends Controller
         // Default: Jika tidak set hirarki, hanya bisa lihat data sendiri
         // Filter by created_by and also by jobSchedule.jobAdvice.created_by/requested_by
         $user = Auth::user();
-        if (!$user->hasManagementBypassRole()) {
+        // Tim 8 Des 2026 (Mantaria): Hirarki Data "Company" = semua data, sama seperti Management.
+        $hasCompanyAccess = $user->accessLevels()->where('access_type', 'company')->where('is_active', true)->exists();
+        if (!$user->hasManagementBypassRole() && !$hasCompanyAccess) {
             $accessibleUserIds = $this->getAccessibleUserIds($user);
             
             // Get teams where user is leader or member
