@@ -979,10 +979,13 @@
                                     'rejected' => 'background-color: #fef2f2; color: #991b1b;',
                                     'draft' => 'background-color: #e5e7eb; color: #4b5563;',
                                 ];
-                                $style = $statusColors[$contract->contract_status] ?? 'background-color: #f3f4f6; color: #374151;';
+                                $statusLabel = $contract->list_status_label;
+                                $style = $statusLabel === 'Approved'
+                                    ? 'background-color: #dbeafe; color: #1e40af;'
+                                    : ($statusColors[$contract->contract_status] ?? 'background-color: #f3f4f6; color: #374151;');
                             @endphp
                             <span style="padding: 4px 8px; font-size: 12px; border-radius: 9999px; {{ $style }}">
-                                {{ $contract->status_text ?? ucfirst($contract->contract_status ?? 'N/A') }}
+                                {{ $statusLabel ?: 'N/A' }}
                             </span>
                         </td>
                         <td class="w-[110px] p-2">

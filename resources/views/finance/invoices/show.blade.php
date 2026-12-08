@@ -712,7 +712,8 @@
                                     <th style="width: 40px;"><input type="checkbox"></th>
                                     <th>Job No</th>
                                     <th>Ruangan</th>
-                                    <th>Rental</th>
+                                    {{-- Tim 8 Des 2026 (MARS-INV/26-12/0002): nama rental panjang dibungkus, bukan memanjangkan tabel --}}
+                                    <th style="min-width: 260px;">Rental</th>
                                     <th class="text-center">Quantity</th>
                                     <th class="text-center">Qty Free</th>
                                     <th class="text-end">Price</th>
@@ -729,7 +730,7 @@
                                     <td><input type="checkbox"></td>
                                     <td>{{ $rental->job_no ?? $invoice->contract_number ?? '-' }}</td>
                                     <td>{{ $rental->room_name ?: ($rental->jobSchedule->room->room_name ?? '-') }}</td>
-                                    <td>{{ $rental->rental_name ?? $rental->masterRental->rental_name ?? '-' }}</td>
+                                    <td style="min-width: 260px; white-space: normal; word-break: break-word;">{{ $rental->rental_name ?? $rental->masterRental->rental_name ?? '-' }}</td>
                                     <td class="text-center">{{ number_format($rental->quantity, 0) }}</td>
                                     <td class="text-center">{{ number_format($rental->qty_free ?? 0, 0) }}</td>
                                     <td class="text-end">

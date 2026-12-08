@@ -96,12 +96,7 @@ class ContractController extends Controller
 
         // Handle status filter (map to contract_status column)
         if ($hasStatusFilter && ! empty($statusFilterValue)) {
-            $term = trim($statusFilterValue);
-            // Try exact match first, then fallback to LIKE
-            $query->where(function ($q) use ($term) {
-                $q->where('contract_status', $term)
-                    ->orWhere('contract_status', 'LIKE', "%{$term}%");
-            });
+            Contract::applyListStatusFilter($query, $statusFilterValue);
         }
 
         // Handle updated_at filter
@@ -220,6 +215,14 @@ class ContractController extends Controller
                 ->orderByRaw("COALESCE(customers.email, prospects.contact_email) $direction");
 
             $request->merge(['sort' => null]);
+        }
+
+        // Tim 8 Des 2026: sort header kolom lain dulu diabaikan (hanya Customer Name/Email).
+        if ($request->filled('sort')) {
+            if ($request->input('sort') === 'status') {
+                $request->merge(['sort' => 'contract_status']);
+            }
+            $query->filter([]);
         }
 
         // Apply default sort ONLY if no manual sort is present (and we haven't handled it above)

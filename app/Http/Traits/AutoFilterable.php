@@ -55,48 +55,12 @@ trait AutoFilterable
             
             // Handle Relation Sorting
             if (strpos($sortColumn, '.') !== false) {
-                $parts = explode('.', $sortColumn);
-                $filterRelation = $parts[0];
-                $filterColumn = end($parts);
-                
-                // Generic relation mapping handling
-                $relationMap = [
-                    'customer' => ['table' => 'customers', 'fk' => 'customer_id'],
-                    'prospect' => ['table' => 'prospects', 'fk' => 'prospect_id'],
-                    'quotation' => ['table' => 'quotations', 'fk' => 'quotation_id'],
-                    'branch' => ['table' => 'branches', 'fk' => 'branch_id'],
-                    'survey' => ['table' => 'surveys', 'fk' => 'survey_id'], 
-                ];
-
-                // User relations mapping
-                $userRelations = [
-                    'marketing' => 'marketing_id',
-                    'creator' => 'created_by',
-                    'updater' => 'updated_by',
-                    'approver' => 'approved_by',
-                ];
-
-                if (isset($relationMap[$filterRelation])) {
-                     $map = $relationMap[$filterRelation];
-                     $relatedTable = $map['table'];
-                     $foreignKey = $map['fk'];
-                     
-                     if (\Schema::hasColumn($table, $foreignKey)) {
-                         // Use Subquery for sorting to avoid JOIN/SELECT issues
-                         // This is safer for data integrity in views
-                         $query->orderByRaw("(SELECT $filterColumn FROM $relatedTable WHERE $relatedTable.id = $table.$foreignKey) $sortDirection");
-                     }
-                } elseif (isset($userRelations[$filterRelation])) {
-                     $fk = $userRelations[$filterRelation];
-                     $relatedTable = 'users';
-                     
-                     if (\Schema::hasColumn($table, $fk)) {
-                         $query->orderByRaw("(SELECT $filterColumn FROM $relatedTable WHERE $relatedTable.id = $table.$fk) $sortDirection");
-                     }
-                } else {
-                    // Fallback for unmapped or standard column sorting if needed
-                    // But usually dot notation implies relation. 
-                    // If we can't map it, ignoring it is safer than crashing.
+                // Tim 8 Des 2026 (Contract list): relasi bertingkat (quotation.branch.code) dulu
+                // membaca kolom dari tabel pertama (SQL error); kini tiap hop jadi subquery, dan
+                // nama kolom diperiksa ke skema karena nilainya dari URL (masuk ke SQL mentah).
+                $expression = $this->relationSortExpression($table, explode('.', $sortColumn));
+                if ($expression !== null) {
+                    $query->orderByRaw("$expression $sortDirection");
                 }
             } else {
                  // Direct column sorting - only if column exists on this table
@@ -150,6 +114,57 @@ trait AutoFilterable
     /**
      * Apply filter to a single column
      */
+    /**
+     * Subquery SQL untuk sort "relasi.relasi.kolom"; null bila ada hop/kolom yang tak dikenal.
+     */
+    protected function relationSortExpression(string $table, array $parts): ?string
+    {
+        // relasi => [tabel, foreign key di tabel asal]
+        $relationMap = [
+            'customer' => ['customers', 'customer_id'],
+            'prospect' => ['prospects', 'prospect_id'],
+            'quotation' => ['quotations', 'quotation_id'],
+            'branch' => ['branches', 'branch_id'],
+            'survey' => ['surveys', 'survey_id'],
+            'marketing' => ['users', 'marketing_id'],
+            'creator' => ['users', 'created_by'],
+            'updater' => ['users', 'updated_by'],
+            'approver' => ['users', 'approved_by'],
+            'surveyor' => ['users', 'surveyor_id'],
+        ];
+
+        $column = array_pop($parts);
+        if ($parts === [] || ! preg_match('/^[A-Za-z0-9_]+$/', $column)) {
+            return null;
+        }
+
+        $hops = [];
+        $from = $table;
+        foreach ($parts as $relation) {
+            if (! isset($relationMap[$relation]) || ! \Schema::hasColumn($from, $relationMap[$relation][1])) {
+                return null;
+            }
+            [$to, $foreignKey] = $relationMap[$relation];
+            $hops[] = [$from, $to, $foreignKey];
+            $from = $to;
+        }
+
+        if (! \Schema::hasColumn($from, $column)) {
+            return null;
+        }
+
+        // Dari hop terdalam ke luar; alias per hop supaya tabel yang sama (users) tak bentrok.
+        $expression = null;
+        foreach (array_reverse($hops, true) as $index => [$parent, $child, $foreignKey]) {
+            $alias = "sort_rel_{$index}";
+            $parentRef = $index === 0 ? $parent : 'sort_rel_'.($index - 1);
+            $select = $expression ?? "$alias.$column";
+            $expression = "(SELECT $select FROM $child AS $alias WHERE $alias.id = $parentRef.$foreignKey LIMIT 1)";
+        }
+
+        return $expression;
+    }
+
     protected function applySingleColumnFilter(Builder $query, string $columnSpec, string $term, bool $useOr = false)
     {
         $model = $query->getModel();

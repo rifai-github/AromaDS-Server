@@ -1615,6 +1615,69 @@ class Contract extends Model
         return $statuses[$this->contract_status] ?? $this->contract_status;
     }
 
+    /**
+     * Tim 8 Des 2026: kontrak yang sudah di-approve tampil "Approved", baru "Active" setelah ada
+     * JA dan BA Date dari job-nya. Hanya label; contract_status tetap 'active' untuk alur lain.
+     */
+    public function getListStatusLabelAttribute(): string
+    {
+        if ($this->contract_status === 'active') {
+            return $this->actual_start_date ? 'Active' : 'Approved';
+        }
+
+        return (string) ($this->status_text ?? ucfirst((string) $this->contract_status));
+    }
+
+    /**
+     * Filter kolom Status Contract list: cocokkan teks yang diketik ke label tampilan (Indonesia
+     * maupun Inggris), bukan hanya ke nilai database. "aktif" dan "active" sama-sama ketemu.
+     */
+    public static function applyListStatusFilter($query, string $term): void
+    {
+        $term = mb_strtolower(trim($term));
+        $labels = [
+            'draft' => ['draft'],
+            'pending_signature' => ['menunggu tanda tangan', 'pending signature'],
+            'signed' => ['ditandatangani', 'signed'],
+            'completed' => ['selesai', 'completed'],
+            'cancelled' => ['dibatalkan', 'cancelled'],
+            'expired' => ['kadaluarsa', 'expired'],
+            'terminated' => ['dihentikan', 'terminated'],
+            'waiting_for_approval' => ['menunggu persetujuan', 'waiting for approval'],
+            'rejected' => ['ditolak', 'rejected'],
+        ];
+        $matches = fn (array $words) => collect($words)->contains(fn ($word) => str_contains($word, $term));
+
+        $statuses = collect($labels)->filter($matches)->keys()->all();
+        $wantsActive = $matches(['active', 'aktif']);
+        $wantsApproved = $matches(['approved', 'disetujui']);
+
+        $hasBaDate = function ($exists) {
+            $exists->selectRaw('1')
+                ->from('job_schedules')
+                ->join('job_advices', 'job_advices.id', '=', 'job_schedules.job_advice_id')
+                ->whereColumn('job_advices.contract_id', 'contracts.id')
+                ->whereNotNull('job_schedules.ba_date')
+                ->whereIn('job_schedules.type', self::START_DATE_JOB_TYPES)
+                ->whereNull('job_schedules.deleted_at')
+                ->whereNull('job_advices.deleted_at');
+        };
+
+        $query->where(function ($where) use ($statuses, $wantsActive, $wantsApproved, $hasBaDate) {
+            $where->whereRaw('1 = 0');
+            if ($statuses) {
+                $where->orWhereIn('contract_status', $statuses);
+            }
+            if ($wantsActive && $wantsApproved) {
+                $where->orWhere('contract_status', 'active');
+            } elseif ($wantsActive) {
+                $where->orWhere(fn ($active) => $active->where('contract_status', 'active')->whereExists($hasBaDate));
+            } elseif ($wantsApproved) {
+                $where->orWhere(fn ($approved) => $approved->where('contract_status', 'active')->whereNotExists($hasBaDate));
+            }
+        });
+    }
+
     public function getPaymentTermsTextAttribute()
     {
         $terms = [
