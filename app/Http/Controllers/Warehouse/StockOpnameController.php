@@ -423,6 +423,13 @@ class StockOpnameController extends Controller
 
     public function destroy(StockOpname $stockOpname)
     {
+        if ($blocked = $stockOpname->deleteBlockedReason()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $blocked
+            ], 422);
+        }
+
         try {
             DB::beginTransaction();
             $stockOpname->delete();
@@ -451,6 +458,17 @@ class StockOpnameController extends Controller
             return response()->json([
                 'success' => false,
                 'errors' => $validator->errors()
+            ], 422);
+        }
+
+        $blocked = StockOpname::whereIn('id', $request->ids)->get()
+            ->map(fn (StockOpname $opname) => $opname->deleteBlockedReason())
+            ->filter()
+            ->values();
+        if ($blocked->isNotEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => $blocked->implode(' ')
             ], 422);
         }
 
@@ -611,10 +629,12 @@ class StockOpnameController extends Controller
 
     public function submit(Request $request, StockOpname $stockOpname)
     {
-        if (!in_array($stockOpname->status, ['draft', 'in-progress', 'completed'])) {
+        if (! $stockOpname->canSubmitForApproval()) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Only draft, in-progress, or completed opnames can be submitted for approval.'
+                'message' => $stockOpname->status === 'completed'
+                    ? 'Opname ini sudah dibuatkan Stock Adjustment, tidak perlu diajukan lagi.'
+                    : 'Only draft or in-progress opnames can be submitted for approval.'
             ], 400);
         }
 

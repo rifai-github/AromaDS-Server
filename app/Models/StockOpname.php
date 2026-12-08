@@ -291,6 +291,44 @@ class StockOpname extends Model
     }
 
     /**
+     * "Get Approved" hanya untuk opname yang belum diajukan. Status completed berarti Stock
+     * Adjustment sudah dibuat; kalau masih bisa diajukan, opname balik ke Approved padahal
+     * adjustment-nya masih ada (tim 8 Des 2026, BAL-SO/26-12/0002-0004). Completed lama tanpa
+     * adjustment sama sekali tetap boleh diajukan.
+     */
+    public function canSubmitForApproval(): bool
+    {
+        if (in_array($this->status, ['draft', 'in-progress'], true)) {
+            return true;
+        }
+
+        return $this->status === 'completed'
+            && ! $this->stockAdjustmentsQuery()->withTrashed()->exists();
+    }
+
+    /**
+     * Opname yang sudah punya Stock Adjustment (apa pun statusnya) tidak boleh dihapus; hapus
+     * dulu adjustment Draft-nya (tim 8 Des 2026: BAL-SO/26-12/0001 terhapus, BAL-ADJ/26-12/0001
+     * tertinggal). Null = boleh dihapus.
+     */
+    public function deleteBlockedReason(): ?string
+    {
+        $adjustments = $this->liveStockAdjustments();
+        if ($adjustments->isEmpty()) {
+            return null;
+        }
+
+        $number = $this->opname_number ?: $this->opname_no;
+
+        $approved = $adjustments->contains(fn ($adjustment) => $adjustment->status === 'approved');
+
+        return "Opname {$number} sudah punya Stock Adjustment ".$adjustments->pluck('adjustment_no')->implode(', ').'. '
+            .($approved
+                ? 'Adjustment-nya sudah Approved (stok sudah masuk), jadi opname tidak bisa dihapus.'
+                : 'Hapus dulu adjustment Draft-nya, baru opname bisa dihapus.');
+    }
+
+    /**
      * Pak Hengky 7 Des 2026 (MKS-SO/26-12/0003): Unpost ditolak selama Stock Adjustment hasil
      * opname ini masih ada - hapus dulu adjustment-nya. Null = boleh Unpost.
      */

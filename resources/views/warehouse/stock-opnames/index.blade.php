@@ -804,7 +804,7 @@
                         <td>{{ $opname->updated_at ? \Carbon\Carbon::parse($opname->updated_at)->format('d/M/Y H:i') : '-' }}</td>
                         <td>{{ $opname->updatedBy->name ?? '-' }}</td>
                         <td onclick="event.stopPropagation()" class="text-center" style="white-space:nowrap;">
-                            @if($canUpdate && in_array($opname->status, ['draft', 'in-progress', 'completed']))
+                            @if($canUpdate && $opname->canSubmitForApproval())
                             <button type="button"
                                 class="btn btn-primary btn-sm"
                                 style="font-size:11px;padding:3px 8px;margin:1px;"
