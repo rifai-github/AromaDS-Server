@@ -259,6 +259,41 @@ class StockOpname extends Model
             && $adjustments->every(fn ($adjustment) => $adjustment->trashed() && $adjustment->status !== 'approved');
     }
 
+    /**
+     * Tim 8 Des 2026: status "completed" terpasang begitu Stock Adjustment DIBUAT (masih Draft),
+     * sehingga opname tampil Complete padahal stok belum disesuaikan. Label tampilan baru
+     * "Completed" setelah adjustment-nya Approved; selama masih Draft tampil "Adjustment Draft".
+     * Nilai kolom status tidak diubah (alur Get Approved / Create Adjustment / Unpost tetap).
+     */
+    public function getStatusLabelAttribute(): string
+    {
+        if ($this->status === 'completed') {
+            $adjustments = $this->liveStockAdjustments();
+
+            return $adjustments->contains(fn ($adjustment) => $adjustment->status !== 'approved')
+                ? 'Adjustment Draft'
+                : 'Completed';
+        }
+
+        return match ($this->status) {
+            'draft', null, '' => 'Draft',
+            'in-progress' => 'In Progress',
+            'waiting for approval' => 'Waiting For Approval',
+            'approved' => 'Approved',
+            default => ucwords(str_replace('-', ' ', (string) $this->status)),
+        };
+    }
+
+    /** Kelas CSS badge status di daftar opname (Adjustment Draft memakai warna "menunggu"). */
+    public function getStatusBadgeClassAttribute(): string
+    {
+        if ($this->status_label === 'Adjustment Draft') {
+            return 'status-waiting-for-approval';
+        }
+
+        return 'status-'.str_replace(' ', '-', strtolower($this->status ?: 'draft'));
+    }
+
     public function approve()
     {
         $this->update([

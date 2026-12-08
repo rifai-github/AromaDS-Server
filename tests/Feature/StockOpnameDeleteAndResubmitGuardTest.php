@@ -125,6 +125,31 @@ class StockOpnameDeleteAndResubmitGuardTest extends TestCase
         $this->assertNull(StockOpname::find(31));
     }
 
+    /** Tim 8 Des 2026: opname baru tampil Completed setelah adjustment-nya Approved. */
+    public function test_completed_opname_shows_adjustment_draft_until_the_adjustment_is_approved(): void
+    {
+        DB::table('stock_opnames')->where('id', 31)->update(['status' => 'completed']);
+        $this->seedAdjustment('draft');
+
+        $opname = StockOpname::findOrFail(31);
+        $this->assertSame('Adjustment Draft', $opname->status_label);
+        $this->assertSame('status-waiting-for-approval', $opname->status_badge_class);
+
+        DB::table('stock_adjustments')->update(['status' => 'approved']);
+        $this->assertSame('Completed', StockOpname::findOrFail(31)->status_label);
+        $this->assertSame('status-completed', StockOpname::findOrFail(31)->status_badge_class);
+
+        DB::table('stock_opnames')->where('id', 31)->update(['status' => 'waiting for approval']);
+        $this->assertSame('Waiting For Approval', StockOpname::findOrFail(31)->status_label);
+    }
+
+    /** Tim 8 Des 2026: opname/adjustment yang dihapus tercatat dengan nomornya di Audit Trail. */
+    public function test_audit_trail_reads_the_opname_and_adjustment_numbers(): void
+    {
+        $this->assertSame('BAL-SO/26-12/0001', \App\Models\AuditLog::referenceFromValues(['id' => 27, 'opname_no' => 'BAL-SO/26-12/0001']));
+        $this->assertSame('BAL-ADJ/26-12/0001', \App\Models\AuditLog::referenceFromValues(['id' => 9, 'adjustment_no' => 'BAL-ADJ/26-12/0001']));
+    }
+
     public function test_completed_opname_with_adjustment_cannot_be_submitted_again(): void
     {
         DB::table('stock_opnames')->where('id', 31)->update(['status' => 'completed']);

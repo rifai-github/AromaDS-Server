@@ -40,7 +40,7 @@
                         </div>
                         <div>
                             <h3 class="card-title mb-0" style="color: white; font-size: 1.5rem; font-weight: bold;">
-                                {{ $stockOpname->opname_no }} - <span style="font-size: 0.9rem; font-weight: normal;">{{ ucfirst(str_replace('-', ' ', $stockOpname->status)) }}</span>
+                                {{ $stockOpname->opname_no }} - <span style="font-size: 0.9rem; font-weight: normal;">{{ $stockOpname->status_label }}</span>
                             </h3>
                         </div>
                         <div>
@@ -108,8 +108,8 @@
                         <div>
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem;">Status</div>
                             <div>
-                                <span class="badge" style="background-color: {{ $stockOpname->status === 'completed' ? '#059669' : ($stockOpname->status === 'in-progress' ? '#2563eb' : ($stockOpname->status === 'draft' ? '#6b7280' : '#d97706')) }}; color: white; padding: 0.35rem 0.75rem; font-size: 0.8rem;">
-                                    {{ ucfirst(str_replace('-', ' ', $stockOpname->status)) }}
+                                <span class="badge" style="background-color: {{ $stockOpname->status_label === 'Completed' ? '#059669' : ($stockOpname->status === 'in-progress' ? '#2563eb' : ($stockOpname->status === 'draft' ? '#6b7280' : '#d97706')) }}; color: white; padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+                                    {{ $stockOpname->status_label }}
                                 </span>
                             </div>
                         </div>

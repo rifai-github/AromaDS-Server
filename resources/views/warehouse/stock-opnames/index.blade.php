@@ -647,6 +647,12 @@
         color: #1e40af;
     }
 
+    /* Waiting For Approval & Adjustment Draft (tim 8 Des 2026) */
+    .status-waiting-for-approval {
+        background-color: #fef3c7;
+        color: #92400e;
+    }
+
     /* Mobile Responsive */
     @media (max-width: 768px) {
         .responsive-table th,
@@ -795,8 +801,8 @@
                         <td>{{ $opname->personResponsible->name ?? '-' }}</td>
                         <td>{{ $opname->opname_date ? \Carbon\Carbon::parse($opname->opname_date)->format('d/M/Y') : '-' }}</td>
                         <td>
-                            <span class="status-badge status-{{ str_replace(' ', '-', strtolower($opname->status ?? 'draft')) }}">
-                                {{ ucfirst($opname->status ?? 'Draft') }}
+                            <span class="status-badge {{ $opname->status_badge_class }}">
+                                {{ $opname->status_label }}
                             </span>
                         </td>
                         <td>{{ $opname->created_at ? \Carbon\Carbon::parse($opname->created_at)->format('d/M/Y H:i') : '-' }}</td>

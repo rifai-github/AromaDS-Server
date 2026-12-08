@@ -35,6 +35,9 @@ class AuditLog extends Model
         'job_advice_number', 'job_number', 'invoice_number', 'contract_number', 'quotation_number',
         'survey_number', 'issue_number', 'issuing_number', 'receiving_number', 'request_number',
         'return_number', 'transfer_number', 'adjustment_number', 'opname_number', 'termination_number',
+        // Tim 8 Des 2026: BAL-SO/26-12/0001 dihapus tanpa Transaction No. - nomor opname/adjustment
+        // tersimpan di opname_no / adjustment_no; Pipeline, Prospect, Aroma Switching, Lost Unit juga.
+        'opname_no', 'adjustment_no', 'pipeline_number', 'prospect_number', 'change_number', 'report_number',
         'document_number', 'transaction_number', 'receipt_number', 'faktur_number', 'billing_group_name',
         'customer_code', 'serial_number', 'rental_code', 'sku',
     ];
