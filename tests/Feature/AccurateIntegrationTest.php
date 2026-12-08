@@ -37,6 +37,7 @@ class AccurateIntegrationTest extends TestCase
             'accurate.use_erp_number' => true,
             'accurate.item_source' => 'rental_code',
             'accurate.default_item_no' => 'JASA-SEWA',
+            'accurate.auto_create_customer' => false,
             'accurate.branch_map' => ['JKT' => 'Jakarta'],
             'accurate.send_from_date' => null,
             'accurate.max_attempts' => 8,
