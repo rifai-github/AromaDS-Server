@@ -718,7 +718,7 @@ class InvoiceController extends Controller
             $firstServiceDate = $contract->calculateInvoiceDate('first_service');
             if ($firstServiceDate) {
                 $dateOptions['first_service'] = [
-                    'label' => $firstServiceDate->format('d M Y').' (First Service)',
+                    'label' => 'First Service (periode mulai tgl '.$firstServiceDate->day.')',
                     'value' => 'first_service',
                     'date' => $firstServiceDate->format('Y-m-d'),
                 ];
@@ -728,7 +728,7 @@ class InvoiceController extends Controller
             $contractDate = $contract->calculateInvoiceDate('contract_date');
             if ($contractDate) {
                 $dateOptions['contract_date'] = [
-                    'label' => $contractDate->format('d M Y').' (Contract Date)',
+                    'label' => 'Contract Date (periode mulai tgl '.$contractDate->day.')',
                     'value' => 'contract_date',
                     'date' => $contractDate->format('Y-m-d'),
                 ];
@@ -2778,10 +2778,11 @@ class InvoiceController extends Controller
      * hanya berlaku untuk invoice ini. contracts.invoice_date_preference (dipakai auto-generate
      * invoice) TIDAK lagi ditulis dari sini.
      * - contract_period: periode tampil = periode kontrak (override dihapus);
-     * - first_service / contract_date: Invoice Date diambil dari kontrak (hanya dibaca);
-     * - monthly: periode tampil = 1 s.d. akhir bulan Invoice Date;
-     * - manual: periode tampil = Periode Mulai s.d. Periode Akhir yang diisi user.
-     * Hanya tampilan/printout; nilai sewa yang ditagih tidak dihitung ulang.
+     * - first_service / contract_date / manual: periode dimulai tiap tanggal first service /
+     *   tanggal kontrak / tanggal yang diketik user (Habitat 8 Des 2026: 3 Nov -> 3 Des s.d. 2 Jan);
+     * - monthly: periode tampil = 1 s.d. akhir bulan Invoice Date.
+     * Invoice Range TIDAK mengubah Invoice Date (Habitat 8 Des 2026); Invoice Date hanya berubah
+     * dari isian Invoice Date. Hanya tampilan/printout; nilai sewa tidak dihitung ulang.
      */
     public function updateDatePreference(Request $request, $id)
     {
@@ -2799,17 +2800,14 @@ class InvoiceController extends Controller
         $validator = Validator::make($request->all(), [
             'preference' => 'required|in:contract_period,first_service,contract_date,monthly,manual',
             'manual_date' => 'nullable|date',
-            'period_start' => 'nullable|required_if:preference,manual|date',
-            'period_end' => 'nullable|required_if:preference,manual|date|after_or_equal:period_start',
+            'anchor_day' => 'nullable|required_if:preference,manual|integer|between:1,31',
         ], [
             'preference.required' => 'Pilih Invoice Range.',
             'preference.in' => 'Invoice Range tidak dikenal.',
             'manual_date.date' => 'Invoice Date tidak valid.',
-            'period_start.required_if' => 'Isi Periode Mulai untuk Input Manual.',
-            'period_end.required_if' => 'Isi Periode Akhir untuk Input Manual.',
-            'period_start.date' => 'Periode Mulai tidak valid.',
-            'period_end.date' => 'Periode Akhir tidak valid.',
-            'period_end.after_or_equal' => 'Periode Akhir tidak boleh sebelum Periode Mulai.',
+            'anchor_day.required_if' => 'Isi tanggal mulai periode (1-31) untuk Input Manual.',
+            'anchor_day.integer' => 'Tanggal mulai periode harus angka 1-31.',
+            'anchor_day.between' => 'Tanggal mulai periode harus angka 1-31.',
         ]);
 
         if ($validator->fails()) {
@@ -2824,15 +2822,21 @@ class InvoiceController extends Controller
         $manualDate = $request->input('manual_date') ?? $request->input('custom_date');
         $contract = $invoice->contract ?: $invoice->contractById;
 
-        if (in_array($preference, [Invoice::RANGE_MODE_FIRST_SERVICE, Invoice::RANGE_MODE_CONTRACT_DATE], true)) {
-            // Hanya membaca tanggal dari kontrak; preferensi kontrak tidak diubah.
-            $newDate = $contract ? $contract->calculateInvoiceDate($preference, null, $invoice->invoice_date) : null;
-        } else {
-            $newDate = filled($manualDate) ? Carbon::parse($manualDate) : $invoice->invoice_date;
+        $newDate = filled($manualDate) ? Carbon::parse($manualDate) : $invoice->invoice_date;
+        if (! $newDate) {
+            return response()->json(['success' => false, 'message' => 'Lengkapi Invoice Date.'], 422);
         }
 
-        if (! $newDate) {
-            return response()->json(['success' => false, 'message' => 'Invoice Date tidak bisa ditentukan dari Invoice Range yang dipilih.'], 422);
+        $anchorDay = null;
+        if ($preference === Invoice::RANGE_MODE_MANUAL) {
+            $anchorDay = (int) $request->input('anchor_day');
+        } elseif (in_array($preference, [Invoice::RANGE_MODE_FIRST_SERVICE, Invoice::RANGE_MODE_CONTRACT_DATE], true)) {
+            // Hanya membaca tanggal dari kontrak; preferensi kontrak tidak diubah.
+            $anchorDate = $contract ? $contract->calculateInvoiceDate($preference, null, $invoice->invoice_date) : null;
+            if (! $anchorDate) {
+                return response()->json(['success' => false, 'message' => 'Tanggal '.($preference === Invoice::RANGE_MODE_FIRST_SERVICE ? 'First Service' : 'kontrak').' belum ada, periode tidak bisa ditentukan.'], 422);
+            }
+            $anchorDay = Carbon::parse($anchorDate)->day;
         }
 
         $newDate = Carbon::parse($newDate)->startOfDay();
@@ -2846,9 +2850,10 @@ class InvoiceController extends Controller
         if ($preference === Invoice::RANGE_MODE_MONTHLY) {
             $invoice->period_start_override = $newDate->copy()->startOfMonth()->toDateString();
             $invoice->period_end_override = $newDate->copy()->endOfMonth()->toDateString();
-        } elseif ($preference === Invoice::RANGE_MODE_MANUAL) {
-            $invoice->period_start_override = Carbon::parse($request->input('period_start'))->toDateString();
-            $invoice->period_end_override = Carbon::parse($request->input('period_end'))->toDateString();
+        } elseif ($anchorDay) {
+            $range = $invoice->anchoredPeriodForDay($anchorDay);
+            $invoice->period_start_override = $range['start']->toDateString();
+            $invoice->period_end_override = $range['end']->toDateString();
         }
 
         if ($dateChanged) {

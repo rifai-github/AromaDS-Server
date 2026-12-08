@@ -173,47 +173,38 @@ class InvoicePeriodRangeOverrideTest extends TestCase
         $this->assertSame('monthly', DB::table('invoices')->where('id', $invoice->id)->value('invoice_range_mode'));
     }
 
-    public function test_saving_manual_range_stores_the_typed_period(): void
+    /** Habitat 8 Des 2026: Input Manual cukup tanggal mulai, mis. 9 = tgl 9 s.d. tgl 8. */
+    public function test_saving_manual_range_uses_the_typed_start_day(): void
     {
         $contractId = $this->makeContract();
         $invoice = $this->makeInvoice();
 
-        $response = $this->save($invoice, [
-            'preference' => 'manual',
-            'manual_date' => '2026-12-10',
-            'period_start' => '2026-11-20',
-            'period_end' => '2026-12-19',
-        ]);
+        $response = $this->save($invoice, ['preference' => 'manual', 'manual_date' => '2026-12-10', 'anchor_day' => 9]);
 
         $this->assertTrue($response->getData(true)['success']);
         $fresh = Invoice::findOrFail($invoice->id);
         $this->assertSame('manual', $fresh->invoice_range_mode);
-        $this->assertSame('2026-11-20', $fresh->period_start_override->format('Y-m-d'));
-        $this->assertSame('2026-12-19', $fresh->period_end_override->format('Y-m-d'));
-        $this->assertSame('range 20 November 2026 - 19 December 2026', $fresh->periodRangeText());
+        $this->assertSame('range 9 December 2026 - 8 January 2027', $fresh->periodRangeText());
+        $this->assertSame('2026-12-10', $fresh->invoice_date->format('Y-m-d'));
         $this->assertSame('first_service', DB::table('contracts')->where('id', $contractId)->value('invoice_date_preference'));
     }
 
-    public function test_manual_range_requires_a_valid_period(): void
+    public function test_manual_range_requires_a_valid_start_day(): void
     {
         $this->makeContract();
         $invoice = $this->makeInvoice();
 
         $missing = $this->save($invoice, ['preference' => 'manual', 'manual_date' => '2026-12-10']);
         $this->assertSame(422, $missing->getStatusCode());
-        $this->assertSame('Isi Periode Mulai untuk Input Manual.', $missing->getData(true)['message']);
+        $this->assertSame('Isi tanggal mulai periode (1-31) untuk Input Manual.', $missing->getData(true)['message']);
 
-        $reversed = $this->save($invoice, [
-            'preference' => 'manual',
-            'manual_date' => '2026-12-10',
-            'period_start' => '2026-12-19',
-            'period_end' => '2026-11-20',
-        ]);
-        $this->assertSame(422, $reversed->getStatusCode());
+        $invalid = $this->save($invoice, ['preference' => 'manual', 'manual_date' => '2026-12-10', 'anchor_day' => 32]);
+        $this->assertSame(422, $invalid->getStatusCode());
         $this->assertNull(DB::table('invoices')->where('id', $invoice->id)->value('invoice_range_mode'));
     }
 
-    public function test_contract_date_rule_moves_only_this_invoice_date(): void
+    /** Habitat 8 Des 2026: Invoice Range mengubah periode, bukan Invoice Date. */
+    public function test_contract_date_rule_changes_the_period_not_the_invoice_date(): void
     {
         $contractId = $this->makeContract(['invoice_date_preference' => 'end_of_month']);
         $invoice = $this->makeInvoice([
@@ -222,15 +213,42 @@ class InvoicePeriodRangeOverrideTest extends TestCase
             'period_end_override' => '2026-11-30',
         ]);
 
-        $response = $this->save($invoice, ['preference' => 'contract_date']);
+        $response = $this->save($invoice, ['preference' => 'contract_date', 'manual_date' => '2026-12-10']);
 
         $this->assertTrue($response->getData(true)['success']);
         $row = DB::table('invoices')->find($invoice->id);
-        $this->assertSame('2026-01-15', substr($row->invoice_date, 0, 10));
-        $this->assertSame('2026-02-14', substr($row->due_date, 0, 10));
+        $this->assertSame('2026-12-10', substr($row->invoice_date, 0, 10));
+        $this->assertSame('2027-01-09', substr($row->due_date, 0, 10));
         $this->assertSame('contract_date', $row->invoice_range_mode);
-        $this->assertNull($row->period_start_override);
+        // Kontrak mulai 15 Jan: periode mulai tgl 15.
+        $this->assertSame('2026-12-15', substr($row->period_start_override, 0, 10));
+        $this->assertSame('2027-01-14', substr($row->period_end_override, 0, 10));
         $this->assertSame('end_of_month', DB::table('contracts')->where('id', $contractId)->value('invoice_date_preference'));
+    }
+
+    public function test_first_service_rule_starts_the_period_on_the_first_service_day(): void
+    {
+        $this->makeContract(['first_service_date' => '2026-11-03']);
+        $invoice = $this->makeInvoice(['invoice_date' => '2026-12-01', 'due_date' => '2026-12-31']);
+
+        $this->assertTrue($this->save($invoice, ['preference' => 'first_service', 'manual_date' => '2026-12-01'])->getData(true)['success']);
+
+        $fresh = Invoice::findOrFail($invoice->id);
+        $this->assertSame('range 3 December 2026 - 2 January 2027', $fresh->periodRangeText());
+        $this->assertSame('2026-12-01', $fresh->invoice_date->format('Y-m-d'));
+    }
+
+    public function test_anchored_period_clamps_short_months_and_follows_period_length(): void
+    {
+        $range = Invoice::anchoredPeriod(\Illuminate\Support\Carbon::parse('2027-02-20'), 31);
+        $this->assertSame(['2027-02-28', '2027-03-30'], [$range['start']->toDateString(), $range['end']->toDateString()]);
+
+        // Tanggal terdekat dengan awal periode kontrak, bukan selalu sesudahnya.
+        $nearest = Invoice::anchoredPeriod(\Illuminate\Support\Carbon::parse('2026-06-15'), 9);
+        $this->assertSame(['2026-06-09', '2026-07-08'], [$nearest['start']->toDateString(), $nearest['end']->toDateString()]);
+
+        $quarter = Invoice::anchoredPeriod(\Illuminate\Support\Carbon::parse('2026-11-01'), 3, 3);
+        $this->assertSame(['2026-11-03', '2027-02-02'], [$quarter['start']->toDateString(), $quarter['end']->toDateString()]);
     }
 
     public function test_contract_period_clears_the_override(): void
@@ -267,8 +285,7 @@ class InvoicePeriodRangeOverrideTest extends TestCase
         $controller = file_get_contents(app_path('Http/Controllers/Finance/InvoiceController.php'));
 
         $this->assertStringNotContainsString('contract->invoice_date_preference', $show);
-        $this->assertStringContainsString('id="invoicePeriodStart"', $show);
-        $this->assertStringContainsString('id="invoicePeriodEnd"', $show);
+        $this->assertStringContainsString('id="invoicePeriodDay"', $show);
         $this->assertStringContainsString('Input Manual', $show);
         $this->assertStringNotContainsString("\$contract->update(['invoice_date_preference'", $controller);
     }

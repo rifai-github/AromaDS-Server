@@ -646,7 +646,8 @@ class Invoice extends Model
             return ['start' => $base->copy()->startOfMonth(), 'end' => $base->copy()->endOfMonth()->startOfDay()];
         }
 
-        if ($mode === self::RANGE_MODE_MANUAL && $this->period_start_override && $this->period_end_override) {
+        $anchoredModes = [self::RANGE_MODE_MANUAL, self::RANGE_MODE_FIRST_SERVICE, self::RANGE_MODE_CONTRACT_DATE];
+        if (in_array($mode, $anchoredModes, true) && $this->period_start_override && $this->period_end_override) {
             return [
                 'start' => \Illuminate\Support\Carbon::parse($this->period_start_override),
                 'end' => \Illuminate\Support\Carbon::parse($this->period_end_override),
@@ -654,6 +655,41 @@ class Invoice extends Model
         }
 
         return null;
+    }
+
+    /**
+     * Habitat 8 Des 2026 (MDN-INV/26-12/0004): periode yang dimulai tiap tanggal $day, mis. first
+     * service 3 Nov -> 3 Des s.d. 2 Jan. Dimulai pada tanggal $day yang paling dekat dengan $from
+     * (tanggal dipotong ke akhir bulan bila bulan itu lebih pendek), panjang $months bulan.
+     *
+     * @return array{start: \Illuminate\Support\Carbon, end: \Illuminate\Support\Carbon}
+     */
+    public static function anchoredPeriod(\Illuminate\Support\Carbon $from, int $day, int $months = 1): array
+    {
+        $on = fn ($month) => $month->copy()->day(min($day, $month->daysInMonth));
+        $from = $from->copy()->startOfDay();
+        $month = $from->copy()->startOfMonth();
+        $start = collect([$on($month->copy()->subMonthNoOverflow()), $on($month), $on($month->copy()->addMonthNoOverflow())])
+            ->sortBy(fn ($candidate) => abs($from->diffInDays($candidate, false)) * 2 - ($candidate->gte($from) ? 1 : 0))
+            ->first();
+
+        return ['start' => $start, 'end' => $on($start->copy()->startOfMonth()->addMonthsNoOverflow(max(1, $months)))->subDay()];
+    }
+
+    /**
+     * Periode berjangkar tanggal $day untuk invoice ini: dimulai dari awal periode kontraknya
+     * (panjang ikut periode kontrak), tanpa periode kontrak dari awal bulan Invoice Date.
+     */
+    public function anchoredPeriodForDay(int $day): array
+    {
+        $summary = $this->periodSummary();
+        if ($summary && $summary['start'] && $summary['end']) {
+            $months = (int) round($summary['start']->copy()->startOfDay()->diffInMonths($summary['end']->copy()->startOfDay()->addDay()));
+
+            return self::anchoredPeriod($summary['start'], $day, $months);
+        }
+
+        return self::anchoredPeriod(\Illuminate\Support\Carbon::parse($this->invoice_date ?? now())->startOfMonth(), $day);
     }
 
     /** "5 dari 10 (range 1 November 2026 - 30 November 2026)"; fallback period_invoice mentah. */
