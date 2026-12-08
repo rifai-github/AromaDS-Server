@@ -261,4 +261,36 @@ class StockOpnameCombineAdjustmentTest extends TestCase
         $this->artisan('stock-opnames:combine-adjustment', ['opnames' => $numbers, '--apply' => true])->assertExitCode(1);
         $this->assertSame(1, StockAdjustment::count());
     }
+
+    public function test_approve_names_serials_scanned_in_two_source_opnames(): void
+    {
+        // Pak Hengky 8 Des 2026 (DIY-ADJ/26-12/0001): SN 25090278 discan di SO Bekas dan SO "-",
+        // gabungan qty 38 tapi SN unik 37. Pesan gagal approve harus menyebut SN itu.
+        DB::table('product_types')->insert(['id' => 3, 'name' => 'Dispenser', 'has_serial_number' => true, 'is_unit' => true]);
+        DB::table('master_products')->insert(['id' => 30, 'product_type_id' => 3, 'name' => 'ADS Dispenser 108', 'sku' => 'DIS108']);
+        foreach ([['DIY-SO/26-12/0005', ['A1', 'DUP']], ['DIY-SO/26-12/0006', ['DUP']]] as [$number, $serials]) {
+            $id = DB::table('stock_opnames')->insertGetId(['opname_number' => $number, 'warehouse_id' => 1, 'status' => 'completed']);
+            DB::table('stock_opname_details')->insert([
+                'stock_opname_id' => $id, 'master_product_id' => 30, 'physical_stock' => count($serials),
+                'variance' => count($serials), 'scanned_serial_numbers' => json_encode($serials),
+            ]);
+        }
+        $adjustmentId = DB::table('stock_adjustments')->insertGetId([
+            'adjustment_no' => 'DIY-ADJ/26-12/0001', 'warehouse_id' => 1, 'status' => 'waiting for approval', 'created_by' => 1,
+            'reason' => StockAdjustment::OPNAME_REASON_PREFIX.'DIY-SO/26-12/0005'.StockAdjustment::OPNAME_REASON_SEPARATOR.'DIY-SO/26-12/0006',
+        ]);
+        DB::table('stock_adjustment_items')->insert([
+            'stock_adjustment_id' => $adjustmentId, 'master_product_id' => 30, 'adjustment_qty' => 3,
+            'adjustment_type' => 'increase', 'serial_numbers' => json_encode(['A1', 'DUP']),
+        ]);
+
+        try {
+            StockAdjustment::findOrFail($adjustmentId)->approve(1);
+            $this->fail('Approve seharusnya ditolak.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $message = $e->errors()['serial_numbers'][0];
+            $this->assertStringContainsString('baru ada 2', $message);
+            $this->assertStringContainsString('lebih dari satu opname: DUP', $message);
+        }
+    }
 }

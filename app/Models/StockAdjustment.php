@@ -323,9 +323,15 @@ class StockAdjustment extends Model
         $serialNumbers = $this->normalizeSerialNumbers($item->serial_numbers ?? []);
 
         if ($quantity < 1 || count($serialNumbers) !== $quantity) {
-            throw ValidationException::withMessages([
-                'serial_numbers' => "Produk {$product->name} wajib memiliki {$quantity} serial number untuk stock adjustment.",
-            ]);
+            // Pak Hengky 8 Des 2026: sebut jumlah SN yang ada, dan SN yang discan di lebih dari satu
+            // opname asal (adjustment gabungan menghitungnya sekali, jadi qty > jumlah SN).
+            $duplicates = $this->serialsScannedInSeveralOpnames((int) $item->master_product_id);
+            $message = "Produk {$product->name} wajib memiliki {$quantity} serial number untuk stock adjustment, baru ada ".count($serialNumbers).'.';
+            if ($duplicates !== []) {
+                $message .= ' SN discan di lebih dari satu opname: '.implode(', ', $duplicates).'.';
+            }
+
+            throw ValidationException::withMessages(['serial_numbers' => $message]);
         }
 
         if ($product->requiresUniqueSerialNumber()
@@ -437,6 +443,30 @@ class StockAdjustment extends Model
             ->whereDoesntHave('unitOnWalls', function ($query) {
                 $query->whereIn('status', ['active', 'installed', 'on_wall', 'on wall', 'onwall']);
             });
+    }
+
+    /**
+     * SN satu produk yang muncul di lebih dari satu opname asal adjustment ini.
+     *
+     * @return array<int, string>
+     */
+    private function serialsScannedInSeveralOpnames(int $productId): array
+    {
+        $opnames = $this->sourceStockOpnames();
+        if ($opnames->count() < 2) {
+            return [];
+        }
+
+        return StockOpnameDetail::query()
+            ->whereIn('stock_opname_id', $opnames->pluck('id'))
+            ->where('master_product_id', $productId)
+            ->get()
+            ->flatMap(fn ($detail) => collect((array) ($detail->scanned_serial_numbers ?? []))
+                ->map(fn ($serial) => trim((string) $serial))->filter()->unique())
+            ->countBy()
+            ->filter(fn ($count) => $count > 1)
+            ->keys()
+            ->all();
     }
 
     private function normalizeSerialNumbers($serialNumbers): array

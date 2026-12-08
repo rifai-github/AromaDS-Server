@@ -301,6 +301,11 @@
                                             <span class="font-weight-bold" style="font-size: 1.1rem;">
                                                 {{ $detail->physical_stock !== null ? number_format($detail->physical_stock, 0) : '-' }}
                                             </span>
+                                            {{-- Pak Hengky 8 Des 2026: jumlah SN discan tetap terlihat setelah opname selesai. --}}
+                                            @php $snCount = is_array($detail->scanned_serial_numbers) ? count($detail->scanned_serial_numbers) : 0; @endphp
+                                            @if($snCount > 0)
+                                                <small class="d-block mt-1 {{ $snCount < (int) $detail->physical_stock ? 'text-danger' : 'text-muted' }}">{{ $snCount }} SN Scanned</small>
+                                            @endif
                                         @endif
                                     </td>
                                     @if($canViewSystemStock)
