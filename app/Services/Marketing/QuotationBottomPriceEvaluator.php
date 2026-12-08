@@ -10,14 +10,20 @@ use App\Models\RentalBottomPrice;
 class QuotationBottomPriceEvaluator
 {
     /**
-     * @param  bool  $skipMissingBottomPrice  baris yang bottom price-nya belum diatur dilewati
-     *                                        (dipakai untuk user dengan izin
-     *                                        QuotationApprovalAuthorizer::MISSING_BOTTOM_PRICE_PERMISSION);
-     *                                        baris lain tetap dinilai seperti biasa.
+     * @param  bool|null  $skipMissingBottomPrice  baris yang bottom price-nya belum diatur dilewati;
+     *                                             baris lain tetap dinilai seperti biasa. null =
+     *                                             otomatis: dilewati bila marketing SQ
+     *                                             (pembuatnya bila kosong) punya izin
+     *                                             QuotationApprovalAuthorizer::MISSING_BOTTOM_PRICE_PERMISSION.
      */
-    public function evaluate(Quotation $quotation, bool $skipMissingBottomPrice = false): array
+    public function evaluate(Quotation $quotation, ?bool $skipMissingBottomPrice = null): array
     {
         $quotation->loadMissing('quotationDetails.masterRental');
+
+        // Tim/Pak Hengky 8 Des 2026: marketing yang diberi role khusus ini membuat SQ tanpa kena
+        // penjagaan "bottom price belum diatur" - SQ-nya lolos otomatis (auto approve) selama
+        // rental lain tidak di bawah bottom price. Tanpa role itu tetap wajib approval atasan.
+        $skipMissingBottomPrice ??= $this->ownerBypassesMissingBottomPrice($quotation);
 
         $details = $quotation->quotationDetails;
         $branchId = $quotation->branch_id;
@@ -154,6 +160,14 @@ class QuotationBottomPriceEvaluator
             'required_level' => $requiredLevel ? $this->levelPayload($requiredLevel) : null,
             'required_permission' => $requiredLevel?->permission_name,
         ];
+    }
+
+    /** Marketing SQ (pembuatnya bila marketing kosong) memegang izin bypass bottom price belum diatur. */
+    public function ownerBypassesMissingBottomPrice(Quotation $quotation): bool
+    {
+        $owner = $quotation->marketing_id ? $quotation->marketing : $quotation->creator;
+
+        return $owner !== null && $owner->hasPermission(QuotationApprovalAuthorizer::MISSING_BOTTOM_PRICE_PERMISSION);
     }
 
     /** @var array<int, int|null> branch building per survey_id, supaya tiap survey dicari sekali */

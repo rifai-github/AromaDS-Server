@@ -85,6 +85,8 @@ class QuotationApprovalAuthorizerTest extends TestCase
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('rental_unit')->nullable();
             $table->string('status')->default('waiting_for_approval');
+            $table->unsignedBigInteger('marketing_id')->nullable();
+            $table->unsignedBigInteger('created_by')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -294,6 +296,33 @@ class QuotationApprovalAuthorizerTest extends TestCase
         $this->assertFalse($this->authorizer()->canApprove($this->grantMissingBottomPriceBypass($this->userWithLevels('manager')), $quotation), 'manager hanya 20%');
         $this->assertTrue($this->authorizer()->canApprove($this->grantMissingBottomPriceBypass($this->userWithLevels('gm')), $quotation), 'gm sampai 50%');
         $this->assertFalse($this->authorizer()->canApprove($this->userWithLevels('gm'), $quotation), 'tanpa izin bypass tetap level tertinggi');
+    }
+
+    /**
+     * Tim/Pak Hengky 8 Des 2026: SQ milik marketing yang punya role khusus langsung lolos (tanpa
+     * approval) walau bottom price belum diatur; rental lain di bawah bottom price tetap dinilai.
+     */
+    public function test_sq_of_a_marketing_with_the_bypass_role_needs_no_approval_for_missing_bottom_price(): void
+    {
+        $evaluator = app(\App\Services\Marketing\QuotationBottomPriceEvaluator::class);
+
+        $quotation = $this->quotationWithMissingBottomPrice();
+        $plainMarketing = $this->userWithoutBasePermission();
+        $quotation->update(['marketing_id' => $plainMarketing->id]);
+        $this->assertTrue($evaluator->evaluate($quotation->fresh())['requires_approval'], 'marketing biasa: wajib approval');
+
+        $bypassMarketing = $this->grantMissingBottomPriceBypass($this->userWithoutBasePermission());
+        $quotation->update(['marketing_id' => $bypassMarketing->id]);
+        $this->assertFalse($evaluator->evaluate($quotation->fresh())['requires_approval'], 'marketing dengan role khusus: lolos');
+        $this->assertTrue($evaluator->evaluate($quotation->fresh(), false)['requires_approval'], 'false eksplisit tetap menilai semua');
+
+        DB::table('quotations')->delete();
+        DB::table('quotation_details')->delete();
+        $below = $this->quotationWithMissingBottomPrice(otherLineDiscount: 30);
+        $below->update(['marketing_id' => $bypassMarketing->id]);
+        $evaluation = $evaluator->evaluate($below->fresh());
+        $this->assertTrue($evaluation['requires_approval'], 'rental lain di bawah bottom price tetap approval');
+        $this->assertSame(['below_bottom_price'], collect($evaluation['issues'])->pluck('type')->unique()->values()->all());
     }
 
     /** Baris rental 10 tanpa bottom price; opsional baris rental 11 $otherLineDiscount% di bawah 1.000.000. */
