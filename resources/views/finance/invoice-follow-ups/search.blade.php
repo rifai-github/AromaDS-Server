@@ -17,15 +17,19 @@
 
         <form method="GET" action="{{ route('finance.invoice-follow-ups.index') }}" class="bg-white p-3 border-top">
             <div class="row g-2 align-items-end">
-                <div class="col-md-5">
+                <div class="col-md-4">
                     <label for="searchCustomer" class="form-label fw-bold mb-1">Nama Customer</label>
                     <input type="text" id="searchCustomer" name="customer" class="form-control" value="{{ $customerSearch }}" placeholder="Ketik nama customer" list="suggestCustomer" autocomplete="off" data-suggest-field="customer">
                     <datalist id="suggestCustomer"></datalist>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label for="searchInvoice" class="form-label fw-bold mb-1">Nomor Invoice</label>
                     <input type="text" id="searchInvoice" name="invoice_number" class="form-control" value="{{ $invoiceSearch }}" placeholder="Ketik nomor invoice" list="suggestInvoice" autocomplete="off" data-suggest-field="invoice_number">
                     <datalist id="suggestInvoice"></datalist>
+                </div>
+                <div class="col-md-2">
+                    <label for="searchMinAge" class="form-label fw-bold mb-1">Umur Invoice (&ge; hari)</label>
+                    <input type="number" id="searchMinAge" name="min_age" class="form-control" min="1" value="{{ $minAge ?: '' }}" placeholder="mis. 60">
                 </div>
                 <div class="col-md-3 d-flex gap-2">
                     <button type="submit" class="btn btn-primary flex-fill"><i class="fas fa-search me-1"></i> Cari</button>
@@ -50,7 +54,7 @@
             @elseif(! $hasSearch)
                 <div class="text-center text-muted py-5">
                     <i class="fas fa-search fa-2x mb-2"></i>
-                    <p class="mb-0">Masukkan nama customer atau nomor invoice untuk mencari invoice outstanding.</p>
+                    <p class="mb-0">Masukkan nama customer, nomor invoice, atau umur invoice untuk mencari invoice outstanding.</p>
                 </div>
             @elseif($groups->isEmpty())
                 <div class="text-center text-muted py-5">

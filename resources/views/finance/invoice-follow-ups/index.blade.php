@@ -53,6 +53,7 @@
                         <th class="w-[150px]" data-column="invoice__invoice_number">Invoice Number</th>
                         <th class="w-[150px]" data-column="invoice__customer__name">Customer</th>
                         <th class="w-[120px]" data-column="follow_up_date" data-type="date">Follow Up Date</th>
+                        <th class="w-[120px]" data-column="target_date" data-type="date">Target Date</th>
                         <th class="w-[120px]" data-column="follow_up_type">Type</th>
                         <th class="w-[100px]" data-column="status">Status</th>
                         <th class="w-[120px]" data-column="creator.name">Created By</th>
@@ -70,6 +71,7 @@
                         <td>{{ $followUp->invoice->invoice_number ?? 'N/A' }}</td>
                         <td>{{ $followUp->invoice->customer->name ?? 'N/A' }}</td>
                         <td>{{ $followUp->follow_up_date ? \Carbon\Carbon::parse($followUp->follow_up_date)->format('d/M/Y') : 'N/A' }}</td>
+                        <td>{{ $followUp->target_date ? $followUp->target_date->format('d/M/Y') : '-' }}</td>
                         <td>{{ $followUp->history_type_label }}</td>
                         <td>
                             @if($followUp->status == 'pending')
@@ -103,7 +105,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="10" class="p-8 text-center">
+                        <td colspan="11" class="p-8 text-center">
                             <p class="text-lg font-inter text-center text-[#666]">No follow ups found</p>
                         </td>
                     </tr>
@@ -339,9 +341,9 @@ function openEditModal(id) {
                         <input type="date" name="follow_up_date" class="form-control" required>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Tipe *</label>
-                        <select name="follow_up_type" class="form-control" required>
-                            <option value="">Pilih Tipe</option>
+                        <label class="form-label">Tipe</label>
+                        <select name="follow_up_type" class="form-control">
+                            <option value="">-</option>
                             <option value="email">Email</option>
                             <option value="phone">Telepon</option>
                             <option value="visit">Kunjungan</option>
@@ -381,6 +383,7 @@ function openEditModal(id) {
                 <div class="flex justify-center gap-6">
                     <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
                     <button type="button" class="btn btn-primary" onclick="submitEditForm()">Perbarui Follow Up</button>
+                    <button type="button" class="btn btn-success" onclick="processFollowUp(${data.id})">Proses</button>
                 </div>
             `;
             
@@ -405,6 +408,27 @@ function openEditModal(id) {
             console.error('Error loading follow up data:', error);
             showErrorDialog('Gagal', 'Gagal memuat data follow up.');
         });
+}
+
+// Tim 8 Des 2026: "Proses" = follow up selesai dan tercatat di Activities invoice.
+function processFollowUp(id) {
+    fetch(@json(route('finance.invoice-follow-ups.process', '__ID__')).replace('__ID__', id), {
+        method: 'POST',
+        headers: {
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json',
+        },
+    })
+    .then(response => response.json().then(data => ({ ok: response.ok, data })))
+    .then(({ ok, data }) => {
+        if (!ok || !data.success) {
+            throw new Error(data.message || 'Gagal memproses follow up');
+        }
+        closeModal();
+        location.reload();
+    })
+    .catch(error => showErrorDialog('Gagal', error.message));
 }
 
 function submitCreateForm() {

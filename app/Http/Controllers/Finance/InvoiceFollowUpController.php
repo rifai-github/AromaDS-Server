@@ -34,7 +34,9 @@ class InvoiceFollowUpController extends Controller
     {
         $customerSearch = trim((string) $request->input('customer'));
         $invoiceSearch = trim((string) $request->input('invoice_number'));
-        $hasSearch = $customerSearch !== '' || $invoiceSearch !== '';
+        // Tim 8 Des 2026: "Umur Invoice" = tampilkan invoice yang umurnya >= N hari.
+        $minAge = max(0, (int) $request->input('min_age'));
+        $hasSearch = $customerSearch !== '' || $invoiceSearch !== '' || $minAge > 0;
 
         $groups = collect();
         $invoiceChoices = [];
@@ -63,6 +65,11 @@ class InvoiceFollowUpController extends Controller
 
             if ($invoiceSearch !== '') {
                 $query->where('invoice_number', 'like', '%'.$invoiceSearch.'%');
+            }
+
+            if ($minAge > 0) {
+                // Sama dengan Invoice::agingStartDate(): dari Diterima Pada, selain itu Invoice Date.
+                $query->whereRaw('COALESCE(DATE(pada), invoice_date) <= ?', [now()->startOfDay()->subDays($minAge)->toDateString()]);
             }
 
             // Hirarki data sama dengan daftar invoice: invoice milik user yang boleh dilihat atau
@@ -94,7 +101,7 @@ class InvoiceFollowUpController extends Controller
             || Auth::user()?->canPerform('invoice-follow-ups.create'));
 
         return view('finance.invoice-follow-ups.search', compact(
-            'customerSearch', 'invoiceSearch', 'hasSearch', 'groups', 'invoiceChoices', 'truncated', 'feedbackOptions', 'canCreateFollowUp',
+            'customerSearch', 'invoiceSearch', 'minAge', 'hasSearch', 'groups', 'invoiceChoices', 'truncated', 'feedbackOptions', 'canCreateFollowUp',
             'outstandingTotal'
         ));
     }
@@ -475,7 +482,8 @@ class InvoiceFollowUpController extends Controller
         $validator = Validator::make($request->all(), [
             'invoice_id' => 'required|exists:invoices,id',
             'follow_up_date' => 'required|date',
-            'follow_up_type' => 'required|in:email,phone,visit,letter',
+            // Follow up dari form baru (Catatan #30) tidak punya Tipe; dulu tak bisa di-edit.
+            'follow_up_type' => 'nullable|in:email,phone,visit,letter',
             'notes' => 'required|string',
             'status' => 'required|in:pending,completed,cancelled',
         ]);
@@ -499,7 +507,7 @@ class InvoiceFollowUpController extends Controller
             $followUp->update([
                 'invoice_id' => $request->invoice_id,
                 'follow_up_date' => $request->follow_up_date,
-                'follow_up_type' => $request->follow_up_type,
+                'follow_up_type' => $request->filled('follow_up_type') ? $request->follow_up_type : null,
                 'notes' => $request->notes,
                 'status' => $request->status,
                 'updated_by' => auth()->id(),
@@ -720,6 +728,22 @@ class InvoiceFollowUpController extends Controller
                 ->with('error', 'Error creating invoice follow up: ' . $e->getMessage())
                 ->withInput();
         }
+    }
+
+    /**
+     * Tim 8 Des 2026: tombol "Proses" di modal edit = follow up selesai, tercatat di Activities invoice.
+     */
+    public function process($id)
+    {
+        $followUp = InvoiceFollowUp::findOrFail($id);
+        $followUp->update(['status' => 'completed', 'updated_by' => auth()->id()]);
+        $followUp->invoice?->logActivity(
+            'updated',
+            "Invoice follow up diproses (selesai)\n".$this->formatFollowUpLogNotes($followUp->refresh()),
+            auth()->id()
+        );
+
+        return response()->json(['success' => true, 'message' => 'Follow up diproses: status Selesai.']);
     }
 
     private function formatFollowUpLogNotes(InvoiceFollowUp $followUp): string

@@ -359,4 +359,42 @@ class InvoiceFollowUpSearchTest extends TestCase
         $this->assertStringContainsString("Route::get('invoice-follow-ups-history', [InvoiceFollowUpController::class, 'history'])", $routes);
         $this->assertStringContainsString("route('finance.invoice-follow-ups.index')", $sidebar);
     }
+
+    public function test_min_age_filter_keeps_invoices_at_least_that_old(): void
+    {
+        // Tim 8 Des 2026: "Umur Invoice" >= N hari, dihitung dari Diterima Pada atau Invoice Date.
+        Carbon::setTestNow('2026-12-06 10:00:00');
+        DB::table('users')->insert(['id' => 1, 'name' => 'Admin', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('roles')->insert(['id' => 1, 'name' => 'Admin', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('user_roles')->insert(['user_id' => 1, 'role_id' => 1]);
+        $this->actingAs(User::findOrFail(1));
+        DB::table('customers')->insert(['id' => 1, 'name' => 'PT Umur', 'created_at' => now(), 'updated_at' => now()]);
+
+        $old = $this->invoice(['invoice_number' => 'INV-OLD', 'customer_id' => 1, 'invoice_date' => '2026-10-01']);
+        $this->invoice(['invoice_number' => 'INV-RECEIVED-LATE', 'customer_id' => 1, 'invoice_date' => '2026-09-01', 'pada' => '2026-11-20 08:00:00']);
+        $this->invoice(['invoice_number' => 'INV-NEW', 'customer_id' => 1, 'invoice_date' => '2026-11-30']);
+
+        $data = app(InvoiceFollowUpController::class)
+            ->index(Request::create('/finance/invoice-follow-ups', 'GET', ['min_age' => 60]))
+            ->getData();
+
+        $this->assertTrue($data['hasSearch']);
+        $this->assertSame([$old], collect($data['groups'])->flatMap(fn ($group) => $group['invoices']->pluck('invoice.id'))->all());
+    }
+
+    public function test_process_marks_follow_up_completed(): void
+    {
+        DB::table('users')->insert(['id' => 1, 'name' => 'Admin', 'created_at' => now(), 'updated_at' => now()]);
+        $this->actingAs(User::findOrFail(1));
+        $invoiceId = $this->invoice(['invoice_number' => 'INV-P']);
+        $followUpId = DB::table('invoice_follow_ups')->insertGetId([
+            'invoice_id' => $invoiceId, 'follow_up_date' => '2026-12-01', 'notes' => 'telepon', 'status' => 'pending',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $response = app(InvoiceFollowUpController::class)->process($followUpId);
+
+        $this->assertTrue($response->getData(true)['success']);
+        $this->assertSame('completed', DB::table('invoice_follow_ups')->where('id', $followUpId)->value('status'));
+    }
 }

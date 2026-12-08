@@ -22,14 +22,22 @@
       data-store-url="{{ route('finance.invoice-follow-ups.store-for-invoice', '__INVOICE__') }}"
       data-success-mode="{{ $successMode }}">
     @if($invoiceChoices !== null)
+        {{-- Tim 8 Des 2026: semua invoice hasil pencarian tampil sebagai centang; simpan = satu
+             follow up per invoice yang dicentang. --}}
         <div class="mb-3">
-            <label class="form-label fw-bold" for="{{ $formId }}-invoice">Invoice <span class="text-danger">*</span></label>
-            <select id="{{ $formId }}-invoice" name="invoice_id" class="form-select js-follow-up-invoice" required>
-                <option value="">-- Pilih Invoice --</option>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="form-label fw-bold mb-0">Invoice <span class="text-danger">*</span></span>
+                <label class="small mb-0"><input type="checkbox" class="form-check-input me-1 js-follow-up-invoice-all"> Pilih semua</label>
+            </div>
+            <div class="border rounded p-2" style="max-height: 240px; overflow-y: auto;">
                 @foreach($invoiceChoices as $choice)
-                    <option value="{{ $choice['id'] }}" data-received-by="{{ $choice['received_by'] ?? '' }}">{{ $choice['label'] }}</option>
+                    <div class="form-check">
+                        <input type="checkbox" class="form-check-input js-follow-up-invoice-check" id="{{ $formId }}-invoice-{{ $choice['id'] }}"
+                               value="{{ $choice['id'] }}" data-received-by="{{ $choice['received_by'] ?? '' }}">
+                        <label class="form-check-label" for="{{ $formId }}-invoice-{{ $choice['id'] }}">{{ $choice['label'] }}</label>
+                    </div>
                 @endforeach
-            </select>
+            </div>
         </div>
     @else
         <input type="hidden" name="invoice_id" value="{{ $invoice->id }}">
@@ -118,14 +126,21 @@
     }
 
     document.addEventListener('change', function (event) {
-        const select = event.target.closest('.js-invoice-follow-up-form .js-follow-up-invoice');
-        if (!select) {
+        const form = event.target.closest('.js-invoice-follow-up-form');
+        if (!form) {
             return;
         }
-        const option = select.options[select.selectedIndex];
-        const receivedBy = select.form.querySelector('.js-follow-up-received-by');
-        if (receivedBy) {
-            receivedBy.value = option ? (option.getAttribute('data-received-by') || '') : '';
+        if (event.target.classList.contains('js-follow-up-invoice-all')) {
+            form.querySelectorAll('.js-follow-up-invoice-check').forEach(function (box) { box.checked = event.target.checked; });
+        }
+        if (!event.target.classList.contains('js-follow-up-invoice-check') && !event.target.classList.contains('js-follow-up-invoice-all')) {
+            return;
+        }
+        // Diterima Oleh hanya diisi otomatis bila tepat satu invoice dicentang.
+        const checked = form.querySelectorAll('.js-follow-up-invoice-check:checked');
+        const receivedBy = form.querySelector('.js-follow-up-received-by');
+        if (receivedBy && checked.length === 1) {
+            receivedBy.value = checked[0].getAttribute('data-received-by') || '';
         }
     });
 
@@ -146,8 +161,11 @@
         errorBox.classList.add('d-none');
         errorBox.textContent = '';
 
-        const invoiceId = (form.querySelector('[name="invoice_id"]') || {}).value;
-        if (!invoiceId) {
+        const checks = form.querySelectorAll('.js-follow-up-invoice-check');
+        const invoiceIds = checks.length
+            ? Array.from(checks).filter(function (box) { return box.checked; }).map(function (box) { return box.value; })
+            : [(form.querySelector('[name="invoice_id"]') || {}).value].filter(Boolean);
+        if (!invoiceIds.length) {
             errorBox.textContent = 'Pilih invoice yang akan di-follow up.';
             errorBox.classList.remove('d-none');
             return;
@@ -160,20 +178,27 @@
         }
 
         const tokenMeta = document.querySelector('meta[name="csrf-token"]');
-        fetch(form.getAttribute('data-store-url').replace('__INVOICE__', encodeURIComponent(invoiceId)), {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': tokenMeta ? tokenMeta.getAttribute('content') : ''
-            },
-            body: new FormData(form)
-        })
-            .then(function (response) {
+        const postOne = function (invoiceId) {
+            return fetch(form.getAttribute('data-store-url').replace('__INVOICE__', encodeURIComponent(invoiceId)), {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': tokenMeta ? tokenMeta.getAttribute('content') : ''
+                },
+                body: new FormData(form)
+            }).then(function (response) {
                 return response.json().catch(function () { return {}; }).then(function (data) {
                     return { ok: response.ok, data: data };
                 });
-            })
+            });
+        };
+        // Berurutan: berhenti di invoice pertama yang gagal, yang sudah tersimpan tetap tersimpan.
+        invoiceIds.reduce(function (chain, invoiceId) {
+            return chain.then(function (previous) {
+                return previous && (!previous.ok || !previous.data.success) ? previous : postOne(invoiceId);
+            });
+        }, Promise.resolve(null))
             .then(function (result) {
                 if (!result.ok || !result.data.success) {
                     const errors = result.data.errors ? Object.values(result.data.errors).flat() : [];
