@@ -2336,18 +2336,7 @@ $(document).ready(function() {
             $('#new_building_fax').val(buildingData.fax);
             
             // Auto-fill location data
-            if (buildingData.province_id) {
-                $('#master_building_province').val(buildingData.province_id).trigger('change');
-            }
-            if (buildingData.city_id) {
-                $('#master_building_city').val(buildingData.city_id).trigger('change');
-            }
-            if (buildingData.district_id) {
-                $('#master_building_district').val(buildingData.district_id).trigger('change');
-            }
-            if (buildingData.subdistrict_id) {
-                $('#master_building_subdistrict').val(buildingData.subdistrict_id).trigger('change');
-            }
+            setPendingBuildingLocation(buildingData);
             if (buildingData.kode_pos) {
                 $('#master_building_postal_code').val(buildingData.kode_pos);
             }
@@ -2388,18 +2377,7 @@ $(document).ready(function() {
         $('#new_building_fax').val(building.fax || '');
         
         // Auto-fill location data if available
-        if (building.province_id) {
-            $('#master_building_province').val(building.province_id).trigger('change');
-        }
-        if (building.city_id) {
-            $('#master_building_city').val(building.city_id).trigger('change');
-        }
-        if (building.district_id) {
-            $('#master_building_district').val(building.district_id).trigger('change');
-        }
-        if (building.subdistrict_id) {
-            $('#master_building_subdistrict').val(building.subdistrict_id).trigger('change');
-        }
+        setPendingBuildingLocation(building);
         if (building.kode_pos) {
             $('#master_building_postal_code').val(building.kode_pos);
         }
@@ -2828,6 +2806,34 @@ $(document).on('click', '#masterBuildingModal .btn-secondary', function(e) {
 // Master Building Modal - ESC key handler disabled
 // Modal hanya bisa ditutup dengan tombol X atau Cancel
 
+// Tim 8 Des 2026 (survey RAS EYE OPTIK, Serang): saat gedung dipilih, Kota/Kecamatan/Kelurahan
+// dulu diisi SEBELUM daftarnya selesai dimuat (AJAX setelah Provinsi berubah), sehingga nilainya
+// kosong dan simpan survey ditolak "Data lokasi building belum lengkap" walau ringkasan
+// menampilkan kotanya. Nilai yang menunggu disimpan di sini dan dipasang setelah opsinya ada.
+window.pendingBuildingLocation = window.pendingBuildingLocation || {};
+
+function setPendingBuildingLocation(location) {
+    window.pendingBuildingLocation = {
+        city: location.city_id || null,
+        district: location.district_id || null,
+        subdistrict: location.subdistrict_id || null,
+    };
+    if (location.province_id) {
+        $('#master_building_province').val(location.province_id).trigger('change');
+    }
+}
+
+function applyPendingBuildingLocation(key, select) {
+    const value = window.pendingBuildingLocation[key];
+    if (!value) {
+        return;
+    }
+    window.pendingBuildingLocation[key] = null;
+    if (select.find('option[value="' + value + '"]').length) {
+        select.val(String(value)).trigger('change');
+    }
+}
+
 // Handler functions for cascade dropdowns
 function handleProvinceChange(provinceId) {
     console.log('handleProvinceChange called with:', provinceId);
@@ -2890,6 +2896,7 @@ function handleProvinceChange(provinceId) {
                             handleCityChange(cityId);
                         }
                     });
+                    applyPendingBuildingLocation('city', citySelect);
                 } else {
                     console.warn('No cities found');
                     citySelect.append('<option value="" disabled>No cities found</option>');
@@ -2970,6 +2977,7 @@ function handleCityChange(cityId) {
                             handleDistrictChange(districtId);
                         }
                     });
+                    applyPendingBuildingLocation('district', districtSelect);
                 } else {
                     districtSelect.append('<option value="" disabled>No districts found</option>');
                 }
@@ -3053,6 +3061,7 @@ function handleDistrictChange(districtId) {
                             }
                         }
                     });
+                    applyPendingBuildingLocation('subdistrict', subdistrictSelect);
                 } else {
                     subdistrictSelect.append('<option value="" disabled>No subdistricts found</option>');
                 }
