@@ -1150,9 +1150,12 @@ class QuotationWizardController extends Controller
                 return response()->json($surveyCustomerError, 422);
             }
 
+            // Tim 8 Des 2026 (LPG-SQ/26-12/0001 revisi 1): SQ yang sedang diedit (dan revisinya)
+            // bukan "SQ renewal lain"; tanpa pengecualian ini edit SQ renewal selalu ditolak.
             $this->ensureRenewalSourceCanProceed(
                 $request->get('quotation_type'),
-                $request->get('existing_contract_id')
+                $request->get('existing_contract_id'),
+                $quotation->id
             );
             $this->ensureRenewalSourceMatchesSelection($request);
             $this->ensureAdditionalRenewalSourcesCanProceed($request);

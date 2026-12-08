@@ -374,6 +374,24 @@ class RenewalMultiContractTest extends TestCase
         $this->assertSame([1, 3], Quotation::findOrFail(50)->renewalSourceContractIds());
     }
 
+    /** Tim 8 Des 2026 (LPG-SQ/26-12/0001): revisi 1 draft tidak terhalang revisi 0 yang Approved. */
+    public function test_other_revisions_of_the_same_sq_do_not_block_editing_a_renewal_revision(): void
+    {
+        $this->contract(1, 'CA-A');
+        DB::table('quotations')->insert([
+            ['id' => 60, 'quotation_number' => 'LPG-SQ/26-12/0001', 'quotation_type' => 'renewal', 'existing_contract_id' => 1, 'status' => 'approved'],
+            ['id' => 61, 'quotation_number' => 'LPG-SQ/26-12/0001', 'quotation_type' => 'renewal', 'existing_contract_id' => 1, 'status' => 'draft'],
+        ]);
+        $contract = Contract::findOrFail(1);
+
+        $this->assertNull($contract->getRenewalAlreadyInProgressBlockReason(null, 61));
+        $this->assertNull($contract->getRenewalAlreadyInProgressBlockReason(null, 60));
+        // SQ renewal baru (tanpa pengecualian) dan SQ dengan nomor lain tetap terhalang.
+        $this->assertNotNull($contract->getRenewalAlreadyInProgressBlockReason());
+        DB::table('quotations')->insert(['id' => 62, 'quotation_number' => 'LPG-SQ/26-12/0002', 'quotation_type' => 'renewal', 'existing_contract_id' => 1, 'status' => 'draft']);
+        $this->assertNotNull($contract->getRenewalAlreadyInProgressBlockReason(null, 62));
+    }
+
     public function test_non_renewal_quotation_clears_renewal_sources(): void
     {
         $this->contract(1, 'CA-A');

@@ -1252,7 +1252,17 @@ class Contract extends Model
                 'expired',
                 'lost',
             ])
-            ->when($exceptQuotationId, fn ($query) => $query->whereKeyNot($exceptQuotationId))
+            ->when($exceptQuotationId, function ($query) use ($exceptQuotationId) {
+                $query->whereKeyNot($exceptQuotationId);
+
+                // Tim 8 Des 2026 (LPG-SQ/26-12/0001): revisi lain dari SQ yang sama (mis. revisi 0
+                // yang sudah Approved saat revisi 1 diedit) adalah SQ yang sama, bukan SQ renewal lain.
+                $quotationNumber = Quotation::withTrashed()->whereKey($exceptQuotationId)->value('quotation_number');
+                if (filled($quotationNumber)) {
+                    $query->where(fn ($number) => $number->whereNull('quotation_number')
+                        ->orWhere('quotation_number', '!=', $quotationNumber));
+                }
+            })
             ->exists();
     }
 
