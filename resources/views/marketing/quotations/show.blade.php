@@ -195,6 +195,8 @@
                                 <span class="badge bg-secondary">Cancelled</span>
                             @elseif($quotation->status === 'expired')
                                 <span class="badge bg-secondary">Expired</span>
+                            @elseif($quotation->status === 'revised')
+                                <span class="badge bg-secondary">Revised</span>
                             @endif
                             @endif
                         </div>
@@ -263,6 +265,7 @@
                                                     'rejected' => 'danger',
                                                     'cancelled' => 'secondary',
                                                     'expired' => 'secondary',
+                                                    'revised' => 'secondary',
                                                     default => 'info'
                                                 };
                                             @endphp

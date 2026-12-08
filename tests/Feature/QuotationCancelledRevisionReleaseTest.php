@@ -105,6 +105,23 @@ class QuotationCancelledRevisionReleaseTest extends TestCase
         $this->assertTrue((bool) DB::table('quotations')->where('id', $rev3->id)->value('is_latest_revision'));
     }
 
+    /** Pak Hengky 8 Des 2026: SQ yang direvisi jadi "revised"; revisinya dihapus -> kembali approved. */
+    public function test_revised_sq_gets_revised_status_and_returns_to_approved_when_the_revision_is_deleted(): void
+    {
+        $this->cancelRevisionTwo();
+
+        $rev3 = Quotation::findOrFail(29181)->copyAsRevision();
+        $this->assertSame(Quotation::STATUS_REVISED, DB::table('quotations')->where('id', 29181)->value('status'));
+        $this->assertSame('Revised', Quotation::findOrFail(29181)->status_text);
+
+        $rev3->update(['status' => 'cancelled']);
+        $rev3->releaseLatestRevisionAfterCancel();
+
+        $this->assertSame('approved', DB::table('quotations')->where('id', 29181)->value('status'));
+        $this->assertTrue((bool) DB::table('quotations')->where('id', 29181)->value('is_latest_revision'));
+        $this->assertSame([29181], Quotation::usable()->pluck('id')->all());
+    }
+
     public function test_cancelling_an_older_draft_leaves_flags_alone(): void
     {
         DB::table('quotations')->insert(['id' => 1, 'quotation_number' => 'X/1', 'revision_number' => 0, 'status' => 'draft', 'is_latest_revision' => false]);

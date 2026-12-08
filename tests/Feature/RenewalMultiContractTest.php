@@ -379,7 +379,7 @@ class RenewalMultiContractTest extends TestCase
     {
         $this->contract(1, 'CA-A');
         DB::table('quotations')->insert([
-            ['id' => 60, 'quotation_number' => 'LPG-SQ/26-12/0001', 'quotation_type' => 'renewal', 'existing_contract_id' => 1, 'status' => 'approved'],
+            ['id' => 60, 'quotation_number' => 'LPG-SQ/26-12/0001', 'quotation_type' => 'renewal', 'existing_contract_id' => 1, 'status' => 'approved'], // data lama: belum "revised"
             ['id' => 61, 'quotation_number' => 'LPG-SQ/26-12/0001', 'quotation_type' => 'renewal', 'existing_contract_id' => 1, 'status' => 'draft'],
         ]);
         $contract = Contract::findOrFail(1);

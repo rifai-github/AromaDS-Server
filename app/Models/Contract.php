@@ -1251,6 +1251,7 @@ class Contract extends Model
                 'rejected',
                 'expired',
                 'lost',
+                \App\Models\Quotation::STATUS_REVISED,
             ])
             ->when($exceptQuotationId, function ($query) use ($exceptQuotationId) {
                 $query->whereKeyNot($exceptQuotationId);
@@ -1293,7 +1294,7 @@ class Contract extends Model
             return [];
         }
 
-        $inactiveStatuses = ['cancelled', 'canceled', 'rejected', 'expired', 'lost'];
+        $inactiveStatuses = ['cancelled', 'canceled', 'rejected', 'expired', 'lost', Quotation::STATUS_REVISED];
         $hasRenewalSources = Quotation::renewalSourcesTableExists();
 
         return $ids->chunk(1000)

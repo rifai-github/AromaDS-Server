@@ -499,7 +499,11 @@ class Quotation extends Model
             ->orderByDesc('revision_number')
             ->first();
 
-        $previous?->update(['is_latest_revision' => true]);
+        $previous?->update(array_filter([
+            'is_latest_revision' => true,
+            // Pak Hengky 8 Des 2026: revisi yang dihapus -> SQ sebelumnya kembali Approved.
+            'status' => $previous->status === self::STATUS_REVISED ? 'approved' : null,
+        ], fn ($value) => $value !== null));
     }
 
     // Accessors
@@ -514,6 +518,7 @@ class Quotation extends Model
             'rejected' => 'Ditolak',
             'cancelled' => 'Dibatalkan',
             'expired' => 'Kadaluarsa',
+            'revised' => 'Revised',
             'contract' => 'Contract'
         ];
 
@@ -699,6 +704,12 @@ class Quotation extends Model
     }
 
     /**
+     * Pak Hengky 8 Des 2026: SQ Approved yang direvisi berstatus "revised" (bukan lagi approved),
+     * dan kembali ke approved bila revisi penggantinya dihapus.
+     */
+    public const STATUS_REVISED = 'revised';
+
+    /**
      * Copy this quotation as a new draft revision.
      * - Keeps the same quotation_number
      * - Increments revision_number
@@ -709,7 +720,10 @@ class Quotation extends Model
     {
         return \DB::transaction(function () {
             // Mark current (and any stale sibling) as not latest
-            $this->update(['is_latest_revision' => false]);
+            $this->update([
+                'is_latest_revision' => false,
+                'status' => $this->status === 'approved' ? self::STATUS_REVISED : $this->status,
+            ]);
             static::withTrashed()
                 ->where('quotation_number', $this->quotation_number)
                 ->where('id', '!=', $this->id)

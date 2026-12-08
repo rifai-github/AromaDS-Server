@@ -1452,6 +1452,7 @@
                                     'contract' => 'background-color: #dbeafe; color: #1e40af;',
                                     'sent' => 'background-color: #dbeafe; color: #1e40af;',
                                     'expired' => 'background-color: #f3f4f6; color: #374151;',
+                                    'revised' => 'background-color: #f3f4f6; color: #374151;',
                                     'waiting_for_approval' => 'background-color: #ffedd5; color: #c2410c;',
                                     'pending' => 'background-color: #ffedd5; color: #c2410c;',
                                     'draft' => 'background-color: #e5e7eb; color: #4b5563;',
@@ -2241,6 +2242,7 @@ function openViewModal(id) {
                                           data.status === 'sent' ? 'Sent' :
                                           data.status === 'accepted' ? 'Accepted' :
                                           data.status === 'expired' ? 'Expired' :
+                                          data.status === 'revised' ? 'Revised' :
                                           data.status || 'N/A'}
                                     </span>
                                 </div>
