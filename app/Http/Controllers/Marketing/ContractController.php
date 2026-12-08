@@ -615,14 +615,19 @@ class ContractController extends Controller
 
         $fileTypes = $fileTypes ? $fileTypes->optionDetails : collect();
 
+        // Habitat 8 Des 2026: kontrak import Catalyst tak punya ppn_code. Tampilkan kode yang
+        // benar-benar dipakai invoice (Customer Tax -> customer -> '01', InvoiceTaxResolver).
+        $effectivePpnCode = $contract->ppn_code
+            ?: app(\App\Services\Finance\InvoiceTaxResolver::class)->resolve($contract->customer)['tax_code'];
+
         // Pilihan Kode PPN diambil dari master Kode Pajak. Kode yang sudah dipakai
         // kontrak ini tetap ikut walau sudah dinonaktifkan, supaya nilainya tidak hilang saat edit.
         $financeTaxCodes = FinanceTaxCode::query()
-            ->where(function ($query) use ($contract) {
+            ->where(function ($query) use ($effectivePpnCode) {
                 $query->where('is_active', true);
 
-                if ($contract->ppn_code) {
-                    $query->orWhere('code', $contract->ppn_code);
+                if ($effectivePpnCode) {
+                    $query->orWhere('code', $effectivePpnCode);
                 }
             })
             ->orderBy('sort_order')
@@ -630,7 +635,7 @@ class ContractController extends Controller
             ->get();
 
         // Return view for regular requests
-        return view('marketing.contracts.show', compact('contract', 'fileTypes', 'financeTaxCodes'));
+        return view('marketing.contracts.show', compact('contract', 'fileTypes', 'financeTaxCodes', 'effectivePpnCode'));
     }
 
     public function edit(Contract $contract)

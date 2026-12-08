@@ -1035,7 +1035,7 @@
                                      <div class="col-md-6 mb-3">
                                          <div class="contract-field">
                                              <div class="contract-field-label">Kode PPN</div>
-                                             <div class="contract-field-value">{{ $contract->ppn_code ?? '-' }}</div>
+                                             <div class="contract-field-value">{{ ($effectivePpnCode ?? $contract->ppn_code) ?: '-' }}@if (! $contract->ppn_code && ($effectivePpnCode ?? null)) <small class="text-muted">(otomatis)</small>@endif</div>
                                          </div>
                                      </div>
                                     <div class="col-md-6 mb-3">
@@ -1112,7 +1112,7 @@
                                              <select name="ppn_code" id="editPpnCode" class="form-control" {{ $additionalInfoPosted ? 'disabled' : 'required' }}>
                                                  <option value="">Pilih Kode Transaksi PPN...</option>
                                                  @foreach(($financeTaxCodes ?? collect()) as $taxCode)
-                                                     <option value="{{ $taxCode->code }}" title="{{ $taxCode->fullLabel() }}" {{ $contract->ppn_code == $taxCode->code ? 'selected' : '' }}>{{ $taxCode->optionLabel() }}</option>
+                                                     <option value="{{ $taxCode->code }}" title="{{ $taxCode->fullLabel() }}" {{ (($effectivePpnCode ?? $contract->ppn_code) == $taxCode->code) ? 'selected' : '' }}>{{ $taxCode->optionLabel() }}</option>
                                                  @endforeach
                                              </select>
                                              @if($additionalInfoPosted)

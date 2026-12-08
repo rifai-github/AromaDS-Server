@@ -430,18 +430,29 @@
                                     @php
                                         // UAT 24 Nov 2026: snapshot saat invoice terbit, bukan master Customer Tax.
                                         $taxSetting = null;
+                                        // Habitat 8 Des 2026: satu "Identitas Pajak" = nomor + jenisnya (NPWP/KTP/KITAS),
+                                        // jenis diambil dari Tipe Pajak billing group bila nomornya cocok.
+                                        $identityGroup = $invoice->billingGroup ?? $invoice->contract?->billingGroup;
+                                        $digitsOf = fn ($v) => preg_replace('/\D/', '', (string) $v);
+                                        $identityTypes = [];
+                                        $groupNumbers = explode(',', (string) ($identityGroup->tax_number ?? ''));
+                                        foreach (explode(',', (string) ($identityGroup->tax_type ?? '')) as $i => $type) {
+                                            if (trim($type) !== '' && $digitsOf($groupNumbers[$i] ?? '') !== '') {
+                                                $identityTypes[$digitsOf($groupNumbers[$i])] = strtoupper(trim($type));
+                                            }
+                                        }
+                                        $taxIdentities = collect([[$invoice->npwp_number, 'NPWP'], [$invoice->nik_number, 'KTP']])
+                                            ->filter(fn ($row) => filled($row[0]))
+                                            ->map(fn ($row) => trim($row[0]).' ('.($identityTypes[$digitsOf($row[0])] ?? $row[1]).')')
+                                            ->unique();
                                     @endphp
                                     <div class="invoice-field">
-                                        <div class="invoice-field-label">NPWP</div>
-                                        <div class="invoice-field-value">{{ $invoice->npwp_number ?: '-' }}</div>
+                                        <div class="invoice-field-label">Identitas Pajak</div>
+                                        <div class="invoice-field-value">{!! $taxIdentities->map(fn ($v) => e($v))->implode('<br>') ?: '-' !!}</div>
                                     </div>
                                     <div class="invoice-field">
                                         <div class="invoice-field-label">Tax Address</div>
                                         <div class="invoice-field-value">{{ $invoice->tax_address ?: '-' }}</div>
-                                    </div>
-                                    <div class="invoice-field">
-                                        <div class="invoice-field-label">NIK</div>
-                                        <div class="invoice-field-value">{{ $invoice->nik_number ?: '-' }}</div>
                                     </div>
                                 </div>
                             </div>
