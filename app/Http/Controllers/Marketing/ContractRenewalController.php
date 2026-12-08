@@ -309,6 +309,9 @@ class ContractRenewalController extends Controller
             $branchId = $request->filled('branch_id') ? (int) $request->integer('branch_id') : null;
             $search = trim((string) ($request->input('q') ?? ''));
             $limit = max(1, min((int) $request->input('limit', self::ELIGIBLE_CONTRACTS_PAGE_SIZE), 100));
+            // Tim 8 Des 2026 (ADS-SQ/26-12/0005 rev 1): SQ yang sedang diedit/direvisi tidak membuat
+            // kontraknya sendiri hilang dari pencarian ("Contract tidak ditemukan").
+            $exceptQuotationId = $request->filled('except_quotation_id') ? (int) $request->integer('except_quotation_id') : null;
 
             $query = Contract::query()
                 ->with(['customer:id,name'])
@@ -398,15 +401,15 @@ class ContractRenewalController extends Controller
 
                 if (($includeId && $contract->id == $includeId)
                     || (! in_array((int) $contract->id, $changeRentalBusyIds, true)
-                        && $contract->getRenewalAlreadyInProgressBlockReason() === null)) {
+                        && $contract->getRenewalAlreadyInProgressBlockReason(null, $exceptQuotationId) === null)) {
                     $eligible->push($contract);
                 }
             }
 
             $contracts = $eligible
                 ->values()
-                ->map(function ($contract) use ($includeId) {
-                    $blockReason = $contract->getRenewalBlockReason();
+                ->map(function ($contract) use ($includeId, $exceptQuotationId) {
+                    $blockReason = $contract->getRenewalBlockReason(null, $exceptQuotationId);
                 // Calculate remaining duration string
                 $endDate = \Carbon\Carbon::parse($contract->end_date);
                 $now = now();

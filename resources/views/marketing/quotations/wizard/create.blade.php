@@ -2237,7 +2237,9 @@ $(document).ready(function() {
                     return {
                         q: params.term || '',
                         branch_id: getCurrentBranchId(),
-                        marketing_id: $('#marketing_id').val()
+                        marketing_id: $('#marketing_id').val(),
+                        // Tim 8 Des 2026: saat edit/revisi, SQ ini sendiri tidak menyembunyikan kontraknya.
+                        except_quotation_id: @json(isset($quotation) ? $quotation->id : null)
                     };
                 },
                 processResults: function (response) {
@@ -2491,6 +2493,11 @@ $(document).ready(function() {
     // Marketing selection change handler
     $('#marketing_id').change(function() {
         const userId = $(this).val();
+        // Tim 8 Des 2026 (ADS-SQ/26-12/0005): marketing yang dipilih sendiri tidak ditimpa
+        // marketing kontrak lama saat kontrak renewal dipilih.
+        if (!window.isPopulatingData && !window.isRestoringData) {
+            window.marketingChosenByUser = true;
+        }
         loadUserBranches(userId);
     });
 
@@ -6597,11 +6604,13 @@ $(document).ready(function() {
                     window.isPopulatingData = true;
                     keepExistingContractSelection(data);
                     
-                    $('#marketing_id').val(data.marketing_id); // Don't trigger change yet, we'll call manually
+                    const chosenMarketing = $('#marketing_id').val();
+                    const renewalMarketing = (window.marketingChosenByUser && chosenMarketing) ? chosenMarketing : data.marketing_id;
+                    $('#marketing_id').val(renewalMarketing); // Don't trigger change yet, we'll call manually
                     if (data.branch_id) {
-                        loadUserBranches(data.marketing_id, data.branch_id, true);
+                        loadUserBranches(renewalMarketing, data.branch_id, true);
                     } else {
-                        loadUserBranches(data.marketing_id, null, true);
+                        loadUserBranches(renewalMarketing, null, true);
                     }
                     
 

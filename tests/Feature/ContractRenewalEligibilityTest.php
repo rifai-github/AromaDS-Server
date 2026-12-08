@@ -287,6 +287,34 @@ class ContractRenewalEligibilityTest extends TestCase
         $this->assertNotContains('SBY-CA/26-06/0001', collect($payload['data'])->pluck('contract_number')->all());
     }
 
+    /** Tim 8 Des 2026 (ADS-SQ/26-12/0005 rev 1): cari ulang kontrak saat merevisi SQ renewal-nya. */
+    public function test_search_while_editing_the_renewal_sq_still_finds_its_own_contract(): void
+    {
+        $contract = $this->createContract('ADS-AG/25-12/0080');
+        $this->createJob($contract, 'ADS-IR/25-12/0080', 'install', 'done_job', '2026-06-11');
+
+        foreach ([0 => 'revised', 1 => 'draft'] as $revision => $status) {
+            DB::table('quotations')->insert([
+                'quotation_number' => 'ADS-SQ/26-12/0005',
+                'quotation_type' => 'renewal',
+                'status' => $status,
+                'existing_contract_id' => $contract->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+        $draftId = (int) DB::table('quotations')->where('status', 'draft')->value('id');
+
+        $search = fn (array $params) => collect(app(ContractRenewalController::class)->getEligibleContracts(
+            Request::create('/marketing/contract-renewals/eligible-contracts', 'GET', ['q' => 'ADS-AG/25-12/0080'] + $params)
+        )->getData(true)['data'])->firstWhere('contract_number', 'ADS-AG/25-12/0080');
+
+        $this->assertNull($search([]), 'SQ renewal baru tetap tidak ditawari kontrak ini');
+        $found = $search(['except_quotation_id' => $draftId]);
+        $this->assertNotNull($found);
+        $this->assertTrue($found['eligible']);
+    }
+
     public function test_current_contract_can_still_be_included_for_edit_restore_mode(): void
     {
         $contract = $this->createContract('SBY-CA/26-06/0001');
