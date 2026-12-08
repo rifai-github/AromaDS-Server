@@ -1,0 +1,1455 @@
+--1 Nov sd akhir oktober
+--Drop Table P2611_261208_1815
+--SELECT 'P2611_'+format(GETDATE(),'yyMMdd_HHmm');
+DECLARE @Dari VARCHAR(8)='261101', @Sampai VARCHAR(8)='261130'
+
+SELECT Simpan.* INTO P2611_261208_1815 FROM (  --Simpan ke Table
+SELECT
+Data.EmpName
+, Data.CustName
+, Data.CustGroupName
+, Data.TransNmbr
+, Data.ContractType
+, Data.ContractPeriod
+, format(Data.TransDate,'dd-MMM-yyyy') AS TglKontrak
+, format(Data.TransDateEnd,'dd-MMM-yyyy') AS TglKontrakEnd
+, format(Data.TglS1,'dd-MMM-yyyy') AS TglS1
+, format(Data.Berakhir,'dd-MMM-yyyy') AS TglS1Berakhir
+, Data.BuildingName
+, Data.ProductName
+, Data.PriceForex
+, SUM(Data.QtyOnWall) AS QtyOnWall
+, sum(Data.QtyService) AS QtyService
+, CASE
+WHEN SUM(Data.QtyOnWall)<sum(Data.QtyService)
+THEN SUM(Data.QtyOnWall)
+ELSE sum(Data.QtyService)
+END AS PFQty
+, CASE
+WHEN SUM(Data.QtyOnWall)<sum(Data.QtyService)
+THEN SUM(Data.QtyOnWall)*Data.PriceForex
+ELSE sum(Data.QtyService)*Data.PriceForex
+END AS PFValue
+--, SUM(Data.QtyOnWall)*Data.PriceForex AS PFValueLama
+, Data.InternalMemo
+, Data.ContractNote
+, 'Active: ' AS Remark
+, CASE WHEN Data.PDFFile IS NULL THEN 'Belum' ELSE 'Sudah' END AS CAUpload
+, format(Data.LastService,'dd-MMM-yyyy') AS ServiceTerakhir
+, Data.BulanJalan
+, Data.TotalService
+, Data.TotalSuspend
+, cast(Data.BulanSuspend AS VARCHAR) AS BulanSuspend
+, format(Data.LastInvoice,'dd-MMM-yyyy') AS InvoiceTerakhir
+, Data.InvQty
+, Data.TermOfPaymentName AS InvToP
+, coalesce(Data.InvoiceValue,0) AS InvValue
+, coalesce(Data.InvRcv,0) AS InvRcv
+, coalesce(Data.InvoiceValue-Data.InvRcv,0) AS InvOuts
+, Data.CityName
+, Data.BuildingBranch
+, Data.ContractBranch
+, Data.DeptName
+, Data.RentalCategory
+, Data.CoJ
+, CONCAT('''',Data.Building) as KodeBuilding
+, Data.Product
+, SUM(Data.QtyInstall) AS QtyInstall
+, SUM(Data.Qty) AS Qty
+, SUM(Data.QtyFree) AS QtyFree
+, Data.EmpNumb
+, Data.fgActive AS EmpActive
+, Data.Service
+, Data.ServiceBedaSchedule
+, Data.Suspend
+, Data.Cancel
+FROM
+	(
+	--DECLARE @Dari VARCHAR(8)='261001', @Sampai VARCHAR(8)='261031'
+	SELECT
+	MKTContractHd.Branch AS ContractBranch
+	, MsDepartment.DeptName
+	, MsEmployee.EmpNumb
+	, MsEmployee.EmpName
+	, MsEmployee.FgActive
+	, MsCustomer.CustName
+	, MsCustGroup.CustGroupName
+	, MKTContractHd.TransNmbr
+	, MKTContractHd.ContractType
+	, MKTContractHd.CoJ
+	, MKTContractHd.ContractPeriod
+	, MKTContractHd.TransDate
+	, DATEADD(DAY,-1,DATEADD(month,MKTContractHd.ContractPeriod,MKTContractHd.TransDate)) AS TransDateEnd
+	, D.TglS1
+	, DATEADD(DAY,-1,DATEADD(month,MKTContractHd.ContractPeriod,D.TglS1)) AS Berakhir
+	, MsToP.TermOfPaymentName
+	, MsBuilding.Branch AS BuildingBranch
+	, MKTContractDt.Building
+	, MsBuilding.BuildingName
+	, MKTContractDt.FloorCode
+	, MsFloor.FloorName
+	, MKTContractDt.RoomCode
+	, MsRoom.RoomName
+	, MKTContractDt.Room
+	, MKTContractDt.Product
+	, MsProduct.ProductName
+	, MsProduct.RentalCategory
+	, MKTContractDt.QtyInstall
+	, MKTContractDt.Qty
+	, MKTContractDt.QtyFree
+	
+	, CASE
+	WHEN MKTContractHd.ContractType='new'
+	THEN 
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='install'
+		AND OWHD1.ContractNo=MKTContractHd.TransNmbr
+		AND OWHD1.Building=MKTContractDt.Building
+		AND OWDT1.Floor=MKTContractDt.FloorCode
+		AND OWDT1.Room=MKTContractDt.RoomCode
+		AND OWDT1.Location=MKTContractDt.Room
+		AND OWDT1.Rental=MKTContractDt.Product
+		AND OWHD1.BAPDate<=@Sampai
+		)
+		-
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='remove'
+		AND OWHD1.ContractNo=MKTContractHd.TransNmbr
+		AND OWHD1.Building=MKTContractDt.Building
+		AND OWDT1.Floor=MKTContractDt.FloorCode
+		AND OWDT1.Room=MKTContractDt.RoomCode
+		AND OWDT1.Location=MKTContractDt.Room
+		AND OWDT1.Rental=MKTContractDt.Product
+		AND OWHD1.BAPDate<=@Sampai
+		)
+	
+	ELSE 
+		MKTContractDt.QtyInstall
+		+
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='install'
+		AND OWHD1.ContractNo=MKTContractHd.TransNmbr
+		AND OWHD1.Building=MKTContractDt.Building
+		AND OWDT1.Floor=MKTContractDt.FloorCode
+		AND OWDT1.Room=MKTContractDt.RoomCode
+		AND OWDT1.Location=MKTContractDt.Room
+		AND OWDT1.Rental=MKTContractDt.Product
+		AND OWHD1.BAPDate<=@Sampai
+		)
+		-
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='remove'
+		AND OWHD1.ContractNo=MKTContractHd.TransNmbr
+		AND OWHD1.Building=MKTContractDt.Building
+		AND OWDT1.Floor=MKTContractDt.FloorCode
+		AND OWDT1.Room=MKTContractDt.RoomCode
+		AND OWDT1.Location=MKTContractDt.Room
+		AND OWDT1.Rental=MKTContractDt.Product
+		AND OWHD1.BAPDate<=@Sampai
+		)
+	END AS QtyOnWall
+	
+	, ISNULL((SELECT SUM(OPRJobReportDt.QtyDone)
+		FROM oprjobreportdt
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE 
+		OPRJobReportHd.FgActive='Y'
+		AND OPRJobReportHd.DoneBAP='Y'
+		AND OPRJobReportHd.Type='Service'
+		AND OPRJobReportDt.Reference NOT LIKE '%EXT%'
+		and OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportHd.BAPDate>=dateadd(DAY,-3,@Dari)
+		AND OPRJobReportHd.BAPDate<=dateadd(DAY,3,@Sampai)
+		),0) QtyService
+	
+	, MKTContractDt.PriceForex
+	
+	, (SELECT string_agg(OPRJobReportHd.jobno,',')
+		FROM OPRJobReportDt 
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type = 'service' --'service','Suspend','cancel','dpf'
+		AND OPRJobReportHd.BAPDate IS NOT null
+		AND OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportDt.QtyDone>0
+		AND OPRJobReportDt.Type IN ('s1','r','c')
+		AND OPRJobReportDt.ExpectedDate>=@Dari
+		AND OPRJobReportDt.ExpectedDate<=@Sampai
+	) AS Service
+
+	, (SELECT string_agg(OPRJobReportHd.jobno,',')
+		FROM OPRJobReportDt 
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type = 'service' --'service','Suspend','cancel','dpf'
+		AND OPRJobReportHd.BAPDate IS NOT null
+		AND OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportDt.QtyDone>0
+		AND OPRJobReportDt.Type IN ('s1','r','c')
+		AND OPRJobReportHd.BAPDate>=@Dari
+		AND OPRJobReportHd.BAPDate<=@Sampai
+	) AS ServiceBedaSchedule
+	
+	, (select string_agg(OPRJobReportHd.jobno,',')
+		FROM OPRJobReportDt 
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type = 'suspend' --'service','Suspend','cancel','dpf'
+		AND OPRJobReportDt.QtySuspend>0
+		AND OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportDt.Type IN ('r','c')
+		AND OPRJobReportDt.ExpectedDate>=@Dari
+		AND OPRJobReportDt.ExpectedDate<=@Sampai
+	) AS Suspend
+	
+	, (select string_agg(OPRJobReportHd.jobno,',')
+		FROM OPRJobReportDt 
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type = 'cancel' --'service','Suspend','cancel','dpf'
+		AND OPRJobReportDt.QtyRemove>0
+		AND OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportDt.Type IN ('r','c')
+		AND OPRJobReportDt.ExpectedDate>=@Dari
+		AND OPRJobReportDt.ExpectedDate<=@Sampai
+	) AS Cancel
+	
+	, MKTContractHd.InternalMemo
+	, MKTContractHd.ContractNote
+	, MKTContractHd.PDFFile
+	, MsCity.CityName
+	, (
+		SELECT COALESCE(max(OPRJobReportHd.BAPDate),0)
+		FROM OPRJobReportHd 
+		WHERE OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type='service'
+		AND OPRJobReportHd.BAPDate IS NOT NULL
+	) AS LastService
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT max(FINDPCustList.TransDate)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		)
+	ELSE
+		(
+		SELECT MAX(FINCustInvHd.TransDate)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		)
+	END AS LastInvoice
+	, FLOOR(datediff(day, D.TglS1, GETDATE())/30)+1 AS BulanJalan
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT COUNT(DISTINCT FINDPCustList.TransNmbr)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	ELSE
+		(
+		SELECT count(distinct FINCustInvHd.TransNmbr)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvQty
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINDPCustList.BaseForex)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	else
+		(
+		SELECT SUM(FINCustInvDt.NettoForex)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvoiceValue
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINDPCustList.transnmbr
+			FROM FINDPCustList
+			WHERE FINDPCustList.Status='p'
+			AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+			AND FINDPCustList.TransDate<=@Sampai
+			)
+		)
+	else
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINCustInvDt.transnmbr
+			FROM FINCustInvDt
+			LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+			WHERE FINCustInvHd.Status='p'
+			AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+			AND FINCustInvHd.TransDate<=@Sampai
+			)
+		)
+	END AS InvRcv	
+	,	ISNULL((SELECT COUNT(*)
+		FROM oprjobreportdt
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE 
+		OPRJobReportHd.FgActive='Y'
+		AND OPRJobReportHd.Type='Suspend'
+		and OPRJobReportHd.ContractNo=MKTContractDt.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportDt.ExpectedDate<=@Sampai
+		),0) AS TotalSuspend
+/*	, (SELECT string_agg(format(OPRJobReportDt.ExpectedDate,'MMM yyyy'),', ')
+		FROM oprjobreportdt
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE 
+		OPRJobReportHd.FgActive='Y'
+		AND OPRJobReportHd.Type='Suspend'
+		and OPRJobReportHd.ContractNo=MKTContractDt.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportDt.ExpectedDate<=@Sampai) AS BulanSuspend*/
+, (SELECT string_agg(Data.Bulan,', ') from
+		(select TOP 100 format(B.ExpectedDate,'MMM yyyy') AS Bulan
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Suspend'
+		and A.ContractNo=MKTContractDt.TransNmbr
+		AND A.Building=MKTContractDt.Building
+		AND B.Floor=MKTContractDt.FloorCode
+		AND B.Room=MKTContractDt.RoomCode
+		AND B.Location=MKTContractDt.Room
+		AND B.Rental=MKTContractDt.Product
+		AND B.ExpectedDate<=@Sampai
+		ORDER BY B.ExpectedDate) AS Data) AS BulanSuspend
+
+	,	ISNULL((SELECT COUNT(*)
+		FROM oprjobreportdt
+		LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+		WHERE 
+		OPRJobReportHd.FgActive='Y'
+		AND OPRJobReportHd.DoneBAP='Y'
+		AND OPRJobReportHd.Type='Service'
+		AND OPRJobReportDt.Reference NOT LIKE '%EXT%'
+		and OPRJobReportHd.ContractNo=MKTContractDt.TransNmbr
+		AND OPRJobReportHd.Building=MKTContractDt.Building
+		AND OPRJobReportDt.Floor=MKTContractDt.FloorCode
+		AND OPRJobReportDt.Room=MKTContractDt.RoomCode
+		AND OPRJobReportDt.Location=MKTContractDt.Room
+		AND OPRJobReportDt.Rental=MKTContractDt.Product
+		AND OPRJobReportHd.BAPDate<=@Sampai
+		),0) AS TotalService
+	FROM MKTContractDt
+	LEFT JOIN MKTContractHd ON MKTContractDt.TransNmbr=MKTContractHd.TransNmbr
+	LEFT JOIN MsEmployee ON MKTContractHd.Sales2=MsEmployee.EmpNumb
+	LEFT JOIN MsCustomer ON MKTContractHd.Customer=MsCustomer.CustCode
+	LEFT JOIN MsBuilding ON MKTContractDt.Building=MsBuilding.BuildingCode
+	LEFT JOIN MsProduct ON MKTContractDt.Product=MsProduct.ProductCode
+	LEFT JOIN MsFloor ON MKTContractDt.FloorCode=MsFloor.FloorCode
+	LEFT JOIN MsRoom ON MKTContractDt.RoomCode=MsRoom.RoomCode
+	LEFT JOIN MsCity ON MsBuilding.City=MsCity.CityCode
+	LEFT JOIN MsToP ON MKTContractHd.Terms=MsToP.TermOfPaymentCode
+	LEFT JOIN MsDepartment ON MsEmployee.Department=MsDepartment.DeptCode
+	LEFT JOIN MsCustGroup ON MsCustomer.CustGroup=MsCustGroup.CustGroupCode
+	LEFT JOIN 
+	  (SELECT
+		DISTINCT
+		A.TransNmbr
+		, A.Building
+		, (SELECT min(C.BAPDate) FROM OPRJobReportHd C WHERE C.FgActive='y' AND C.BAPDate IS NOT NULL AND C.Type='service' AND C.ContractNo=A.TransNmbr AND C.Building=A.building) AS TglS1
+		FROM MKTContractDt A
+		LEFT JOIN MKTContractHd B ON A.TransNmbr=B.TransNmbr
+		--WHERE B.TransNmbr='ADS-AG/25-01/0058'
+		) D ON MKTContractHd.TransNmbr=D.TransNmbr AND MKTContractDt.Building=D.Building
+	
+	WHERE 
+	DATEADD(DAY,-1,DATEADD(month,MKTContractHd.ContractPeriod,D.TglS1))>=@Dari
+	--AND MKTContractHd.CoJ='c'
+	AND MKTContractHd.TransNmbr NOT IN
+		(SELECT
+		distinct G.OldContractNo
+		FROM MKTContractDt G
+		LEFT JOIN MKTContractHd H ON G.TransNmbr=H.TransNmbr
+		WHERE H.Status IN ('p','t')
+		AND (SELECT min(C.BAPDate) FROM OPRJobReportHd C WHERE C.FgActive='y' AND C.BAPDate IS NOT NULL AND C.Type='service' AND C.ContractNo=H.TransNmbr)<=@Sampai
+		)
+	--AND MKTContractHd.TransNmbr='SMD-AG/26-04/0003' AND MsBuilding.BuildingName='Gedung Odah Etam'
+	--AND MKTContractHd.TransNmbr='ADS-AG/26-05/0054'
+	AND MsCustomer.CustName NOT LIKE '%test%'	) Data
+WHERE Data.TglS1<=@Sampai
+AND (Data.Service IS NOT NULL OR Data.ServiceBedaSchedule IS NOT NULL)
+--AND Data.TransNmbr='SMD-AG/26-04/0003' AND Data.BuildingName='Gedung Odah Etam'
+--AND Data.TransNmbr='ADS-AG/26-02/0194'
+GROUP BY 
+Data.EmpName
+, Data.CustName
+, Data.CustGroupName
+, Data.TransNmbr
+, Data.ContractType
+, Data.ContractPeriod
+, Data.TransDate
+, Data.TransDateEnd
+, Data.TglS1
+, Data.Berakhir
+, Data.BuildingName
+, Data.ProductName
+, Data.PriceForex
+, Data.InternalMemo
+, Data.ContractNote
+, Data.CityName
+, Data.BuildingBranch
+, Data.ContractBranch
+, Data.PDFFile
+, Data.LastService
+, Data.LastInvoice
+, Data.BulanJalan
+, Data.TotalService
+, Data.TotalSuspend
+, Data.BulanSuspend
+, Data.InvQty
+, Data.TermOfPaymentName
+, Data.InvoiceValue
+, Data.InvRcv
+, Data.DeptName
+, Data.RentalCategory
+, Data.CoJ
+, Data.Service
+, Data.ServiceBedaSchedule
+, Data.Suspend
+, Data.Cancel
+, Data.EmpNumb
+, Data.fgActive
+, Data.Building
+, Data.Product
+HAVING  SUM(Data.QtyOnWall)>0
+) AS Simpan --Simpan ke Table
+;
+
+
+DECLARE @Dari VARCHAR(8)='261101', @Sampai VARCHAR(8)='261130'
+ALTER TABLE P2611_261208_1815 ALTER COLUMN Remark VARCHAR(255) ALTER TABLE P2611_261208_1815 ALTER COLUMN BulanSuspend VARCHAR(500) INSERT INTO P2611_261208_1815  --Simpan ke table
+--SELECT * INTO P2609_261006_1526QtyService2 FROM (
+--DECLARE @Dari VARCHAR(8)='261001', @Sampai VARCHAR(8)='261031'
+SELECT
+Data.EmpName
+, Data.CustName
+, Data.CustGroupName
+, Data.ContractNo
+, Data.ContractType
+, Data.ContractPeriod
+, format(Data.TransDate,'dd-MMM-yyyy') AS TglKontrak
+, format(Data.TransDateEnd,'dd-MMM-yyyy') AS TglKontrakEnd
+, null AS TglS1
+, null AS TglS1End
+, Data.BuildingName
+, Data.ProductName
+, Data.PriceForex
+, 0
+, sum(Data.QtySuspend) AS QtySuspend
+, sum(Data.QtySuspend)
+, Data.PriceForex*sum(Data.QtySuspend) AS SuspendValue
+, Data.InternalMemo
+, Data.ContractNote
+, Data.Remark
+, CASE WHEN Data.PDFFile IS NULL THEN 'Belum' ELSE 'Sudah' END AS CAUpload
+, format(Data.LastService,'dd-MMM-yyyy') AS ServiceTerakhir
+, Data.BulanJalan
+, Data.TotalService
+, Data.TotalSuspend
+, Data.BulanSuspend
+, format(Data.LastInvoice,'dd-MMM-yyyy') AS InvoiceTerakhir
+, Data.InvQty
+, Data.TermOfPaymentName
+, coalesce(Data.InvoiceValue,0) AS InvValue
+, coalesce(Data.InvRcv,0) AS InvRcv
+, coalesce(Data.InvoiceValue-Data.InvRcv,0) AS InvOuts
+, Data.CityName
+, Data.BuildingBranch
+, Data.Branch
+, Data.DeptName
+, Data.RentalCategory
+, Data.CoJ
+, CONCAT('''',Data.BuildingCode) as KodeBuilding
+, Data.Rental
+,0,0,0,'',Data.fgActive,'','','','' --Simpan ke table
+from
+	(--DECLARE @Dari VARCHAR(8)='261001', @Sampai VARCHAR(8)='261031'
+	SELECT
+	MsEmployee.EmpName
+	, MsCustomer.CustName
+	, MsCustGroup.CustGroupName
+	, OPRJobReportHd.ContractNo
+	, MKTContractHd.ContractType
+	, MKTContractHd.ContractPeriod
+	, MKTContractHd.TransDate
+	, DATEADD(DAY,-1,DATEADD(month,MKTContractHd.ContractPeriod,MKTContractHd.TransDate)) AS TransDateEnd
+	, MsBuilding.BuildingName
+	, OPRJobReportDt.Floor
+	, OPRJobReportDt.Room
+	, OPRJobReportDt.Location
+	, OPRJobReportDt.Rental
+	, MsProduct.ProductName
+	, (
+		SELECT MKTContractDt.PriceForex 
+		FROM MKTContractDt 
+		WHERE MKTContractDt.TransNmbr=OPRJobReportHd.ContractNo
+		AND MKTContractDt.Building=OPRJobReportHd.Building
+		AND MKTContractDt.FloorCode=OPRJobReportDt.Floor
+		AND MKTContractDt.RoomCode=OPRJobReportDt.Room
+		AND MKTContractDt.Room=OPRJobReportDt.Location
+		AND MKTContractDt.Product=OPRJobReportDt.Rental
+		) AS PriceForex
+	, OPRJobReportDt.QtySuspend
+	, CASE
+	WHEN MKTContractHd.ContractType='new'
+	THEN 
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='install'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.Rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+		-
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='remove'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.Rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+	
+	ELSE 
+		(
+		select MKTContractDt.QtyInstall 
+		FROM MKTContractDt 
+		WHERE MKTContractDt.TransNmbr=OPRJobReportHd.ContractNo 
+		AND MKTContractDt.Building=OPRJobReportHd.Building
+		AND MKTContractDt.FloorCode=OPRJobReportDt.Floor
+		AND MKTContractDt.RoomCode=OPRJobReportDt.Room
+		AND MKTContractDt.Room=OPRJobReportDt.Location
+		AND MKTContractDt.Product=OPRJobReportDt.Rental
+		)
+		+
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='install'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.Rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+		-
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='remove'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+	END AS QtyOnWall
+
+	, MKTContractHd.InternalMemo
+	, MKTContractHd.ContractNote
+	, ('Suspend: '+OPRJobReportDt.Remark) AS Remark
+	, MsCity.CityName
+	, MsDepartment.DeptName
+	, MsProduct.RentalCategory
+	, MsBuilding.Branch AS BuildingBranch
+	, MKTContractHd.Branch
+	, MKTContractHd.PDFFile
+	, (
+		SELECT COALESCE(max(OPRJobReportHd.BAPDate),0)
+		FROM OPRJobReportHd 
+		WHERE OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type='service'
+		AND OPRJobReportHd.BAPDate IS NOT NULL
+	) AS LastService
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT max(FINDPCustList.TransDate)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		)
+	ELSE
+		(
+		SELECT MAX(FINCustInvHd.TransDate)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		)
+	END AS LastInvoice
+	, FLOOR(datediff(day, MKTContractHd.TransDate, GETDATE())/30)+1 AS BulanJalan
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT COUNT(DISTINCT FINDPCustList.TransNmbr)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	ELSE
+		(
+		SELECT count(distinct FINCustInvHd.TransNmbr)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvQty
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINDPCustList.BaseForex)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	else
+		(
+		SELECT SUM(FINCustInvDt.NettoForex)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvoiceValue
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINDPCustList.transnmbr
+			FROM FINDPCustList
+			WHERE FINDPCustList.Status='p'
+			AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+			AND FINDPCustList.TransDate<=@Sampai
+			)
+		)
+	else
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINCustInvDt.transnmbr
+			FROM FINCustInvDt
+			LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+			WHERE FINCustInvHd.Status='p'
+			AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+			AND FINCustInvHd.TransDate<=@Sampai
+			)
+		)
+	END AS InvRcv	
+	,	ISNULL((SELECT COUNT(*)
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Suspend'
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		),0) AS TotalSuspend
+, (SELECT string_agg(Data.Bulan,', ') from
+		(select TOP 100 format(B.ExpectedDate,'MMM yyyy') AS Bulan
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Suspend'
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		ORDER BY B.ExpectedDate) AS Data) AS BulanSuspend
+	,	ISNULL((SELECT COUNT(*)
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Service'
+		AND B.Type IN ('S1','R','C')
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		),0) AS TotalService
+	, MsBuilding.BuildingCode
+	, MsToP.TermOfPaymentName
+	, MKTContractHd.CoJ
+	, MsEmployee.EmpNumb
+	, MsEmployee.FgActive
+	FROM OPRJobReportDt
+	LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+	LEFT JOIN MKTContractHd ON OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+	LEFT JOIN MsEmployee ON MKTContractHd.Sales2=MsEmployee.EmpNumb
+	LEFT JOIN MsCustomer ON MKTContractHd.Customer=MsCustomer.CustCode
+	LEFT JOIN MsBuilding ON OPRJobReportHd.Building=MsBuilding.BuildingCode
+	LEFT JOIN MsCity ON MsBuilding.City=MsCity.CityCode
+	LEFT JOIN MsDepartment ON MsEmployee.Department=MsDepartment.DeptCode
+	LEFT JOIN MsProduct ON OPRJobReportDt.Rental=MsProduct.ProductCode
+	LEFT JOIN MsToP ON MKTContractHd.Terms=MsToP.TermOfPaymentCode
+	LEFT JOIN MsCustGroup ON MsCustomer.CustGroup=MsCustGroup.CustGroupCode
+	WHERE OPRJobReportHd.Type='Suspend'
+	AND OPRJobReportHd.FgActive='y'
+	AND OPRJobReportDt.ExpectedDate>=@Dari
+	AND OPRJobReportDt.ExpectedDate<=@Sampai
+	--AND OPRJobReportHd.ContractNo='ADS-AG/26-02/0194'
+	) AS Data
+WHERE Data.QtyOnWall>0
+GROUP BY
+Data.EmpName
+, Data.CustName
+, Data.CustGroupName
+, Data.ContractNo
+, Data.ContractType
+, Data.ContractPeriod
+, Data.TransDate
+, Data.TransDateEnd
+, Data.BuildingName
+, Data.ProductName
+, Data.PriceForex
+, Data.QtySuspend
+, Data.InternalMemo
+, Data.ContractNote
+, Data.Remark
+, Data.CityName
+, Data.BuildingBranch
+, Data.Branch
+, Data.PDFFile
+, Data.LastService
+, Data.BulanJalan
+, Data.TotalService
+, Data.TotalSuspend
+, Data.BulanSuspend
+, Data.LastInvoice
+, Data.InvQty
+, Data.TermOfPaymentName
+, Data.InvoiceValue
+, Data.InvRcv
+, Data.DeptName
+, Data.RentalCategory
+, Data.CoJ
+, Data.BuildingCode
+, Data.Rental
+, Data.fgActive
+--) Data
+;
+
+
+DECLARE @Dari VARCHAR(8)='261101',@Sampai VARCHAR(8)='261130'
+ALTER TABLE P2611_261208_1815 ALTER COLUMN Remark VARCHAR(308) ALTER TABLE P2611_261208_1815 ALTER COLUMN BulanSuspend VARCHAR(500) INSERT INTO P2611_261208_1815  --Simpan ke table
+SELECT
+Data.EmpName
+, Data.CustName
+, Data.CustGroupName
+, Data.ContractNo
+, Data.ContractType
+, Data.ContractPeriod
+, format(Data.TransDate,'dd-MMM-yyyy') AS TglKontrak
+, format(Data.Berakhir,'dd-MMM-yyyy') AS TglKontrakEnd
+, '-' AS TglS1
+, '-' AS TglS1Berakhir
+, Data.BuildingName
+, Data.ProductName
+, Data.PriceForex
+, 0
+, SUM(Data.QtyDone) AS Qty
+, SUM(Data.QtyDone)
+, SUM(Data.QtyDone)*Data.PriceForex AS PFValue
+, Data.InternalMemo
+, Data.ContractNote
+, Data.Keterangan
+, CASE WHEN Data.PDFFile IS NULL THEN 'Belum' ELSE 'Sudah' END AS CAUpload
+, format(Data.LastService,'dd-MMM-yyyy') AS ServiceTerakhir
+, Data.BulanJalan
+, Data.TotalService
+, Data.TotalSuspend
+, Data.BulanSuspend
+, format(Data.LastInvoice,'dd-MMM-yyyy') AS InvoiceTerakhir
+, Data.InvQty
+, Data.TermOfPaymentName AS InvToP
+, coalesce(Data.InvoiceValue,0) AS InvValue
+, coalesce(Data.InvRcv,0) AS InvRcv
+, coalesce(Data.InvoiceValue-Data.InvRcv,0) AS InvOuts
+, Data.CityName
+, Data.BuildingBranch
+, Data.ContractBranch
+, Data.DeptName
+, Data.RentalCategory
+, Data.CoJ
+, CONCAT('''',Data.BuildingCode) as KodeBuilding
+, Data.ProductCode
+--,0,0,0,'','',Data.fgActive,'','','','R' --Simpan ke table
+,0,0,0,'',Data.fgActive,'','','','' --Simpan ke table
+from
+	(
+	--DECLARE @Dari VARCHAR(8)='260501',@Sampai VARCHAR(8)='260531'
+	SELECT
+	MsEmployee.EmpName
+	, MsCustomer.CustName
+	, MsCustGroup.CustGroupName
+	, OPRJobReportHd.ContractNo
+	, MKTContractHd.ContractType
+	, MKTContractHd.ContractPeriod
+	, MKTContractHd.TransDate
+	, DATEADD(DAY,-1,DATEADD(month,MKTContractHd.ContractPeriod,MKTContractHd.TransDate)) AS Berakhir
+	, MsBuilding.BuildingName
+	, OPRJobReportDt.Floor
+	, OPRJobReportDt.Room
+	, OPRJobReportDt.Location
+	, MsProduct.ProductName
+	, (
+		SELECT MKTContractDt.PriceForex 
+		FROM MKTContractDt 
+		WHERE MKTContractDt.TransNmbr=OPRJobReportHd.ContractNo
+		AND MKTContractDt.Building=OPRJobReportHd.Building
+		AND MKTContractDt.FloorCode=OPRJobReportDt.Floor
+		AND MKTContractDt.RoomCode=OPRJobReportDt.Room
+		AND MKTContractDt.Room=OPRJobReportDt.Location
+		AND MKTContractDt.Product=OPRJobReportDt.Rental
+		) AS PriceForex
+/*	, CASE
+	WHEN MKTContractHd.ContractType='new'
+	THEN 
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='install'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.Rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+		-
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='remove'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.Rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+	
+	ELSE 
+		(
+		select MKTContractDt.QtyInstall 
+		FROM MKTContractDt 
+		WHERE MKTContractDt.TransNmbr=OPRJobReportHd.ContractNo 
+		AND MKTContractDt.Building=OPRJobReportHd.Building
+		AND MKTContractDt.FloorCode=OPRJobReportDt.Floor
+		AND MKTContractDt.RoomCode=OPRJobReportDt.Room
+		AND MKTContractDt.Room=OPRJobReportDt.Location
+		AND MKTContractDt.Product=OPRJobReportDt.Rental
+		)
+		+
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='install'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.Rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+		-
+		(
+		SELECT coalesce(SUM(OWDT1.QtyDone),0)
+		FROM OPRJobReportDt OWDT1
+		LEFT JOIN OPRJobReportHd OWHD1 ON OWDT1.JobNo=OWHD1.JobNo
+		WHERE OWHD1.FgActive='y'
+		AND OWHD1.BAPDate IS NOT null
+		AND OWHD1.Type='remove'
+		AND OWHD1.ContractNo=OPRJobReportHd.ContractNo
+		AND OWHD1.Building=OPRJobReportHd.Building
+		AND OWDT1.Floor=OPRJobReportDt.Floor
+		AND OWDT1.Room=OPRJobReportDt.Room
+		AND OWDT1.Location=OPRJobReportDt.Location
+		AND OWDT1.Rental=OPRJobReportDt.rental
+		AND OWHD1.BAPDate<=@Sampai
+		)
+	END AS QtyOnWall*/
+	, OPRJobReportDt.QtyDone
+	, MKTContractHd.InternalMemo
+	, MKTContractHd.ContractNote
+	, (SELECT 'Terminate: ' + MsReasonTerminate.ReasonName + ' (' + coalesce(MKTTerminateHd.Remark,'') + ')' FROM MKTTerminateHd LEFT JOIN MsReasonTerminate ON MKTTerminateHd.Reason=MsReasonTerminate.ReasonCode WHERE MKTTerminateHd.TransNmbr=OPRJobReportDt.reference) AS Keterangan
+	, MsCity.CityName
+	, MsBuilding.Branch AS BuildingBranch
+	, MKTContractHd.Branch AS ContractBranch
+	, MsDepartment.DeptName
+	, MsProduct.RentalCategory
+	, MKTContractHd.CoJ
+	, MKTContractHd.PDFFile
+	, (
+		SELECT COALESCE(max(OPRJobReportHd.BAPDate),0)
+		FROM OPRJobReportHd 
+		WHERE OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type='service'
+		AND OPRJobReportHd.BAPDate IS NOT NULL
+	) AS LastService
+	, FLOOR(datediff(day, MKTContractHd.TransDate, GETDATE())/30)+1 AS BulanJalan
+	,	ISNULL((SELECT COUNT(*)
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Service'
+		AND B.Type IN ('S1','R','C')
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		),0) AS TotalService
+	,	ISNULL((SELECT COUNT(*)
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Suspend'
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		),0) AS TotalSuspend
+, (SELECT string_agg(Data.Bulan,', ') from
+(select TOP 100 format(B.ExpectedDate,'MMM yyyy') AS Bulan
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Suspend'
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		ORDER BY B.ExpectedDate) AS Data) AS BulanSuspend
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT max(FINDPCustList.TransDate)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		)
+	ELSE
+		(
+		SELECT MAX(FINCustInvHd.TransDate)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		)
+	END AS LastInvoice
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT COUNT(DISTINCT FINDPCustList.TransNmbr)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	ELSE
+		(
+		SELECT count(distinct FINCustInvHd.TransNmbr)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvQty
+	, MsToP.TermOfPaymentName
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINDPCustList.BaseForex)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	else
+		(
+		SELECT SUM(FINCustInvDt.NettoForex)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvoiceValue
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINDPCustList.transnmbr
+			FROM FINDPCustList
+			WHERE FINDPCustList.Status='p'
+			AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+			AND FINDPCustList.TransDate<=@Sampai
+			)
+		)
+	else
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINCustInvDt.transnmbr
+			FROM FINCustInvDt
+			LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+			WHERE FINCustInvHd.Status='p'
+			AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+			AND FINCustInvHd.TransDate<=@Sampai
+			)
+		)
+	END AS InvRcv
+	, MsBuilding.BuildingCode
+	, MsProduct.ProductCode
+	, MsEmployee.FgActive
+	FROM OPRJobReportDt
+	LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+	LEFT JOIN MKTContractHd ON OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+	LEFT JOIN MsEmployee ON MKTContractHd.Sales2=MsEmployee.EmpNumb
+	LEFT JOIN MsCustomer ON MKTContractHd.Customer=MsCustomer.CustCode
+	LEFT JOIN MsBuilding ON OPRJobReportHd.Building=MsBuilding.BuildingCode
+	LEFT JOIN MsCity ON MsBuilding.City=MsCity.CityCode
+	LEFT JOIN MsDepartment ON MsEmployee.Department=MsDepartment.DeptCode
+	LEFT JOIN MsProduct ON OPRJobReportDt.Rental=MsProduct.ProductCode
+	LEFT JOIN MsToP ON MKTContractHd.Terms=MsToP.TermOfPaymentCode
+	LEFT JOIN MsCustGroup ON MsCustomer.CustGroup=MsCustGroup.CustGroupCode
+	WHERE OPRJobReportdt.reference LIKE '%ct%'
+	AND OPRJobReportHd.FgActive='y'
+	AND OPRJobReporthd.BAPDate>=@Dari
+	AND OPRJobReporthd.BAPDate<=@Sampai
+	AND OPRJobReportHd.ContractNo NOT IN (SELECT MKTContractHd.TransNmbr FROM MKTContractHd WHERE MKTContractHd.fgChange='y')
+	--AND OPRJobReportHd.ContractNo='ADS-AG/25-12/0090'
+	
+	union
+	
+	--DECLARE @Dari VARCHAR(8)='260601',@Sampai VARCHAR(8)='260630'
+	SELECT
+	MsEmployee.EmpName
+	, MsCustomer.CustName
+	, MsCustGroup.CustGroupName
+	, OPRJobReportHd.ContractNo
+	, MKTContractHd.ContractType
+	, MKTContractHd.ContractPeriod
+	, MKTContractHd.TransDate
+	, DATEADD(DAY,-1,DATEADD(month,MKTContractHd.ContractPeriod,MKTContractHd.TransDate)) AS Berakhir
+	, MsBuilding.BuildingName
+	, OPRJobReportDt.Floor
+	, OPRJobReportDt.Room
+	, OPRJobReportDt.Location
+	, MsProduct.ProductName
+	, (
+		SELECT MKTContractDt.PriceForex 
+		FROM MKTContractDt 
+		WHERE MKTContractDt.TransNmbr=OPRJobReportHd.ContractNo
+		AND MKTContractDt.Building=OPRJobReportHd.Building
+		AND MKTContractDt.FloorCode=OPRJobReportDt.Floor
+		AND MKTContractDt.RoomCode=OPRJobReportDt.Room
+		AND MKTContractDt.Room=OPRJobReportDt.Location
+		AND MKTContractDt.Product=OPRJobReportDt.Rental
+		) AS PriceForex
+	, OPRJobReportDt.QtyDone
+	, MKTContractHd.InternalMemo
+	, MKTContractHd.ContractNote
+	, (SELECT 'Remove: ' + MKTInstructionHd.Remark FROM MKTInstructionHd WHERE MKTInstructionHd.TransNmbr=OPRJobReportDt.reference) AS Keterangan
+	, MsCity.CityName
+	, MsBuilding.Branch AS BuildingBranch
+	, MKTContractHd.Branch AS ContractBranch
+	, MsDepartment.DeptName
+	, MsProduct.RentalCategory
+	, MKTContractHd.CoJ
+	, MKTContractHd.PDFFile
+	, (
+		SELECT COALESCE(max(OPRJobReportHd.BAPDate),0)
+		FROM OPRJobReportHd 
+		WHERE OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+		AND OPRJobReportHd.FgActive='y'
+		AND OPRJobReportHd.Type='service'
+		AND OPRJobReportHd.BAPDate IS NOT NULL
+	) AS LastService
+	, FLOOR(datediff(day, MKTContractHd.TransDate, GETDATE())/30)+1 AS BulanJalan
+	,	ISNULL((SELECT COUNT(*)
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Service'
+		AND B.Type IN ('R','C')
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		),0) AS TotalService
+	,	ISNULL((SELECT COUNT(*)
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Suspend'
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		),0) AS TotalSuspend
+, (SELECT string_agg(Data.Bulan,', ') from
+		(select TOP 100 format(B.ExpectedDate,'MMM yyyy') AS Bulan
+		FROM OPRJobReportDt B
+		LEFT JOIN OPRJobReportHd A ON B.JobNo=A.JobNo
+		WHERE 
+		A.FgActive='Y'
+		AND A.Type='Suspend'
+		and A.ContractNo=OPRJobReportHd.ContractNo
+		AND A.Building=OPRJobReportHd.Building
+		AND B.Floor=OPRJobReportDt.Floor
+		AND B.Room=OPRJobReportDt.Room
+		AND B.Location=OPRJobReportDt.Location
+		AND B.Rental=OPRJobReportDt.Rental
+		AND B.ExpectedDate<=@Sampai
+		ORDER BY B.ExpectedDate) AS Data) AS BulanSuspend
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT max(FINDPCustList.TransDate)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		)
+	ELSE
+		(
+		SELECT MAX(FINCustInvHd.TransDate)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		)
+	END AS LastInvoice
+	, CASE
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT COUNT(DISTINCT FINDPCustList.TransNmbr)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	ELSE
+		(
+		SELECT count(distinct FINCustInvHd.TransNmbr)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvQty
+	, MsToP.TermOfPaymentName
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINDPCustList.BaseForex)
+		FROM FINDPCustList
+		WHERE FINDPCustList.Status='p'
+		AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+		AND FINDPCustList.TransDate<=@Sampai
+		)
+	else
+		(
+		SELECT SUM(FINCustInvDt.NettoForex)
+		FROM FINCustInvDt
+		LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+		WHERE FINCustInvHd.Status='p'
+		AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+		AND FINCustInvHd.TransDate<=@Sampai
+		)
+	END AS InvoiceValue
+	, CASE 
+	WHEN MsToP.DP='y'
+	THEN
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINDPCustList.transnmbr
+			FROM FINDPCustList
+			WHERE FINDPCustList.Status='p'
+			AND FINDPCustList.SONo=MKTContractHd.TransNmbr
+			AND FINDPCustList.TransDate<=@Sampai
+			)
+		)
+	else
+		(
+		SELECT SUM(FINReceiptInvDP.BaseToPaid)
+		FROM FINReceiptInvDP
+		LEFT JOIN FINReceiptHd ON FINReceiptInvDP.TransNmbr=FINReceiptHd.TransNmbr
+		WHERE FINReceiptHd.Status='p'
+		and FINReceiptInvDP.ReffNmbr IN
+			(
+			SELECT distinct FINCustInvDt.transnmbr
+			FROM FINCustInvDt
+			LEFT JOIN FINCustInvHd ON FINCustInvDt.TransNmbr=FINCustInvHd.TransNmbr
+			WHERE FINCustInvHd.Status='p'
+			AND FINCustInvDt.SONo=MKTContractHd.TransNmbr
+			AND FINCustInvHd.TransDate<=@Sampai
+			)
+		)
+	END AS InvRcv
+	, MsBuilding.BuildingCode
+	, MsProduct.ProductCode
+	, MsEmployee.FgActive
+	FROM OPRJobReportDt
+	LEFT JOIN OPRJobReportHd ON OPRJobReportDt.JobNo=OPRJobReportHd.JobNo
+	LEFT JOIN MKTContractHd ON OPRJobReportHd.ContractNo=MKTContractHd.TransNmbr
+	LEFT JOIN MsEmployee ON MKTContractHd.Sales2=MsEmployee.EmpNumb
+	LEFT JOIN MsCustomer ON MKTContractHd.Customer=MsCustomer.CustCode
+	LEFT JOIN MsBuilding ON OPRJobReportHd.Building=MsBuilding.BuildingCode
+	LEFT JOIN MsCity ON MsBuilding.City=MsCity.CityCode
+	LEFT JOIN MsDepartment ON MsEmployee.Department=MsDepartment.DeptCode
+	LEFT JOIN MsProduct ON OPRJobReportDt.Rental=MsProduct.ProductCode
+	LEFT JOIN MsCustGroup ON MsCustomer.CustGroup=MsCustGroup.CustGroupCode
+	LEFT JOIN MsToP ON MKTContractHd.Terms=MsToP.TermOfPaymentCode
+	WHERE OPRJobReporthd.Type='remove'
+	AND OPRJobReportDt.Reference LIKE '%JA%'
+	AND OPRJobReportHd.FgActive='y'
+	AND OPRJobReporthd.BAPDate>=@Dari
+	AND OPRJobReporthd.BAPDate<=@Sampai
+	--AND OPRJobReportHd.ContractNo='ADS-AG/26-05/0147'
+	) AS Data
+WHERE Data.QtyDone>0
+GROUP BY 
+Data.EmpName
+, Data.CustName
+, Data.CustGroupName
+, Data.ContractNo
+, Data.ContractType
+, Data.ContractPeriod
+, Data.TransDate
+, Data.Berakhir
+, Data.BuildingName
+, Data.ProductName
+, Data.PriceForex
+, Data.InternalMemo
+, Data.ContractNote
+, Data.Keterangan
+, Data.CityName
+, Data.BuildingBranch
+, Data.ContractBranch
+, Data.PDFFile
+, Data.LastService
+, Data.LastInvoice
+, Data.BulanJalan
+, Data.TotalService
+, Data.TotalSuspend
+, Data.BulanSuspend
+, Data.InvQty
+, Data.TermOfPaymentName
+, Data.InvoiceValue
+, Data.InvRcv
+, Data.DeptName
+, Data.RentalCategory
+, Data.CoJ
+, Data.BuildingCode
+, Data.ProductCode
+, Data.fgActive
+ORDER BY Data.ContractNo, Data.Keterangan
+;

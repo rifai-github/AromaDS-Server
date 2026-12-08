@@ -1920,6 +1920,11 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
             ->where('report', '[a-z0-9-]+')->name('business.show');
         Route::get('business/{report}/export/{format}', [\App\Http\Controllers\Reports\BusinessReportController::class, 'export'])
             ->where(['report' => '[a-z0-9-]+', 'format' => 'xlsx|pdf'])->name('business.export');
+
+        // Habitat 8 Des 2026: Report Porto dari DB Catalyst, dibuat di belakang (porto:generate).
+        Route::get('porto', [\App\Http\Controllers\Reports\PortoReportController::class, 'index'])->name('porto.index')->middleware('permission:reports.porto');
+        Route::post('porto', [\App\Http\Controllers\Reports\PortoReportController::class, 'store'])->name('porto.store')->middleware('permission:reports.porto');
+        Route::get('porto/{id}/download', [\App\Http\Controllers\Reports\PortoReportController::class, 'download'])->whereNumber('id')->name('porto.download')->middleware('permission:reports.porto');
     });
 
     // New Report Module Web Routes

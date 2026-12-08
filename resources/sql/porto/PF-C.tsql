@@ -1,0 +1,395 @@
+SELECT DISTINCT DeptName,empname,empactive FROM P2611_261204_1454 ORDER BY DeptName,empname;
+--select * from P2611_261204_1454 b where b.empactive='';
+--SELECT * FROM P2611_261204_1454 WHERE P2611_261204_1454.empname IN ('Bakhri Rojak');
+--SELECT b.EmpName, b.EmpNumb, c.DeptName FROM MsEmployee b LEFT JOIN MsDepartment c ON b.department=c.DeptCode WHERE b.EmpName LIKE '%rada%';
+--UPDATE P2611_261204_1454 SET P2611_261204_1454.EmpName='Rada Juraida Sasongko', P2611_261204_1454.DeptName='MKT-Makassar', P2611_261204_1454.EmpNumb='EMP203' WHERE P2611_261204_1454.TransNmbr in ('MKS-AG/26-10/0014','MKS-AG/26-10/0013');
+--UPDATE P2611_261204_1454 SET P2611_261204_1454.DeptName='MKT-Semarang' WHERE P2611_261204_1454.EmpName='Bakhri Rojak';
+--SELECT * FROM P2611_261204_1454 WHERE P2611_261204_1454.EmpName IN ('Yenni Micael','Juanda');
+SELECT * FROM P2611_261204_1454 WHERE P2611_261204_1454.CoJ IS NULL;
+--UPDATE P2611_261204_1454 SET P2611_261204_1454.CoJ='J' WHERE P2611_261204_1454.TransNmbr IN ('ADS-AG/26-10/0163');
+--UPDATE mktcontracthd SET mktcontracthd.CoJ='J' WHERE mktcontracthd.TransNmbr IN ('ADS-AG/26-10/0163');
+--UPDATE P2611_261204_1454 SET P2611_261204_1454.CoJ= CASE WHEN P2611_261204_1454.ContractPeriod>=12 THEN 'C' ELSE 'J' END WHERE P2611_261204_1454.CoJ IS NULL;
+SELECT * FROM P2611_261204_1454 WHERE P2611_261204_1454.RentalCategory IS NULL;
+SELECT * FROM P2611_261204_1454 WHERE P2611_261204_1454.PriceForex IS NULL;
+
+/*
+SELECT * FROM MsDepartment b WHERE b.DeptName LIKE '%resign%';
+SELECT b.EmpNumb, b.EmpName, b.Department, b.FgActive FROM MsEmployee b WHERE b.EmpName IN ('Annisa Alex','Juanda','Karel Poraouw','M Tiezar Hidayat','Mubarik Ahmad','Powwee','Yenni Micael');
+*/
+--UPDATE P2611_261204_1454 SET P2611_261204_1454.EmpActive='N', P2611_261204_1454.DeptName='MKT-Resign' WHERE P2611_261204_1454.EmpName IN ('Annisa Alex','Juanda','Karel Poraouw','M Tiezar Hidayat','Mubarik Ahmad','Powwee','Yenni Micael');
+
+UPDATE a SET a.DeptName='Palembang' from P2611_261204_1454 A WHERE a.EmpName='Edward Kosasih' AND a.ContractBranch IN ('PLB');
+UPDATE a SET a.DeptName='Lampung' from P2611_261204_1454 A WHERE a.EmpName='Edward Kosasih' AND a.ContractBranch IN ('LPG');
+UPDATE a SET a.DeptName='Kalimantan' from P2611_261204_1454 A WHERE a.EmpName='Indra Setiawan' AND a.ContractBranch IN ('BLP','BNJ','SMD');
+UPDATE a SET a.DeptName='Kalimantan' from P2611_261204_1454 A WHERE a.EmpName='Dwi Unggul Prasetia' AND a.ContractBranch IN ('SMD');
+UPDATE a SET a.DeptName='Kalimantan' from P2611_261204_1454 A WHERE a.EmpName='Yudha Aditya Rizaldi' AND a.ContractBranch IN ('BNJ');
+UPDATE a SET a.DeptName='Kalimantan' from P2611_261204_1454 A WHERE a.EmpName='Krisna Pramana Putra' AND a.ContractBranch IN ('BLP');
+UPDATE a SET a.DeptName='MKT-JKT-Corporate' from P2611_261204_1454 A WHERE a.EmpName='Furton Susanto' AND a.ContractBranch IN ('ADS');
+UPDATE a SET a.DeptName='Pekanbaru' from P2611_261204_1454 A WHERE a.EmpName='Furton Susanto' AND a.ContractBranch IN ('PKU');
+UPDATE a SET a.DeptName='Batam' from P2611_261204_1454 A WHERE a.EmpName='Furton Susanto' AND a.ContractBranch IN ('BTM');
+
+--SELECT * FROM P2611_261204_1454 b WHERE b.CoJ='j'
+
+--SELECT * FROM MKTContractDt WHERE MKTContractDt.TransNmbr like '%SBY-AG/25-03/0021%';
+--UPDATE P2611_261204_1454 SET P2611_261204_1454.PriceForex=0, P2611_261204_1454.PFValue=0 WHERE P2611_261204_1454.TransNmbr='ADS-AG/26-05/0147' AND P2611_261204_1454.PriceForex IS NULL AND P2611_261204_1454.PFValue IS NULL;
+
+SELECT * FROM P2611_261204_1454;
+
+SELECT
+CONCAT('Kategori(',ROW_NUMBER() OVER(ORDER BY A.RentalCategory ASC),')="',A.RentalCategory,'"')
+FROM (SELECT DISTINCT RentalCategory FROM P2611_261204_1454) A
+;
+
+SELECT 'Marketing(1)="Cross-Selling"'
+UNION ALL 
+SELECT
+CONCAT('Marketing(',ROW_NUMBER() OVER(ORDER BY A.DeptName ASC)+1,')="',A.DeptName,'"')
+FROM (SELECT DISTINCT DeptName FROM P2611_261204_1454) A
+;
+
+SELECT 'Marketing(1)="Cross-Selling"'
+UNION ALL 
+SELECT
+CONCAT('Marketing(',ROW_NUMBER() OVER(ORDER BY A.EmpName ASC)+1,')="',A.EmpName,'"')
+FROM (SELECT DISTINCT EmpName FROM P2611_261204_1454) A
+;
+
+SELECT 'Marketing(1)="Cross-Selling"'
+UNION ALL 
+SELECT
+CONCAT('Marketing(',ROW_NUMBER() OVER(ORDER BY A.BuildingBranch ASC)+1,')="',A.BuildingBranch,'"')
+FROM (SELECT DISTINCT BuildingBranch FROM P2611_261204_1454) A
+;
+
+--SELECT distinct LEFT(b.remark,7) FROM P2611_261204_1454 b;
+--SELECT * FROM P2611_261204_1454 b WHERE b.transnmbr='ADS-AG/25-11/0030' ;
+--SELECT * from P2611_261204_1454 WHERE P2611_261204_1454.BuildingBranch='SBY' AND P2611_261204_1454.RentalCategory='ADS' AND P2611_261204_1454.CoJ='C' AND P2611_261204_1454.Remark LIKE 'Active:%';
+
+SELECT
+p.DeptName AS ACTIVE
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='c' AND p.Remark LIKE '%active:%'
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+GROUP BY p.DeptName
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND p.Remark LIKE '%active%'
+GROUP BY p.DeptName
+--, p.EmpName
+, p.RentalCategory
+;
+
+/*Format Lama
+SELECT
+p.DeptName AS 'JOB ORDER'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='j' AND p.Remark LIKE '%active:%'
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+GROUP BY p.DeptName
+--,p.EmpName
+, p.RentalCategory
+;
+*/
+
+--Job order khusus Pak Jeffry
+SELECT
+p.DeptName AS 'JOB ORDER'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue/12*p.ContractPeriod) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='j' AND p.Remark LIKE '%active:%'
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+GROUP BY p.DeptName
+--,p.EmpName
+, p.RentalCategory
+;
+
+SELECT
+p.DeptName AS SUSPEND
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.Remark LIKE '%suspend:%'
+AND p.CoJ IN ('c','j')
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+GROUP BY p.DeptName
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND p.Remark LIKE '%suspend:%'
+GROUP BY p.DeptName
+--, p.EmpName
+, p.RentalCategory
+;
+
+SELECT
+p.DeptName AS REMOVE
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE (p.Remark LIKE '%terminate:%' OR p.Remark LIKE '%remove:%')
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+AND p.CoJ IN ('c','j')
+GROUP BY p.DeptName
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND (p.Remark LIKE '%terminate:%' OR p.Remark LIKE '%remove:%')
+GROUP BY p.DeptName
+--, p.EmpName
+, p.RentalCategory
+;
+
+
+
+SELECT
+p.DeptName AS ACTIVE
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='c' AND p.Remark LIKE '%active:%'
+GROUP BY p.DeptName
+, p.EmpName
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND p.Remark LIKE '%active%'
+GROUP BY p.DeptName
+, p.EmpName
+, p.RentalCategory
+;
+
+/*Format Lama
+SELECT
+p.DeptName AS 'JOB ORDER'
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='j' AND p.Remark LIKE '%active:%'
+GROUP BY p.DeptName
+,p.EmpName
+, p.RentalCategory
+;
+*/
+
+--Job order khusus Pak Jeffry
+SELECT
+p.DeptName AS 'JOB ORDER'
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue/12*p.ContractPeriod) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='j' AND p.Remark LIKE '%active:%'
+GROUP BY p.DeptName
+,p.EmpName
+, p.RentalCategory
+;
+
+SELECT
+p.DeptName AS SUSPEND
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.Remark LIKE '%suspend:%'
+AND p.CoJ IN ('c','j')
+GROUP BY p.DeptName
+, p.EmpName
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND p.Remark LIKE '%suspend:%'
+GROUP BY p.DeptName
+, p.EmpName
+, p.RentalCategory
+;
+
+SELECT
+p.DeptName AS REMOVE
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE (p.Remark LIKE '%terminate:%' OR p.Remark LIKE '%remove:%')
+AND p.CoJ IN ('c','j')
+GROUP BY p.DeptName
+, p.EmpName
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.EmpName
+, p.RentalCategory
+, SUM(p.QtyService) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND (p.Remark LIKE '%terminate:%' OR p.Remark LIKE '%remove:%')
+GROUP BY p.DeptName
+, p.EmpName
+, p.RentalCategory
+;
+
+
+
+
+
+
+--Building Branch
+SELECT
+p.BuildingBranch AS ACTIVE
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='c' AND p.Remark LIKE '%active:%'
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+GROUP BY p.BuildingBranch
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND p.Remark LIKE '%active%'
+GROUP BY p.BuildingBranch
+--, p.EmpName
+, p.RentalCategory
+;
+
+/*Format Lama
+SELECT
+p.BuildingBranch AS 'JOB ORDER'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='j' AND p.Remark LIKE '%active:%'
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+GROUP BY p.BuildingBranch
+, p.RentalCategory
+;
+*/
+
+--Job order khusus Pak Jeffry
+SELECT
+p.BuildingBranch AS 'JOB ORDER'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue/12*p.ContractPeriod) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='j' AND p.Remark LIKE '%active:%'
+GROUP BY p.BuildingBranch
+, p.RentalCategory
+;
+
+SELECT
+p.BuildingBranch AS SUSPEND
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.Remark LIKE '%suspend:%'
+AND p.CoJ IN ('c','j')
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+GROUP BY p.BuildingBranch
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND p.Remark LIKE '%suspend:%'
+GROUP BY p.BuildingBranch
+--, p.EmpName
+, p.RentalCategory
+;
+
+SELECT
+p.BuildingBranch AS REMOVE
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE (p.Remark LIKE '%terminate:%' OR p.Remark LIKE '%remove:%')
+--and p.DeptName IN ('Marketing','MKT-JKT-1','MKT-JKT-2')
+AND p.CoJ IN ('c','j')
+GROUP BY p.BuildingBranch
+, p.RentalCategory
+
+UNION
+
+select
+'Cross-Selling'
+, p.RentalCategory
+, SUM(p.QtyOnWall) AS Qty
+, SUM(p.PFValue) AS Value
+FROM P2611_261204_1454 p
+WHERE p.CoJ='x' AND (p.Remark LIKE '%terminate:%' OR p.Remark LIKE '%remove:%')
+GROUP BY p.BuildingBranch
+--, p.EmpName
+, p.RentalCategory
+;

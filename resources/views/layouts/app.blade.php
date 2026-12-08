@@ -1815,11 +1815,15 @@
             <!-- Report: tampil bila minimal satu laporan diizinkan (QA 23 Nov; dulu selalu tampil kosong) -->
             @php
                 $visibleBusinessReports = \App\Reports\ReportRegistry::visibleFor(auth()->user());
+                // Habitat 8 Des 2026: Report Porto (Admin/Management lolos seperti CheckPermission).
+                $canSeePorto = auth()->user()->hasRole('Admin') || auth()->user()->hasRole('super_admin')
+                    || auth()->user()->hasManagementBypassRole() || auth()->user()->hasPermission('reports.porto');
             @endphp
             @if(auth()->user()->hasPermission('reports.warehouse')
                 || auth()->user()->hasPermission('reports.operational')
                 || auth()->user()->hasPermission('reports.finance')
                 || auth()->user()->hasPermission('reports.marketing')
+                || $canSeePorto
                 || count($visibleBusinessReports) > 0)
             <div class="menu-item has-submenu {{ request()->routeIs('report.*') ? 'active' : '' }}" onclick="toggleSubmenu(this)">
                 <div class="left">
@@ -1834,6 +1838,9 @@
                 @foreach($visibleBusinessReports as $businessReport)
                 <li data-tooltip="{{ $businessReport->title() }}" class="{{ request()->routeIs('report.business.*') && request()->route('report') === $businessReport->key() ? 'active' : '' }}" onclick="navigateTo('{{ route('report.business.show', $businessReport->key()) }}')">{{ $businessReport->title() }}</li>
                 @endforeach
+                @if($canSeePorto)
+                <li data-tooltip="Porto" class="{{ request()->routeIs('report.porto.*') ? 'active' : '' }}" onclick="navigateTo('{{ route('report.porto.index') }}')">Porto</li>
+                @endif
                 @if(auth()->user()->hasPermission('reports.warehouse'))
                 <li data-tooltip="Warehouse Report" class="{{ request()->routeIs('report.warehouse.*') ? 'active' : '' }}" onclick="navigateTo('{{ route('report.warehouse.index') }}')">Warehouse Report</li>
                 @endif
