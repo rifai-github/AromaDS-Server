@@ -242,6 +242,10 @@ class InvoiceFollowUpSearchTest extends TestCase
             'id' => 10, 'customer_id' => 1, 'salutation' => 'Ibu', 'name' => 'Sari', 'position' => 'Finance Manager',
             'email' => 'sari@harum.test', 'phone' => '0812', 'created_at' => now(), 'updated_at' => now(),
         ]);
+        DB::table('customer_contacts')->insert([
+            'id' => 11, 'customer_id' => 1, 'name' => 'Ellyn', 'position' => 'Acc & Finance Manager',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         DB::table('contracts')->insert([
             'id' => 1, 'contract_number' => 'SBY-CT/26-01/0001', 'customer_id' => 1, 'customer_signing_1_id' => 10,
             'pic_service_email' => 'ops@harum.test', 'created_at' => now(), 'updated_at' => now(),
@@ -280,7 +284,9 @@ class InvoiceFollowUpSearchTest extends TestCase
 
         // Admin melihat email/telepon PIC.
         $roles = array_column($group['pics'], 'role');
-        $this->assertSame(['TTD Customer 1', 'PIC Service', 'PIC Billing Group (Kantor Pusat)'], $roles);
+        // Tim 8 Des 2026: kontak customer non-penandatangan ikut, PIC Service tidak.
+        $this->assertSame(['TTD Customer 1', 'Kontak Customer', 'PIC Billing Group (Kantor Pusat)'], $roles);
+        $this->assertSame('Ellyn', $group['pics'][1]['name']);
         $this->assertSame('Ibu Sari', $group['pics'][0]['name']);
         $this->assertSame('sari@harum.test', $group['pics'][0]['email']);
 

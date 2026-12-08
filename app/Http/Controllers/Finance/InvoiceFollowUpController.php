@@ -47,6 +47,8 @@ class InvoiceFollowUpController extends Controller
                     'customer:id,name',
                     'billingGroup',
                     'contract.customer:id,name',
+                    'contract.customer.customerContacts',
+                    'customer.customerContacts',
                     'contract.customerSigning1',
                     'contract.customerSigning2',
                     'contract.customerSigning3',
@@ -139,8 +141,8 @@ class InvoiceFollowUpController extends Controller
     }
 
     /**
-     * Kelompokkan invoice outstanding per kontrak: PIC kontrak (TTD Customer 1-4, PIC Service,
-     * PIC Billing Group; email/telepon disamarkan tanpa izin "PIC Info"), daftar invoice, dan
+     * Kelompokkan invoice outstanding per kontrak: PIC kontrak (TTD Customer 1-4, kontak customer
+     * lain, PIC Billing Group; email/telepon disamarkan tanpa izin "PIC Info"), daftar invoice, dan
      * umur invoice.
      */
     public static function groupOutstandingInvoices(Collection $invoices, bool $canSeePicInfo, $today = null): Collection
@@ -191,15 +193,25 @@ class InvoiceFollowUpController extends Controller
                 ];
             }
 
-            if (filled($contract->pic_service_email)) {
-                $rows[] = [
-                    'role' => 'PIC Service',
-                    'name' => '-',
-                    'position' => null,
-                    'email' => $mask($contract->pic_service_email),
-                    'phone' => null,
-                ];
+        }
+
+        // Tim 8 Des 2026: semua kontak customer ikut (TEST AT Indonesia: Bu Ellyn bukan penanda
+        // tangan kontrak, jadi dulu tak muncul). PIC Service tidak dipakai untuk follow up (Pak Hengky).
+        $customer = $contract?->customer ?? $invoices->first()?->customer;
+        $listedSignerIds = $contract
+            ? collect([1, 2, 3, 4])->map(fn ($index) => $contract->{'customer_signing_'.$index.'_id'})->filter()->all()
+            : [];
+        foreach ($customer?->customerContacts ?? [] as $contact) {
+            if (in_array($contact->id, $listedSignerIds)) {
+                continue;
             }
+            $rows[] = [
+                'role' => 'Kontak Customer',
+                'name' => trim(($contact->salutation ? $contact->salutation.' ' : '').$contact->name),
+                'position' => $contact->position,
+                'email' => $mask($contact->email),
+                'phone' => $mask($contact->phone),
+            ];
         }
 
         // PIC finance dari Billing Group invoice (tanpa duplikat).
