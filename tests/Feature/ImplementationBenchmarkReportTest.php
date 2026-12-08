@@ -127,6 +127,7 @@ class ImplementationBenchmarkReportTest extends TestCase
             $table->unsignedBigInteger('room_id')->nullable();
             $table->string('room_name')->nullable();
             $table->string('status')->default('pending');
+            $table->string('completion_source', 10)->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -402,6 +403,20 @@ class ImplementationBenchmarkReportTest extends TestCase
 
         $wide = $report->rows($this->filters($report, ['date_from' => '2026-11-01', 'date_to' => '2026-12-31', 'branch_id' => '2']));
         $this->assertSame(['(Tanpa tim)' => 1, 'Budi' => 2, 'Dicky' => 2], $wide->pluck('total_ba', 'technician')->all());
+    }
+
+    public function test_report_3_skips_jobs_done_only_from_the_web(): void
+    {
+        $this->seedJobs();
+        // Job SBY-IR: satu ruangan via APK, satu via web -> tetap dihitung. Job SBY-RV: hanya web -> tidak.
+        DB::table('job_schedule_rooms')->whereIn('id', [1, 2])->update(['completion_source' => 'app']);
+        DB::table('job_schedule_rooms')->whereIn('id', [3, 7])->update(['completion_source' => 'web']);
+        $report = app(TechnicianBaReport::class);
+
+        $this->assertSame(['Budi' => 1, 'Dicky' => 1], $report->rows($this->filters($report))->pluck('total_ba', 'technician')->all());
+
+        $schedule = app(TechnicianScheduleReport::class)->rows($this->filters(app(TechnicianScheduleReport::class)));
+        $this->assertContains('SBY-RV/26-12/0001', $schedule->pluck('job_number')->all(), 'Benchmark 2 (jadwal) tidak berubah');
     }
 
     public function test_report_2_and_3_follow_branch_hierarchy_for_restricted_users(): void

@@ -76,6 +76,12 @@ class TechnicianJobData
             $branch = $this->data->branch(null, $jobNumber) ?? $this->data->branch($first->quotation_branch_id, $first->contract_number);
 
             $jobRooms = $siblings->flatMap(fn ($js) => $roomRows->get($js->id, collect()));
+            // WA Pak Hengky 8 Des 2026: benchmark BA hanya job yang diselesaikan teknisi via APK;
+            // job yang ruangannya hanya di-Done dari web tidak dihitung ke teknisinya.
+            if ($dateBasis === 'ba' && $jobRooms->contains('completion_source', \App\Models\JobScheduleRoom::SOURCE_WEB)
+                && ! $jobRooms->contains('completion_source', \App\Models\JobScheduleRoom::SOURCE_APP)) {
+                continue;
+            }
             $roomKeys = $jobRooms->map(fn ($room) => $room->room_id ? 'id:'.$room->room_id : 'nm:'.strtolower(trim((string) $room->room_name)));
             foreach ($siblings as $js) {
                 if (! $roomRows->has($js->id) && ($js->room_id || $js->room_name)) {
@@ -230,7 +236,10 @@ class TechnicianJobData
                 ->whereIn('jsr.job_schedule_id', $chunk)
                 ->whereNull('jsr.deleted_at')
                 ->where(fn ($q) => $q->whereNull('jsr.status')->orWhere('jsr.status', '<>', 'cancelled'))
-                ->get(['jsr.id', 'jsr.job_schedule_id', 'jsr.job_advice_room_id', 'jsr.room_id', 'jsr.room_name', 'jar.quantity', 'jar.qty_free']));
+                ->get(array_merge(
+                    ['jsr.id', 'jsr.job_schedule_id', 'jsr.job_advice_room_id', 'jsr.room_id', 'jsr.room_name', 'jar.quantity', 'jar.qty_free'],
+                    \App\Models\JobScheduleRoom::supportsCompletionSource() ? ['jsr.completion_source'] : []
+                )));
         }
 
         return $rows;
