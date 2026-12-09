@@ -741,6 +741,7 @@
                         <th data-column="tax_name">Tax Name</th>
                         <th data-column="tax_number">Tax Number</th>
                         <th data-column="nitku">NITKU</th>
+                        <th data-column="tax_address">Address</th>
                         <th data-column="effective_date" data-type="date">Effective Date</th>
                         <th data-column="is_active">Status</th>
                         <th data-column="createdBy__name">Created By</th>
@@ -761,6 +762,8 @@
                         <td>{{ $tax->tax_name ?? '-' }}</td>
                         <td>{{ $tax->tax_number ?? '-' }}</td>
                         <td>{{ $tax->nitku ?? '-' }}</td>
+                        {{-- Habitat 9 Des 2026 16.06: alamat pajak tampil di daftar. --}}
+                        <td title="{{ $tax->tax_address }}">{{ \Illuminate\Support\Str::limit($tax->tax_address ?: '-', 60) }}</td>
                         <td>{{ $tax->effective_date ? $tax->effective_date->format('d/M/Y') : '-' }}</td>
                         <td>
                             <span class="px-2 py-1 text-xs rounded-full {{ $tax->status === 'active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
@@ -788,7 +791,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="12" class="p-8 text-center">
+                        <td colspan="13" class="p-8 text-center">
                             <div class="text-gray-600">
                                 <i class="fas fa-receipt text-4xl mb-3"></i>
                                 <p class="text-lg">No customer tax settings found</p>
@@ -1059,11 +1062,16 @@ function openCreateModal() {
                     <div class="form-group" id="create_nitku_group" style="display:none;">
                         <label class="form-label">NITKU (6 Digit)</label>
                         <input type="text" id="create_nitku" name="nitku" class="form-input" placeholder="000000" maxlength="6" oninput="this.value = this.value.replace(/[^0-9]/g, '');">
-                        <small class="text-gray-600 mt-1">Default 000000 if empty (NPWP). Alamatnya = Tax Address di bawah.</small>
+                        <small class="text-gray-600 mt-1">Default 000000 if empty (NPWP). Alamatnya = Tax Address.</small>
                         <div id="create_additional_nitkus" class="additional-nitku-list"></div>
                         <button type="button" class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="addAdditionalNitkuRow('create')">
                             <i class="fas fa-plus"></i> Tambah NITKU
                         </button>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Tax Address *</label>
+                        <textarea name="tax_address" class="form-input form-textarea" placeholder="Enter tax address" required></textarea>
                     </div>
 
                     <div class="form-group">
@@ -1078,10 +1086,6 @@ function openCreateModal() {
                         <label class="form-label">Expiry Date</label>
                         <input type="date" name="expiry_date" class="form-input">
                     </div>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Tax Address *</label>
-                    <textarea name="tax_address" class="form-input form-textarea" placeholder="Enter tax address" required></textarea>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Description</label>
@@ -1149,6 +1153,10 @@ function openViewModal(id) {
                             <p class="detail-value">${data.data.nitku || '-'}</p>
                         </div>
                     </div>
+                    <div class="detail-item" style="margin-top:16px;">
+                        <label class="form-label">Tax Address</label>
+                        <p class="detail-value">${data.data.tax_address || '-'}</p>
+                    </div>
                 </div>
                 
                 <div class="modal-section">
@@ -1186,10 +1194,6 @@ function openViewModal(id) {
                             <label class="form-label">Created By</label>
                             <p class="detail-value">${data.data.created_by?.name || '-'}</p>
                         </div>
-                    </div>
-                    <div class="detail-item">
-                        <label class="form-label">Tax Address</label>
-                        <p class="detail-value">${data.data.tax_address || '-'}</p>
                     </div>
                     <div class="detail-item">
                         <label class="form-label">Description</label>
@@ -1277,11 +1281,15 @@ function openEditModal(id) {
                             <div class="form-group" id="edit_nitku_group" style="display:none;">
                                 <label class="form-label">NITKU (6 Digit)</label>
                                 <input type="text" id="edit_nitku" name="nitku" class="form-input" value="${data.data.nitku || ''}" placeholder="000000" maxlength="6" oninput="this.value = this.value.replace(/[^0-9]/g, '');">
-                                <small class="text-gray-600 mt-1">Default 000000 if empty (NPWP). Alamatnya = Tax Address di bawah.</small>
+                                <small class="text-gray-600 mt-1">Default 000000 if empty (NPWP). Alamatnya = Tax Address.</small>
                                 <div id="edit_additional_nitkus" class="additional-nitku-list"></div>
                                 <button type="button" class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="addAdditionalNitkuRow('edit')">
                                     <i class="fas fa-plus"></i> Tambah NITKU (NPWP sama, alamat lain)
                                 </button>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Tax Address *</label>
+                                <textarea name="tax_address" class="form-input form-textarea" placeholder="Enter tax address" required>${data.data.tax_address || ''}</textarea>
                             </div>
                         </div>
                     </div>
@@ -1300,10 +1308,6 @@ function openEditModal(id) {
                             <div class="form-group">
                                 <label class="form-label">Expiry Date</label>
                                 <input type="date" name="expiry_date" class="form-input" value="${data.data.expiry_date ? data.data.expiry_date.split('T')[0] : ''}">
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label">Tax Address *</label>
-                                <textarea name="tax_address" class="form-input form-textarea" placeholder="Enter tax address" required>${data.data.tax_address || ''}</textarea>
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Status</label>
