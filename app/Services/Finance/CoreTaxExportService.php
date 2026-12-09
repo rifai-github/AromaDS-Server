@@ -43,9 +43,6 @@ class CoreTaxExportService
 
     public const NOMOR_DOKUMEN_PEMBELI = '-';
 
-    /** CoreTax resolves buyer name/address from the TIN, so the file only carries a placeholder. */
-    public const PEMBELI_PLACEHOLDER = 'A';
-
     public const BARANG_JASA = 'B';
 
     public const KODE_BARANG_JASA = '000000';
@@ -255,8 +252,9 @@ class CoreTaxExportService
                 self::JENIS_ID_PEMBELI,
                 self::NEGARA_PEMBELI,
                 self::NOMOR_DOKUMEN_PEMBELI,
-                self::PEMBELI_PLACEHOLDER,
-                self::PEMBELI_PLACEHOLDER,
+                // Dulu diisi "A" (placeholder finance); 9 Des 2026 finance minta nama & alamat customer asli.
+                $row['buyer_name'],
+                $row['buyer_address'],
                 '',
                 $row['buyer_tku'],
             ];

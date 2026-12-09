@@ -75,6 +75,7 @@ class TaxFileExportDataTest extends TestCase
             $table->id();
             $table->foreignId('customer_id');
             $table->string('tax_number')->nullable();
+            $table->string('tax_name')->nullable();
             $table->text('tax_address')->nullable();
             $table->string('nitku')->nullable();
             $table->boolean('is_active')->default(true);
@@ -229,6 +230,8 @@ class TaxFileExportDataTest extends TestCase
             'id' => 1,
             'customer_id' => 1,
             'tax_number' => '0002026088072026',
+            // tax_name = JENIS identitas (NPWP/NIK/...), bukan nama — jangan sampai jadi Nama Pembeli.
+            'tax_name' => 'NPWP',
             'tax_address' => 'Jl. Pajak Customer No. 9',
             'nitku' => '000000',
             'is_active' => true,
@@ -249,9 +252,13 @@ class TaxFileExportDataTest extends TestCase
 
             $this->assertSame('0002026088072026', $faktur->getCell('J4')->getValue());
             $this->assertSame('0002026088072026000000', $faktur->getCell('Q4')->getValue());
+            // Nama & alamat pembeli asli (bukan placeholder "A"): nama customer + alamat pajak.
+            $this->assertSame('PT Approved Customer', $faktur->getCell('N4')->getValue());
+            $this->assertSame('Jl. Pajak Customer No. 9', $faktur->getCell('O4')->getValue());
 
             $legacy = $book->getSheetByName('E-Faktur-2026-07-01_2026-07-31_');
             $this->assertSame('0002026088072026', $legacy->getCell('H4')->getValue());
+            $this->assertSame('PT Approved Customer', $legacy->getCell('I4')->getValue());
             $this->assertSame('Jl. Pajak Customer No. 9', $legacy->getCell('J4')->getValue());
 
             $book->disconnectWorksheets();
@@ -368,6 +375,9 @@ class TaxFileExportDataTest extends TestCase
             $this->assertSame('0017556507035000000000', $faktur->getCell('I4')->getValue());
             $this->assertSame('9876543210987650', $faktur->getCell('J4')->getValue());
             $this->assertSame('9876543210987650000007', $faktur->getCell('Q4')->getValue());
+            // Nama customer, bukan placeholder "A".
+            $this->assertSame('PT Approved Customer', $faktur->getCell('N4')->getValue());
+            $this->assertNotSame('A', $faktur->getCell('O4')->getValue());
             $this->assertSame('END', $faktur->getCell('A5')->getValue());
 
             $detail = $book->getSheetByName('DetailFaktur');
