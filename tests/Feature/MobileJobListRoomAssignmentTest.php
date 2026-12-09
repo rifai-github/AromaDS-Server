@@ -862,6 +862,15 @@ class MobileJobListRoomAssignmentTest extends TestCase
             [46, 46],
             collect($roomsPayload['data'])->pluck('job_schedule_id')->all()
         );
+
+        // Tim 8 Des 2026: APK wajib scan SN di job Service hanya untuk rental berisi unit.
+        $this->assertSame(
+            [true, true],
+            collect($roomsPayload['data'])->pluck('requires_unit')->all()
+        );
+        DB::table('master_rentals')->where('id', 712)->update(['rental_type' => 'refill_only']);
+        $requiresUnit = new \ReflectionMethod(JobController::class, 'jobAdviceRoomRequiresUnit');
+        $this->assertFalse($requiresUnit->invoke(app(JobController::class), \App\Models\JobAdviceRoom::find(95)));
     }
 
     /**

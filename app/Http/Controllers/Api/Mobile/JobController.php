@@ -2425,6 +2425,9 @@ class JobController extends Controller
                 // second unit was still pending (QA 6 Sep 2026).
                 'unit_slots_required' => $this->requiredUnitSlotCountForRoom($job, $displayRoom, $roomName, $masterRoom),
                 'scanned_units' => $this->scannedUnitsForRoom($job, $displayRoom, $jobScheduleRoom?->id),
+                // Tim 8 Des 2026: job Service pun wajib scan SN bila rental ruangan ini berisi
+                // unit (bukan Refill Only) - divalidasi ke Unit On Wall, atau dicatat bila belum ada.
+                'requires_unit' => $this->jobAdviceRoomRequiresUnit($displayRoom),
                 // Products/Materials for this room
                 'products' => $products,
             ];
