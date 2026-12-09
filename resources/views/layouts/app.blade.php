@@ -3682,7 +3682,39 @@
                     if (!hasNoFilter && hasDataColumn) {
                         const columnName = th.getAttribute('data-column');
                         const columnType = th.getAttribute('data-type') || 'text';
-                        
+
+                        // Kolom dengan data-options='[["value","Label"],...]' memakai dropdown
+                        // (Habitat 9 Des 2026 16.43: filter Status di Invoice list).
+                        const optionsAttr = th.getAttribute('data-options');
+                        if (optionsAttr) {
+                            const select = document.createElement('select');
+                            select.setAttribute('data-no-select2', '1'); // native change event harus tetap jalan
+                            select.style.width = '100%';
+                            select.style.padding = '4px 6px';
+                            select.style.fontSize = '12px';
+                            select.style.border = '1px solid #d1d5db';
+                            select.style.borderRadius = '4px';
+                            select.style.backgroundColor = '#ffffff';
+                            select.style.color = '#111827';
+                            select.dataset.columnName = columnName;
+                            select.dataset.columnType = 'select';
+                            select.appendChild(new Option('Semua', ''));
+                            let options = [];
+                            try { options = JSON.parse(optionsAttr); } catch (e) { options = []; }
+                            const current = url.searchParams.get('filter[' + columnName.replace(/\./g, '__') + ']') || '';
+                            options.forEach(function(option) {
+                                const value = Array.isArray(option) ? option[0] : option;
+                                const label = Array.isArray(option) ? option[1] : option;
+                                select.appendChild(new Option(label, value, false, value === current));
+                            });
+                            select.addEventListener('change', function() {
+                                applyFilter(table, select);
+                            });
+                            cell.appendChild(select);
+                            filterRow.appendChild(cell);
+                            continue;
+                        }
+
                         const input = document.createElement('input');
                         input.type = columnType === 'date' ? 'date' : 'text';
                         input.placeholder = columnType === 'date' ? 'Select date...' : 'Filter...';
@@ -3735,7 +3767,7 @@
             const term = input.value.trim();
             
             // Collect all active filters from this table
-            const allInputs = table.querySelectorAll('.filter-row input[data-column-name]');
+            const allInputs = table.querySelectorAll('.filter-row [data-column-name]');
             let hasAnyFilter = false;
             
             allInputs.forEach(function(inp) {

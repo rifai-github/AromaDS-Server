@@ -212,4 +212,46 @@ class TaxFileExport extends Model
     {
         return is_array($this->filter_parameters) ? $this->filter_parameters : [];
     }
+
+    /** Status export yang masih "memegang" invoice-nya. Failed / dihapus (batal) melepasnya. */
+    public const ACTIVE_STATUSES = ['pending', 'processing', 'completed'];
+
+    /**
+     * Habitat 9 Des 2026 16.43: invoice yang sudah masuk Tax File Export aktif - termasuk yang
+     * masih Pending - tidak boleh di-export lagi sampai export itu dihapus (batal). Export yang
+     * sudah Completed melepas invoice yang Faktur Pajaknya kemudian dibatalkan (Cancel FP),
+     * supaya bisa di-export ulang untuk nomor FP baru.
+     *
+     * @return array<int, array{number: string, status: string}> invoice_id => export
+     */
+    public static function activeExportsByInvoice(): array
+    {
+        $map = [];
+        $exports = static::whereIn('status', self::ACTIVE_STATUSES)->orderBy('id')->get();
+
+        foreach ($exports as $export) {
+            $ids = collect($export->getFilterParametersArray()['invoice_ids'] ?? [])
+                ->map(fn ($id) => (int) $id)->filter();
+
+            if ($ids->isEmpty() && $export->period_from && $export->period_to) {
+                $ids = \App\Models\Finance\Invoice::whereBetween('invoice_date', [
+                    $export->period_from->toDateString(),
+                    $export->period_to->toDateString(),
+                ])->whereIn('invoice_status', ['approved', 'tax_approved'])->pluck('id');
+            }
+
+            if ($export->status === 'completed' && $ids->isNotEmpty()) {
+                $released = \App\Models\Finance\Invoice::whereIn('id', $ids)
+                    ->where('coretax_status', \App\Models\Finance\Invoice::CORETAX_STATUS_CANCELLED)
+                    ->pluck('id')->all();
+                $ids = $ids->reject(fn ($id) => in_array($id, $released, true));
+            }
+
+            foreach ($ids as $id) {
+                $map[$id] = ['number' => (string) $export->export_number, 'status' => (string) $export->status];
+            }
+        }
+
+        return $map;
+    }
 }

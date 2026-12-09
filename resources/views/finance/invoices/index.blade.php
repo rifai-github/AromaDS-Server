@@ -829,25 +829,25 @@
                         <th class="w-[50px]" data-no-filter>
                             <input type="checkbox" id="headerSelectAll" class="w-4 h-4 bg-white border border-[#888888] rounded cursor-pointer">
                         </th>
+                        {{-- Habitat 9 Des 2026 16.43: 8 kolom utama di depan, sisanya di kanan. --}}
                         <th class="w-[120px]" data-column="invoice_number">Invoice No</th>
                         <th class="w-[120px]" data-column="contract_number">Contract No</th>
                         <th class="w-[280px]" data-column="customer__name">Customer</th>
+                        <th class="w-[120px]" data-column="invoice_date" data-type="date">Tanggal Invoice</th>
+                        <th class="w-[130px]" data-column="invoice_status" data-options='[["draft","Draft"],["approved","Approved"],["tax_approved","Tax Approved"],["sent","Sent"],["paid","Paid"],["overdue","Overdue"],["cancelled","Cancelled"]]'>Status</th>
+                        <th class="w-[220px]" data-column="period_invoice">Periode</th>
+                        <th class="w-[150px]" data-column="catatan_internal">Catatan Internal</th>
+                        <th class="w-[150px]" data-column="total_invoice" data-type="numeric">Total Invoice</th>
+                        <th class="w-[150px]" data-column="outstanding" data-type="numeric">Outstanding</th>
                         <th class="w-[150px]" data-column="billing_group">Billing Group</th>
                         <th class="w-[150px]" data-no-filter style="display:none">Jobs</th>
                         <th class="w-[100px]" data-column="ba_date" data-type="date">BA Date</th>
                         <th class="w-[100px]" data-column="kirim">Kirim</th>
                         <th class="w-[150px]" data-column="diterima_oleh">Diterima Oleh</th>
                         <th class="w-[150px]" data-column="pada" data-type="date">Pada</th>
-                        <th class="w-[120px]" data-column="invoice_date" data-type="date">Tanggal Invoice</th>
                         <th class="w-[100px]" data-column="is_printed">Status Print</th>
-                        {{-- Training 9 Des 2026 14.45: status kirim ke Accurate di kanan Status Print. --}}
                         <th class="w-[120px]" data-no-filter>Status Kirim Accurate</th>
-
-                        <th class="w-[120px]" data-column="invoice_status">Status</th>
-                        <th class="w-[100px]" data-column="period_invoice">Periode Invoice</th>
                         <th class="w-[100px]" data-column="tax_obligation">Wajib Pungut ?</th>
-                        <th class="w-[150px]" data-column="total_invoice" data-type="numeric">Total Invoice</th>
-                        <th class="w-[150px]" data-column="outstanding" data-type="numeric">Outstanding</th>
                         <th class="w-[100px]" data-column="umur_invoice" data-type="numeric">Umur Invoice</th>
                         <th class="w-[150px]" data-column="pic_finance">PIC Finance</th>
                         <th class="w-[200px]" data-column="email">E-Mail</th>
@@ -856,7 +856,6 @@
                         <th class="w-[200px]" data-column="gedung">Gedung</th>
                         <th class="w-[250px]" data-column="alamat_1">Alamat 1</th>
                         <th class="w-[250px]" data-column="alamat_2">Alamat 2</th>
-                        <th class="w-[150px]" data-column="catatan_internal">Catatan Internal</th>
                         <th class="w-[150px]" data-column="catatan_customer">Catatan Customer / Invoice</th>
                         <th class="w-[150px]" data-column="updated_at" data-type="date">Terakhir Update</th>
                         <th class="w-[150px]" data-column="updater__name">Oleh</th>
@@ -875,8 +874,63 @@
                         @php
                             $customerName = $invoice->customer->name ?? '-';
                             $billingGroupName = $invoice->billingGroup->billing_group_name ?? $invoice->contract->billingGroup->billing_group_name ?? '-';
+                            $picFinance = $invoice->pic_finance ?: ($invoice->billingGroup->pic_name ?? $invoice->contract->billingGroup->pic_name ?? '-');
+                            $picEmail = $invoice->email ?: ($invoice->billingGroup->pic_email ?? $invoice->contract->billingGroup->pic_email ?? $invoice->customer->email ?? '-');
+                            $fakturPajak = $invoice->faktur_pajak ?? '-';
+                            $gedung = $invoice->contract->quotation->survey->building_name ?? '-';
+                            $alamat1 = $invoice->billing_address ?: ($invoice->customer->address ?? '-');
+                            $alamat2 = $invoice->city_name ?: ($invoice->customer->city ?? '-');
+                            $catatanInternal = $invoice->internal_notes ?: ($invoice->contract->notes_finance ?? $invoice->contract->internal_remark ?? '-');
+                            $catatanCustomer = $invoice->additional_notes ?: ($invoice->contract->notes ?? '-');
+                            $updaterName = $invoice->updater->name ?? '-';
+                            $periodText = $invoice->periodRangeText();
                         @endphp
                         <td><span class="cell-ellipsis cell-ellipsis-280" title="{{ $customerName }}">{{ $customerName }}</span></td>
+                        <td>{{ $invoice->invoice_date ? \Carbon\Carbon::parse($invoice->invoice_date)->format('d/M/Y') : '-' }}</td>
+                        <td>
+                            @if($invoice->invoice_status == 'draft')
+                                <span class="status-badge status-draft">Draft</span>
+                            @elseif($invoice->invoice_status == 'approved')
+                                <span class="status-badge status-approved">Approved</span>
+                            @elseif($invoice->invoice_status == 'tax_approved')
+                                <span class="status-badge status-tax-approved">Tax Approved</span>
+                            @elseif($invoice->invoice_status == 'sent')
+                                <span class="status-badge status-sent">Sent</span>
+                            @elseif($invoice->invoice_status == 'paid')
+                                <span class="status-badge status-paid">Paid</span>
+                            @elseif($invoice->invoice_status == 'cancelled')
+                                <span class="status-badge status-cancelled">Cancelled</span>
+                            @else
+                                <span class="status-badge">{{ ucfirst($invoice->invoice_status) }}</span>
+                            @endif
+
+                            @php $taxExportLock = $taxExportLocks[$invoice->id] ?? null; @endphp
+                            @if($taxExportLock)
+                                <span class="status-badge status-tax-exported ms-1" title="Ada di Tax File Export {{ $taxExportLock['number'] }} ({{ ucfirst($taxExportLock['status']) }})">{{ $taxExportLock['status'] === 'completed' ? 'Tax Exported' : 'Tax Export Pending' }}</span>
+                            @elseif($invoice->is_tax_exported)
+                                <span class="status-badge status-tax-exported ms-1">Tax Exported</span>
+                            @endif
+                        </td>
+                        <td><span class="cell-ellipsis cell-ellipsis-250" title="{{ $periodText }}">{{ $periodText }}</span></td>
+                        <td><span class="cell-ellipsis" title="{{ $catatanInternal }}">{{ $catatanInternal }}</span></td>
+                        <td class="text-right font-semibold">
+                            @php
+                                $displayTotalInvoice = $invoice->total_invoice > 0
+                                    ? $invoice->total_invoice
+                                    : ($invoice->grand_total ?: $invoice->total_amount);
+                            @endphp
+                            {{ number_format($displayTotalInvoice ?? 0, 0, ',', '.') }}
+                        </td>
+                        <td class="text-right">
+                            @php
+                                $outstanding = $invoice->outstanding > 0 ? $invoice->outstanding : ($invoice->total_amount - $invoice->total_paid);
+                                // Ensure no negative outstanding if paid > total (shouldn't happen but safe to handle)
+                                $outstanding = max(0, $outstanding);
+                            @endphp
+                            <span class="font-bold {{ $outstanding > 0 ? 'text-red-600' : 'text-green-600' }}">
+                                {{ number_format($outstanding, 0, ',', '.') }}
+                            </span>
+                        </td>
                         <td><span class="cell-ellipsis" title="{{ $billingGroupName }}">{{ $billingGroupName }}</span></td>
                         <td class="text-xs" style="display:none">
                             {{ $invoice->jobSchedules->pluck('job_number')->filter()->implode(', ') ?: '-' }}
@@ -897,7 +951,6 @@
                         </td>
                         <td><span class="cell-ellipsis" title="{{ $invoice->diterima_oleh ?? '-' }}">{{ $invoice->diterima_oleh ?? '-' }}</span></td>
                         <td>{{ $invoice->pada ? \Carbon\Carbon::parse($invoice->pada)->format('d/M/Y - H:i') : '-' }}</td>
-                        <td>{{ $invoice->invoice_date ? \Carbon\Carbon::parse($invoice->invoice_date)->format('d/M/Y') : '-' }}</td>
                         <td class="text-center">
                             @if($invoice->is_printed)
                                 <span class="badge bg-green text-white">SUDAH</span>
@@ -917,64 +970,12 @@
                                 <span class="badge {{ $accurateSync->statusBadgeClass() }}">{{ $accurateSync->statusLabel() }}</span>
                             @endif
                         </td>
-
-                        <td>
-                            @if($invoice->invoice_status == 'draft')
-                                <span class="status-badge status-draft">Draft</span>
-                            @elseif($invoice->invoice_status == 'approved')
-                                <span class="status-badge status-approved">Approved</span>
-                            @elseif($invoice->invoice_status == 'tax_approved')
-                                <span class="status-badge status-tax-approved">Tax Approved</span>
-                            @elseif($invoice->invoice_status == 'sent')
-                                <span class="status-badge status-sent">Sent</span>
-                            @elseif($invoice->invoice_status == 'paid')
-                                <span class="status-badge status-paid">Paid</span>
-                            @elseif($invoice->invoice_status == 'cancelled')
-                                <span class="status-badge status-cancelled">Cancelled</span>
-                            @else
-                                <span class="status-badge">{{ ucfirst($invoice->invoice_status) }}</span>
-                            @endif
-
-                            @if($invoice->is_tax_exported)
-                                <span class="status-badge status-tax-exported ms-1">Tax Exported</span>
-                            @endif
-                        </td>
-                        <td class="text-center">{{ $invoice->period_invoice ?? '-' }}</td>
                         <td class="text-center">
                             <span class="px-2 py-1 text-xs rounded-full {{ $invoice->tax_obligation ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-800' }}">
                                 {{ $invoice->tax_obligation ? 'Yes' : 'No' }}
                             </span>
                         </td>
-                        <td class="text-right font-semibold">
-                            @php
-                                $displayTotalInvoice = $invoice->total_invoice > 0
-                                    ? $invoice->total_invoice
-                                    : ($invoice->grand_total ?: $invoice->total_amount);
-                            @endphp
-                            {{ number_format($displayTotalInvoice ?? 0, 0, ',', '.') }}
-                        </td>
-                        <td class="text-right">
-                            @php
-                                $outstanding = $invoice->outstanding > 0 ? $invoice->outstanding : ($invoice->total_amount - $invoice->total_paid);
-                                // Ensure no negative outstanding if paid > total (shouldn't happen but safe to handle)
-                                $outstanding = max(0, $outstanding);
-                            @endphp
-                            <span class="font-bold {{ $outstanding > 0 ? 'text-red-600' : 'text-green-600' }}">
-                                {{ number_format($outstanding, 0, ',', '.') }}
-                            </span>
-                        </td>
                         <td class="text-center">{{ $invoice->umur_invoice ?? '0' }}</td>
-                        @php
-                            $picFinance = $invoice->pic_finance ?: ($invoice->billingGroup->pic_name ?? $invoice->contract->billingGroup->pic_name ?? '-');
-                            $picEmail = $invoice->email ?: ($invoice->billingGroup->pic_email ?? $invoice->contract->billingGroup->pic_email ?? $invoice->customer->email ?? '-');
-                            $fakturPajak = $invoice->faktur_pajak ?? '-';
-                            $gedung = $invoice->contract->quotation->survey->building_name ?? '-';
-                            $alamat1 = $invoice->billing_address ?: ($invoice->customer->address ?? '-');
-                            $alamat2 = $invoice->city_name ?: ($invoice->customer->city ?? '-');
-                            $catatanInternal = $invoice->internal_notes ?: ($invoice->contract->notes_finance ?? $invoice->contract->internal_remark ?? '-');
-                            $catatanCustomer = $invoice->additional_notes ?: ($invoice->contract->notes ?? '-');
-                            $updaterName = $invoice->updater->name ?? '-';
-                        @endphp
                         <td><span class="cell-ellipsis" title="{{ $picFinance }}">{{ $picFinance }}</span></td>
                         <td><span class="cell-ellipsis cell-ellipsis-200" title="{{ $picEmail }}">{{ $picEmail }}</span></td>
                         <td class="text-center">{{ $invoice->tax_code ?: ($invoice->contract->ppn_code ?? '-') }}</td>
@@ -982,7 +983,6 @@
                         <td><span class="cell-ellipsis cell-ellipsis-200" title="{{ $gedung }}">{{ $gedung }}</span></td>
                         <td><span class="cell-ellipsis cell-ellipsis-250" title="{{ $alamat1 }}">{{ $alamat1 }}</span></td>
                         <td><span class="cell-ellipsis cell-ellipsis-250" title="{{ $alamat2 }}">{{ $alamat2 }}</span></td>
-                        <td><span class="cell-ellipsis" title="{{ $catatanInternal }}">{{ $catatanInternal }}</span></td>
                         <td><span class="cell-ellipsis" title="{{ $catatanCustomer }}">{{ $catatanCustomer }}</span></td>
                         <td>{{ $invoice->updated_at ? \Carbon\Carbon::parse($invoice->updated_at)->format('d/M/Y - H:i') : '-' }}</td>
                         <td><span class="cell-ellipsis" title="{{ $updaterName }}">{{ $updaterName }}</span></td>
@@ -2220,11 +2220,14 @@ function openTaxFileExportModal() {
 
         if (usable.length === 0) {
             closeModal();
-            showWarningDialog('Tidak ada invoice terpilih yang bisa di-export. Hanya invoice berstatus Approved dan sudah punya Tanggal Invoice yang bisa masuk Tax File Export.');
+            const lockedNotes = skipped.filter(row => (result.locked || {})[row.id])
+                .map(row => `${row.number} sudah ada di ${(result.locked || {})[row.id]}`);
+            showWarningDialog('Tidak ada invoice terpilih yang bisa di-export. Hanya invoice berstatus Approved, sudah punya Tanggal Invoice, dan belum masuk Tax File Export lain yang bisa di-export.'
+                + (lockedNotes.length ? '\n\n' + lockedNotes.join('\n') + '\nHapus/batalkan export tersebut dulu bila ingin export ulang.' : ''));
             return;
         }
 
-        renderTaxFileExportModal(usable, skipped, eligible);
+        renderTaxFileExportModal(usable, skipped, eligible, result.locked || {});
     })
     .catch(error => {
         console.error('Error loading exportable invoices:', error);
@@ -2238,7 +2241,7 @@ function invoiceNumberOfRow(checkbox) {
     return cell ? cell.textContent.trim() : '';
 }
 
-function renderTaxFileExportModal(usable, skipped, eligible) {
+function renderTaxFileExportModal(usable, skipped, eligible, locked = {}) {
     const rows = usable.map(row => {
         const inv = eligible.get(row.id);
         const date = inv.invoice_date ? new Date(inv.invoice_date).toLocaleDateString('id-ID') : '-';
@@ -2254,8 +2257,8 @@ function renderTaxFileExportModal(usable, skipped, eligible) {
 
     const skippedNotice = skipped.length === 0 ? '' : `
         <div style="margin-top: 16px; padding: 12px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; font-size: 13px; color: #92400e;">
-            <strong>${skipped.length} invoice dilewati</strong> karena belum Approved atau belum punya Tanggal Invoice:
-            <br>${skipped.map(row => row.number || '(tanpa nomor)').join(', ')}
+            <strong>${skipped.length} invoice dilewati</strong> karena belum Approved, belum punya Tanggal Invoice, atau sudah ada di Tax File Export lain:
+            <br>${skipped.map(row => (row.number || '(tanpa nomor)') + (locked[row.id] ? ` (sudah di ${locked[row.id]})` : '')).join(', ')}
         </div>
     `;
 

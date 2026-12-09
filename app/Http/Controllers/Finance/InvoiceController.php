@@ -144,8 +144,9 @@ class InvoiceController extends Controller
                 11 => ['column' => 'outstanding'],
                 'outstanding' => ['column' => 'outstanding'],
 
-                12 => ['column' => 'invoice_status'],
-                'invoice_status' => ['column' => 'invoice_status'],
+                // Filter Status = dropdown, cocok persis (LIKE 'approved' ikut menangkap tax_approved).
+                12 => ['column' => 'invoice_status', 'callback' => fn ($q, $term) => $q->where('invoice_status', $term)],
+                'invoice_status' => ['column' => 'invoice_status', 'callback' => fn ($q, $term) => $q->where('invoice_status', $term)],
 
                 13 => ['column' => 'payment_method'],
                 'payment_method' => ['column' => 'payment_method'],
@@ -217,7 +218,10 @@ class InvoiceController extends Controller
         $statuses = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
         $paymentMethods = ['virtual_account', 'bank_transfer', 'cash'];
 
-        return view('finance.invoices.index', compact('invoices', 'invoiceRegenerationContracts', 'customers', 'taxSettings', 'defaultVatSetting', 'financeTaxCodeRules', 'statuses', 'paymentMethods'));
+        // Habitat 9 Des 2026 16.43: tanda invoice yang sedang ada di Tax File Export aktif.
+        $taxExportLocks = \App\Models\TaxFileExport::activeExportsByInvoice();
+
+        return view('finance.invoices.index', compact('taxExportLocks', 'invoices', 'invoiceRegenerationContracts', 'customers', 'taxSettings', 'defaultVatSetting', 'financeTaxCodeRules', 'statuses', 'paymentMethods'));
     }
 
     private function applyPrintStatusFilter($query, Request $request): void
@@ -1423,10 +1427,12 @@ class InvoiceController extends Controller
         $invoice->forceFill(['tax_code' => $newCode])->saveQuietly();
         $this->syncDraftInvoiceFinancialSnapshot($invoice);
         $invoice->logActivity('updated', sprintf(
-            'Tax Code %s -> %s otomatis: nilai invoice + PPN Rp%s di bawah Rp%s.',
+            'Tax Code %s -> %s otomatis: nilai invoice + PPN %s%s di bawah %s%s.',
             $code,
             $invoice->tax_code,
+            currency_symbol(),
             number_format(round($dpp + $dpp * $rate), 0, ',', '.'),
+            currency_symbol(),
             number_format(self::COLLECTOR_TAX_CODE_THRESHOLDS[substr($code, 0, 2)], 0, ',', '.')
         ), Auth::id());
     }

@@ -1901,8 +1901,10 @@ class InvoiceGenerationService
     /**
      * Get rental periods for contract
      */
-    public function getRentalPeriodsForContract(int $contractId): array
+    public function getRentalPeriodsForContract(int $contractId, bool $withStatus = true): array
     {
+        // $withStatus = false: hanya tanggal periode (status per periode butuh ratusan query;
+        // teks periode di Invoice list/print tidak memakainya).
         $contract = Contract::with('quotation')->findOrFail($contractId);
         $periods = [];
 
@@ -1927,7 +1929,7 @@ class InvoiceGenerationService
                     'period_start' => $currentDate->toDateString(),
                     'period_end' => $periodEnd->toDateString(),
                     'period_number' => $periodCounter,
-                    'status' => $this->getPeriodStatus($contract, $currentDate, $periodEnd, $periodCounter),
+                    'status' => $withStatus ? $this->getPeriodStatus($contract, $currentDate, $periodEnd, $periodCounter) : null,
                 ];
 
                 $currentDate = $currentDate->copy()->addMonths($topIntervalMonths);
@@ -1950,7 +1952,7 @@ class InvoiceGenerationService
                     // which doesn't hold for this per-calendar-month period type. Downstream
                     // callers reading `$period['period_number'] ?? null` fall back to the
                     // original calendar-window-only matching for 'monthly' contracts.
-                    'status' => $this->getPeriodStatus($contract, $currentDate, $periodEnd),
+                    'status' => $withStatus ? $this->getPeriodStatus($contract, $currentDate, $periodEnd) : null,
                 ];
 
                 // Next period starts at the beginning of the next month

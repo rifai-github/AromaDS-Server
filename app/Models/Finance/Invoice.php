@@ -605,7 +605,7 @@ class Invoice extends Model
         }
 
         try {
-            $periods = collect(app(\App\Services\Finance\InvoiceGenerationService::class)->getRentalPeriodsForContract($contract->id))->values();
+            $periods = collect(app(\App\Services\Finance\InvoiceGenerationService::class)->getRentalPeriodsForContract($contract->id, false))->values();
         } catch (\Throwable) {
             return null;
         }

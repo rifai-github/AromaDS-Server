@@ -94,10 +94,13 @@ class TaxFileExportController extends Controller
      */
     public function create()
     {
-        // Only approved invoices are eligible for tax file exports.
+        // Only approved invoices are eligible for tax file exports - and not one that already
+        // sits in an active export (Habitat 9 Des 2026 16.43).
+        $lockedExports = TaxFileExport::activeExportsByInvoice();
         $taxInvoices = Invoice::with('customer')
             ->where('invoice_status', Invoice::STATUS_APPROVED)
             ->whereNotNull('invoice_date')
+            ->whereNotIn('id', array_keys($lockedExports))
             ->orderBy('invoice_date', 'desc')
             ->get()
             ->map(function ($invoice) {
@@ -114,6 +117,8 @@ class TaxFileExportController extends Controller
             return response()->json([
                 'status' => 'success',
                 'invoices' => $taxInvoices,
+                // invoice_id => export yang masih memegangnya (untuk pesan "dilewati").
+                'locked' => collect($lockedExports)->map(fn ($export) => $export['number'].' ('.ucfirst($export['status']).')'),
             ]);
         }
 
@@ -145,6 +150,24 @@ class TaxFileExportController extends Controller
             'notes' => 'nullable|string|max:1000',
             'filter_parameters' => 'nullable|array',
         ]);
+
+        // Habitat 9 Des 2026 16.43: invoice yang sudah ada di export aktif (walau masih Pending)
+        // tidak bisa di-export lagi; batalkan (hapus) export lamanya dulu.
+        if ($request->selection_mode === 'specific_invoices') {
+            $lockedExports = TaxFileExport::activeExportsByInvoice();
+            $taken = collect($request->invoice_ids)
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => isset($lockedExports[$id]));
+            if ($taken->isNotEmpty()) {
+                $numbers = Invoice::whereIn('id', $taken)->pluck('invoice_number', 'id');
+                $detail = $taken->map(fn ($id) => ($numbers[$id] ?? '#'.$id).' di '.$lockedExports[$id]['number'])->implode(', ');
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invoice sudah ada di Tax File Export lain: '.$detail.'. Hapus/batalkan export tersebut dulu.',
+                ], 422);
+            }
+        }
 
         try {
             DB::beginTransaction();

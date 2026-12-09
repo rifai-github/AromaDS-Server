@@ -35,6 +35,7 @@ class TaxFileExportDataTest extends TestCase
             $table->date('invoice_date')->nullable();
             $table->string('invoice_status');
             $table->boolean('is_tax_exported')->default(false);
+            $table->string('coretax_status')->nullable();
             $table->string('tax_code')->nullable();
             $table->string('tax_number')->nullable();
             $table->string('npwp_number')->nullable();
@@ -45,6 +46,24 @@ class TaxFileExportDataTest extends TestCase
             $table->decimal('tax_amount', 15, 2)->default(0);
             $table->text('additional_notes')->nullable();
             $table->string('period_invoice')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('tax_file_exports', function (Blueprint $table) {
+            $table->id();
+            $table->string('export_number');
+            $table->date('export_date')->nullable();
+            $table->string('export_type')->nullable();
+            $table->date('period_from')->nullable();
+            $table->date('period_to')->nullable();
+            $table->string('file_format')->nullable();
+            $table->string('file_path')->nullable();
+            $table->unsignedBigInteger('file_size')->nullable();
+            $table->unsignedInteger('total_records')->nullable();
+            $table->text('filter_parameters')->nullable();
+            $table->timestamp('exported_at')->nullable();
+            $table->string('status')->default('pending');
             $table->timestamps();
             $table->softDeletes();
         });
@@ -167,6 +186,7 @@ class TaxFileExportDataTest extends TestCase
 
     protected function tearDown(): void
     {
+        Schema::dropIfExists('tax_file_exports');
         Schema::dropIfExists('tax_settings');
         Schema::dropIfExists('customer_tax_settings');
         Schema::dropIfExists('companies');
@@ -217,6 +237,54 @@ class TaxFileExportDataTest extends TestCase
         $this->assertSame(['INV-APPROVED-OUTSIDE-RANGE'], $invoices->pluck('invoice_number')->all());
     }
 
+    /** Habitat 9 Des 2026 16.43: invoice di export aktif (walau Pending) tak bisa di-export lagi. */
+    public function test_invoice_in_an_active_export_cannot_be_exported_again(): void
+    {
+        $pending = TaxFileExport::create([
+            'export_number' => 'TFE-TEST-PENDING',
+            'filter_parameters' => ['invoice_ids' => ['1']],
+            'status' => 'pending',
+        ]);
+        TaxFileExport::create([
+            'export_number' => 'TFE-TEST-FAILED',
+            'filter_parameters' => ['invoice_ids' => [3]],
+            'status' => 'failed',
+        ]);
+
+        $this->assertSame([1 => ['number' => 'TFE-TEST-PENDING', 'status' => 'pending']], TaxFileExport::activeExportsByInvoice());
+
+        $request = \Illuminate\Http\Request::create('/finance/tax-file-exports/create', 'GET', server: [
+            'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
+        ]);
+        app()->instance('request', $request);
+        $listed = collect(app(TaxFileExportController::class)->create()->getData(true)['invoices'])->pluck('id')->all();
+        $this->assertSame([3], $listed);
+
+        $store = \Illuminate\Http\Request::create('/finance/tax-file-exports', 'POST', [
+            'export_date' => '2026-07-31',
+            'export_type' => 'custom',
+            'selection_mode' => 'specific_invoices',
+            'invoice_ids' => [1],
+            'file_format' => 'xlsx',
+        ]);
+        $store->headers->set('Accept', 'application/json');
+        app()->instance('request', $store);
+        $response = app(TaxFileExportController::class)->store($store);
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringContainsString('INV-APPROVED-IN-RANGE di TFE-TEST-PENDING', $response->getData(true)['message']);
+
+        // Completed: FP yang sudah dibatalkan (Cancel FP) melepas invoice-nya.
+        $pending->update(['status' => 'completed']);
+        $this->assertArrayHasKey(1, TaxFileExport::activeExportsByInvoice());
+        DB::table('invoices')->where('id', 1)->update(['coretax_status' => 'CANCELLED']);
+        $this->assertSame([], TaxFileExport::activeExportsByInvoice());
+
+        // Dihapus (batal) melepas juga.
+        DB::table('invoices')->where('id', 1)->update(['coretax_status' => null]);
+        $pending->delete();
+        $this->assertSame([], TaxFileExport::activeExportsByInvoice());
+    }
+
     /**
      * `customers.npwp` is unused in this app and `invoices.npwp_number` is only a
      * snapshot that is often blank — the NPWP actually lives on the customer's tax
@@ -227,23 +295,6 @@ class TaxFileExportDataTest extends TestCase
     {
         $this->seedSellerAndLines();
         DB::table('invoices')->where('id', 1)->update(['npwp_number' => '0002026088072026']);
-        Schema::create('tax_file_exports', function (Blueprint $table) {
-            $table->id();
-            $table->string('export_number');
-            $table->date('export_date')->nullable();
-            $table->string('export_type')->nullable();
-            $table->date('period_from')->nullable();
-            $table->date('period_to')->nullable();
-            $table->string('file_format')->nullable();
-            $table->string('file_path')->nullable();
-            $table->unsignedBigInteger('file_size')->nullable();
-            $table->unsignedInteger('total_records')->nullable();
-            $table->text('filter_parameters')->nullable();
-            $table->timestamp('exported_at')->nullable();
-            $table->string('status')->default('pending');
-            $table->timestamps();
-            $table->softDeletes();
-        });
 
         $export = TaxFileExport::create([
             'export_number' => 'TFE-TEST-REGEN',
@@ -266,7 +317,6 @@ class TaxFileExportDataTest extends TestCase
             $this->assertSame('completed', $export->fresh()->status);
         } finally {
             @unlink(public_path('uploads/exports/tax-files/TFE-TEST-REGEN.xlsx'));
-            Schema::dropIfExists('tax_file_exports');
         }
     }
 
