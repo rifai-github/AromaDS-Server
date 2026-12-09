@@ -30,6 +30,7 @@ class CoreTaxImportTest extends TestCase
             $table->string('status')->nullable();
             $table->decimal('grand_total', 15, 2)->default(0);
             $table->decimal('total_amount', 15, 2)->default(0);
+            $table->decimal('total_paid', 15, 2)->default(0);
             $table->boolean('tax_obligation')->default(false);
             $table->string('faktur_pajak')->nullable();
             $table->string('faktur_pajak_status')->nullable();
@@ -322,6 +323,40 @@ class CoreTaxImportTest extends TestCase
         $this->assertStringContainsString('dibatalkan', $invoice->documentBlockReason());
         // ...and the invoice is eligible for a fresh CoreTax export.
         $this->assertSame(Invoice::STATUS_APPROVED, $invoice->invoice_status);
+    }
+
+    /**
+     * Habitat 9 Des 2026 15.25/15.35: Cancel FP -> Approved -> Unapprove -> Draft, sampai bisa
+     * diedit lagi; dikunci bila sudah ada pembayaran.
+     */
+    public function test_cancel_fp_then_unapprove_rolls_back_to_draft_unless_paid(): void
+    {
+        $controller = app(\App\Http\Controllers\Finance\InvoiceController::class);
+        $invoice = Invoice::find(1);
+        $invoice->update([
+            'invoice_status' => Invoice::STATUS_TAX_APPROVED,
+            'coretax_faktur_number' => '0400260035400001',
+            'coretax_status' => 'APPROVED',
+            'total_paid' => 100,
+        ]);
+
+        $this->assertSame(422, $controller->cancelFakturPajak($invoice->fresh())->getStatusCode());
+        $this->assertTrue($invoice->fresh()->hasValidCoreTaxFaktur());
+
+        $invoice->update(['total_paid' => 0]);
+        // Faktur masih aktif: unapprove belum boleh (status pun masih Tax Approved).
+        $this->assertSame(422, $controller->unapprove($invoice->fresh())->getStatusCode());
+
+        $this->assertSame(200, $controller->cancelFakturPajak($invoice->fresh())->getStatusCode());
+        $this->assertSame(Invoice::STATUS_APPROVED, $invoice->fresh()->invoice_status);
+
+        $invoice->update(['total_paid' => 50]);
+        $this->assertSame('Invoice sudah ada pembayaran.', $invoice->fresh()->unapproveBlockReason());
+        $this->assertSame(422, $controller->unapprove($invoice->fresh())->getStatusCode());
+
+        $invoice->update(['total_paid' => 0]);
+        $this->assertSame(200, $controller->unapprove($invoice->fresh())->getStatusCode());
+        $this->assertSame(Invoice::STATUS_DRAFT, $invoice->fresh()->invoice_status);
     }
 
     /**

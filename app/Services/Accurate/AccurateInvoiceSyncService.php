@@ -72,6 +72,27 @@ class AccurateInvoiceSyncService
     }
 
     /**
+     * Invoice kembali ke Draft (Unapprove). Antrean yang belum terkirim dihentikan supaya draft
+     * tidak masuk Accurate; yang sudah terkirim dibiarkan - approve ulang mengirim ulang
+     * (mengganti baris invoice yang sama di Accurate).
+     */
+    public function markUnapproved(Invoice $invoice): void
+    {
+        if (! Schema::hasTable('accurate_invoice_syncs')) {
+            return;
+        }
+
+        AccurateInvoiceSync::where('invoice_id', $invoice->id)
+            ->whereNull('accurate_id')
+            ->whereIn('status', [AccurateInvoiceSync::STATUS_PENDING, AccurateInvoiceSync::STATUS_FAILED])
+            ->update([
+                'status' => AccurateInvoiceSync::STATUS_SKIPPED,
+                'last_error' => 'Invoice di-unapprove (kembali ke Draft) sebelum terkirim ke Accurate.',
+                'next_attempt_at' => null,
+            ]);
+    }
+
+    /**
      * Called after an invoice is cancelled in ERP. An invoice already in
      * Accurate is flagged for manual removal there; never deleted automatically.
      */

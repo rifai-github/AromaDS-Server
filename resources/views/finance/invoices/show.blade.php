@@ -217,7 +217,8 @@
                                 <button type="button" id="btnHeaderSave" class="btn btn-info btn-sm text-white"><i class="fas fa-save me-1"></i> SAVE</button>
                                 <button type="button" id="btnHeaderReceipt" class="btn btn-info btn-sm text-white" {{ $documentBlockReason ? 'disabled' : '' }} title="{{ $documentBlockReason }}"><i class="fas fa-receipt me-1"></i> T. TERIMA</button>
                                 @if($invoice->hasValidCoreTaxFaktur())
-                                    <button type="button" id="btnCancelFaktur" class="btn btn-warning btn-sm"><i class="fas fa-times-circle me-1"></i> CANCEL FP</button>
+                                    {{-- Habitat 9 Des 2026 15.25: FP tak bisa dibatalkan bila sudah ada pembayaran. --}}
+                                    <button type="button" id="btnCancelFaktur" class="btn btn-warning btn-sm" {{ $invoice->hasPayment() ? 'disabled' : '' }} title="{{ $invoice->hasPayment() ? 'Invoice sudah ada pembayaran' : '' }}"><i class="fas fa-times-circle me-1"></i> CANCEL FP</button>
                                 @endif
                                 <button type="button" id="btnCancelInvoice" class="btn btn-danger btn-sm" {{ $invoice->canCancel() ? '' : 'disabled' }} title="{{ $invoice->canCancel() ? '' : 'Batalkan Faktur Pajak dulu' }}">
                                     <i class="fas fa-ban me-1"></i> CANCEL
@@ -230,6 +231,10 @@
                                 <button type="button" id="btnHeaderPrint" class="btn btn-primary btn-sm" {{ $documentBlockReason ? 'disabled' : '' }} title="{{ $documentBlockReason }}"><i class="fas fa-print me-1"></i> PRINT</button>
                                 @if($invoice->invoice_status === 'draft')
                                     <button type="button" id="btnApprove" class="btn btn-success btn-sm"><i class="fas fa-check-circle me-1"></i> APPROVE</button>
+                                @endif
+                                @if($invoice->invoice_status === 'approved')
+                                    @php $unapproveBlockReason = $invoice->unapproveBlockReason(); @endphp
+                                    <button type="button" id="btnUnapprove" class="btn btn-outline-light btn-sm" {{ $unapproveBlockReason ? 'disabled' : '' }} title="{{ $unapproveBlockReason ?: 'Kembalikan ke Draft agar bisa diedit' }}"><i class="fas fa-undo me-1"></i> UNAPPROVE</button>
                                 @endif
                                 @if(! in_array($invoice->invoice_status, ['draft', 'paid', 'cancelled'], true))
                                     <button type="button" id="btnMarkPaid" class="btn btn-success btn-sm" title="Tandai invoice sudah dibayar (memicu komisi otomatis)"><i class="fas fa-money-check-alt me-1"></i> MARK AS PAID</button>
@@ -1411,7 +1416,7 @@ $(document).ready(function() {
                         }
                     },
                     error: function(xhr) {
-                        Swal.fire('Gagal', 'Terjadi kesalahan sistem.', 'error');
+                        Swal.fire('Gagal', (xhr.responseJSON && xhr.responseJSON.message) || 'Terjadi kesalahan sistem.', 'error');
                     },
                     complete: function() {
                         $('#btnCancelFaktur').prop('disabled', false).html('<i class="fas fa-times-circle me-2"></i>CANCEL FAKTUR PAJAK');
@@ -1571,6 +1576,35 @@ $(document).ready(function() {
                 }
                 Swal.fire('Validasi Gagal', msg, 'error');
             }
+        });
+    });
+
+    // Habitat 9 Des 2026 15.35: Unapprove (Approved -> Draft)
+    $('#btnUnapprove').on('click', function() {
+        Swal.fire({
+            title: 'Unapprove Invoice?',
+            text: "Status invoice kembali ke DRAFT supaya bisa diedit, lalu di-approve lagi.",
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonColor: '#6c757d',
+            cancelButtonColor: '#adb5bd',
+            confirmButtonText: 'Ya, kembalikan ke Draft',
+            cancelButtonText: 'Batal'
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+            const $btn = $('#btnUnapprove').prop('disabled', true);
+            $.ajax({
+                url: "{{ route('finance.invoices.unapprove', $invoice->id) }}",
+                type: "POST",
+                data: { _token: "{{ csrf_token() }}" },
+                success: function(response) {
+                    Swal.fire('Berhasil', response.message, 'success').then(() => location.reload());
+                },
+                error: function(xhr) {
+                    Swal.fire('Gagal', (xhr.responseJSON && xhr.responseJSON.message) || 'Terjadi kesalahan sistem.', 'error');
+                    $btn.prop('disabled', false);
+                }
+            });
         });
     });
 

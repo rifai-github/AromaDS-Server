@@ -2079,6 +2079,13 @@ class InvoiceController extends Controller
             ], 422);
         }
 
+        if ($invoice->hasPayment()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Faktur Pajak tidak bisa dibatalkan: invoice ini sudah ada pembayaran.',
+            ], 422);
+        }
+
         try {
             DB::beginTransaction();
 
@@ -2148,6 +2155,29 @@ class InvoiceController extends Controller
                 'message' => 'Error approving invoice: '.$e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Habitat 9 Des 2026 15.35: Approved bisa kembali ke Draft supaya invoice bisa diedit lalu
+     * di-approve lagi. Dikunci bila masih ada Faktur Pajak aktif atau sudah ada pembayaran.
+     */
+    public function unapprove(Invoice $invoice)
+    {
+        if ($reason = $invoice->unapproveBlockReason()) {
+            return response()->json(['success' => false, 'message' => $reason], 422);
+        }
+
+        DB::transaction(function () use ($invoice) {
+            $invoice->update(['invoice_status' => Invoice::STATUS_DRAFT]);
+            $invoice->logActivity('updated', 'Invoice di-unapprove (kembali ke Draft)', Auth::id());
+        });
+
+        $this->queueAccurateSync(fn (AccurateInvoiceSyncService $sync) => $sync->markUnapproved($invoice));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Invoice kembali ke Draft.',
+        ]);
     }
 
     /**

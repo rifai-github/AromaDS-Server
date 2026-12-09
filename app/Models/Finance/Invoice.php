@@ -813,6 +813,31 @@ class Invoice extends Model
     }
 
     /**
+     * Habitat 9 Des 2026 15.25: invoice yang sudah dibayar (lunas atau sebagian, termasuk
+     * pelunasan yang ditarik dari Accurate) tak boleh dibatalkan FP-nya atau di-unapprove.
+     */
+    public function hasPayment(): bool
+    {
+        return $this->invoice_status === self::STATUS_PAID || (float) ($this->total_paid ?? 0) > 0;
+    }
+
+    /** Alasan tombol Unapprove (Approved -> Draft) dikunci; null = boleh. Habitat 9 Des 2026 15.35. */
+    public function unapproveBlockReason(): ?string
+    {
+        if ($this->invoice_status !== self::STATUS_APPROVED) {
+            return 'Hanya invoice berstatus Approved yang bisa di-unapprove.';
+        }
+        if ($this->hasValidCoreTaxFaktur()) {
+            return 'Batalkan Faktur Pajak (Cancel FP) terlebih dahulu.';
+        }
+        if ($this->hasPayment()) {
+            return 'Invoice sudah ada pembayaran.';
+        }
+
+        return null;
+    }
+
+    /**
      * True once CoreTax has issued a faktur pajak for this invoice and has not
      * revoked it. Set by the CoreTax CSV import, never by hand.
      */
