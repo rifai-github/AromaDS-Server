@@ -329,13 +329,19 @@ class JobSchedule extends Model
      */
     public static function resolveBaNumberForGroup(self $job): string
     {
+        // Tim 9 Des 2026 (Suspend MDN-AG/26-02/0010): job tanpa nomor tidak punya grup; dulu
+        // where(job_number, null) = whereNull, memuat + mengunci 48 ribu job service -> memori habis.
+        if (blank($job->job_number)) {
+            return self::generateBaNumber();
+        }
+
         $existingBaNumber = self::where('job_number', $job->job_number)
             ->where('type', $job->type)
             ->where('id', '!=', $job->id)
+            ->whereNotNull('ba_number')
+            ->where('ba_number', '!=', '')
             ->lockForUpdate()
-            ->get()
-            ->first(fn ($sibling) => !empty($sibling->ba_number))
-            ?->ba_number;
+            ->value('ba_number');
 
         return $existingBaNumber ?: self::generateBaNumber();
     }

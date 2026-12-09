@@ -30,6 +30,7 @@ class JobScheduleGenerateBaNumberTest extends TestCase
         Schema::create('job_schedules', function (Blueprint $table) {
             $table->id();
             $table->string('job_number')->nullable();
+            $table->string('type')->nullable();
             $table->string('ba_number')->nullable();
             $table->date('ba_date')->nullable();
             $table->timestamps();
@@ -76,5 +77,24 @@ class JobScheduleGenerateBaNumberTest extends TestCase
         $julyNumber = JobSchedule::generateBaNumber(new \DateTime('2026-07-01'));
 
         $this->assertSame('JKT-BA/26-07/0001', $julyNumber);
+    }
+
+    /** Tim 9 Des 2026: job tanpa nomor tidak ikut BA job lain yang juga tanpa nomor. */
+    public function test_job_without_job_number_gets_its_own_ba_number(): void
+    {
+        $now = now()->format('y-m');
+        JobSchedule::create(['job_number' => null, 'type' => 'service', 'ba_number' => "JKT-BA/{$now}/0001"]);
+        $job = JobSchedule::create(['job_number' => null, 'type' => 'service']);
+
+        $this->assertSame("JKT-BA/{$now}/0002", JobSchedule::resolveBaNumberForGroup($job));
+    }
+
+    public function test_job_reuses_the_ba_number_of_its_sibling_room(): void
+    {
+        JobSchedule::create(['job_number' => 'MDN-CSR/26-12/0001', 'type' => 'service', 'ba_number' => '']);
+        JobSchedule::create(['job_number' => 'MDN-CSR/26-12/0001', 'type' => 'service', 'ba_number' => 'JKT-BA/26-12/0007']);
+        $job = JobSchedule::create(['job_number' => 'MDN-CSR/26-12/0001', 'type' => 'service']);
+
+        $this->assertSame('JKT-BA/26-12/0007', JobSchedule::resolveBaNumberForGroup($job));
     }
 }
