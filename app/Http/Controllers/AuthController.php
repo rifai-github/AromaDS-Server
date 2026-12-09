@@ -33,6 +33,12 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
+    /**
+     * Pak Hengky 9 Des 2026 19.40: semua login gagal cukup satu pesan ini (akun tak ada, password
+     * salah, nonaktif, dibekukan, di luar jam login). Alasan asli tetap dicatat di Login History.
+     */
+    public const LOGIN_FAILED_MESSAGE = 'Username dan atau Password tidak sesuai';
+
     public function login(Request $request)
     {
         $validator = Validator::make($request->all(), [
@@ -41,10 +47,11 @@ class AuthController extends Controller
         ]);
 
         if ($validator->fails()) {
+            // Password < 6 karakter pasti salah: pesan sama dengan login gagal lainnya.
             return response()->json([
                 'status' => 'error',
-                'errors' => $validator->errors()
-            ], 422);
+                'message' => self::LOGIN_FAILED_MESSAGE,
+            ], 401);
         }
 
         $loginField = $request->input('email');
@@ -62,7 +69,7 @@ class AuthController extends Controller
             
             return response()->json([
                 'status' => 'error',
-                'message' => 'Email/Username atau password salah'
+                'message' => self::LOGIN_FAILED_MESSAGE
             ], 401);
         }
 
@@ -73,7 +80,7 @@ class AuthController extends Controller
             
             return response()->json([
                 'status' => 'error',
-                'message' => 'Akun tidak aktif. Silakan hubungi administrator.'
+                'message' => self::LOGIN_FAILED_MESSAGE
             ], 401);
         }
 
@@ -84,7 +91,7 @@ class AuthController extends Controller
             
             return response()->json([
                 'status' => 'error',
-                'message' => 'Akun Anda telah dibekukan. Silakan hubungi administrator untuk membuka kembali.'
+                'message' => self::LOGIN_FAILED_MESSAGE
             ], 401);
         }
 
@@ -96,7 +103,7 @@ class AuthController extends Controller
                 
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Waktu login Anda tidak diizinkan saat ini. Silakan hubungi administrator.'
+                    'message' => self::LOGIN_FAILED_MESSAGE
                 ], 401);
             }
         }
@@ -107,7 +114,7 @@ class AuthController extends Controller
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Email/Username atau password salah'
+                'message' => self::LOGIN_FAILED_MESSAGE
             ], 401);
         }
 
@@ -161,7 +168,7 @@ class AuthController extends Controller
 
         return response()->json([
             'status' => 'error',
-            'message' => 'Email/Username atau password salah'
+            'message' => self::LOGIN_FAILED_MESSAGE
         ], 401);
     }
     
@@ -253,10 +260,11 @@ class AuthController extends Controller
         ]);
 
         if ($validator->fails()) {
+            // Password < 6 karakter pasti salah: pesan sama dengan login gagal lainnya.
             return response()->json([
                 'status' => 'error',
-                'errors' => $validator->errors()
-            ], 422);
+                'message' => self::LOGIN_FAILED_MESSAGE,
+            ], 401);
         }
 
         $loginField = $request->input('email');
@@ -271,7 +279,7 @@ class AuthController extends Controller
         if (!$user || !\Hash::check($password, $user->password)) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Email/Username atau password salah'
+                'message' => self::LOGIN_FAILED_MESSAGE
             ], 401);
         }
 
@@ -279,7 +287,7 @@ class AuthController extends Controller
         if (!$user->is_active) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Akun tidak aktif. Silakan hubungi administrator.'
+                'message' => self::LOGIN_FAILED_MESSAGE
             ], 401);
         }
 
@@ -287,7 +295,7 @@ class AuthController extends Controller
         if ($user->is_frozen) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Akun Anda telah dibekukan. Silakan hubungi administrator untuk membuka kembali.'
+                'message' => self::LOGIN_FAILED_MESSAGE
             ], 401);
         }
 
@@ -296,7 +304,7 @@ class AuthController extends Controller
             if (!$this->accessControlService->canLoginAtTime($user)) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Waktu login Anda tidak diizinkan saat ini. Silakan hubungi administrator.'
+                    'message' => self::LOGIN_FAILED_MESSAGE
                 ], 401);
             }
         }
