@@ -164,14 +164,79 @@ class AccurateIntegrationTest extends TestCase
         Http::fake([
             'account.accurate.id/*' => Http::response(['s' => true, 'd' => ['host' => self::HOST]]),
             self::HOST.'/accurate/api/sales-invoice/list.do*' => Http::response(['s' => true, 'd' => [['id' => 777, 'number' => 'JKT-INV/26-11/0001']]]),
+            self::HOST.'/accurate/api/sales-invoice/detail.do*' => Http::response(['s' => true, 'd' => ['id' => 777, 'detailItem' => [['id' => 31], ['id' => 32], ['id' => 33]]]]),
             self::HOST.'/accurate/api/sales-invoice/save.do' => Http::response(['s' => true, 'r' => ['id' => 777, 'number' => 'JKT-INV/26-11/0001']]),
         ]);
 
         $service = app(AccurateInvoiceSyncService::class);
         $this->assertSame('sent', $service->push($service->enqueue(Invoice::find(1))));
 
-        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/sales-invoice/save.do') && $r['id'] === 777);
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/sales-invoice/save.do') && $r['id'] === 777
+            && array_column($r['detailItem'], 'id') === [31, 32, 33]);
         $this->assertSame(777, (int) AccurateInvoiceSync::first()->accurate_id);
+    }
+
+    public function test_resend_replaces_existing_lines_instead_of_adding(): void
+    {
+        Http::fake([
+            'account.accurate.id/*' => Http::response(['s' => true, 'd' => ['host' => self::HOST]]),
+            // Accurate holds 5 lines (the old doubled invoice); ERP has 3.
+            self::HOST.'/accurate/api/sales-invoice/detail.do*' => Http::response(['s' => true, 'd' => ['id' => 777, 'detailItem' => [
+                ['id' => 11], ['id' => 12], ['id' => 13], ['id' => 14], ['id' => 15],
+            ]]]),
+            self::HOST.'/accurate/api/sales-invoice/save.do' => Http::response(['s' => true, 'r' => ['id' => 777, 'number' => 'JKT-INV/26-11/0001', 'totalAmount' => 288600]]),
+        ]);
+
+        $service = app(AccurateInvoiceSyncService::class);
+        $sync = $service->enqueue(Invoice::find(1));
+        $sync->update(['accurate_id' => 777, 'status' => AccurateInvoiceSync::STATUS_SENT, 'sent_at' => now()]);
+
+        $this->assertSame('sent', $service->push($service->enqueue(Invoice::find(1), null, true)));
+
+        Http::assertSent(function (Request $r) {
+            if (! str_ends_with($r->url(), '/sales-invoice/save.do')) {
+                return false;
+            }
+            $lines = $r['detailItem'];
+
+            return $r['id'] === 777
+                && count($lines) === 5
+                && array_column(array_slice($lines, 0, 3), 'id') === [11, 12, 13]
+                && $lines[0]['itemNo'] === 'W300500'
+                && $lines[3] === ['id' => 14, '_status' => 'delete']
+                && $lines[4] === ['id' => 15, '_status' => 'delete'];
+        });
+        $this->assertFalse(AccurateInvoiceSync::first()->total_mismatch);
+    }
+
+    public function test_ppn_invoice_waits_for_faktur_then_is_queued_on_coretax_import(): void
+    {
+        DB::table('invoices')->where('id', 1)->update(['invoice_status' => 'draft', 'status' => 'draft', 'coretax_faktur_number' => null]);
+
+        $this->assertTrue($this->controller()->approve(Invoice::find(1))->getData(true)['success']);
+        $this->assertSame(0, AccurateInvoiceSync::count());
+
+        $resend = app(\App\Http\Controllers\Finance\AccurateSyncController::class)
+            ->resend(Invoice::find(1), app(AccurateInvoiceSyncService::class));
+        $this->assertSame(422, $resend->getStatusCode());
+        $this->assertSame(0, AccurateInvoiceSync::count());
+
+        Invoice::find(1)->applyCoreTaxFaktur('04002600000000001', now(), 'APPROVED', 'test');
+
+        $sync = AccurateInvoiceSync::where('invoice_id', 1)->first();
+        $this->assertNotNull($sync);
+        $this->assertSame(AccurateInvoiceSync::STATUS_PENDING, $sync->status);
+    }
+
+    public function test_invoice_without_ppn_is_queued_on_approve(): void
+    {
+        DB::table('invoices')->where('id', 1)->update([
+            'invoice_status' => 'draft', 'status' => 'draft', 'coretax_faktur_number' => null, 'tax_amount' => 0, 'tax_obligation' => false,
+        ]);
+
+        $this->assertTrue($this->controller()->approve(Invoice::find(1))->getData(true)['success']);
+
+        $this->assertSame(AccurateInvoiceSync::STATUS_PENDING, AccurateInvoiceSync::where('invoice_id', 1)->value('status'));
     }
 
     public function test_accurate_error_is_stored_and_retried_later(): void
@@ -484,6 +549,7 @@ class AccurateIntegrationTest extends TestCase
             self::HOST.'/accurate/api/customer/list.do*' => Http::response(['s' => true, 'd' => $customers]),
             self::HOST.'/accurate/api/customer/save.do' => Http::response(['s' => true, 'd' => ['Berhasil'], 'r' => ['id' => 55, 'customerNo' => '00003']]),
             self::HOST.'/accurate/api/sales-invoice/list.do*' => Http::response(['s' => true, 'd' => []]),
+            self::HOST.'/accurate/api/sales-invoice/detail.do*' => Http::response(['s' => true, 'd' => ['id' => 9001, 'detailItem' => []]]),
             self::HOST.'/accurate/api/sales-invoice/save.do' => Http::response(['s' => true, 'd' => ['Berhasil'], 'r' => ['id' => 9001, 'number' => 'JKT-INV/26-11/0001', 'totalAmount' => 288600]]),
         ]);
     }
@@ -573,6 +639,7 @@ class AccurateIntegrationTest extends TestCase
             $table->boolean('tax_obligation')->default(false);
             $table->string('additional_notes')->nullable();
             $table->string('coretax_faktur_number')->nullable();
+            $table->date('coretax_faktur_date')->nullable();
             $table->string('coretax_status')->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
@@ -656,6 +723,7 @@ class AccurateIntegrationTest extends TestCase
             'total_amount' => 288600,
             'total_paid' => 0,
             'outstanding' => 288600,
+            'coretax_faktur_number' => '04002600000000001',
         ]);
 
         DB::table('invoice_rental_details')->insert([

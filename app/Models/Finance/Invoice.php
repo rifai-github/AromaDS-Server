@@ -738,6 +738,14 @@ class Invoice extends Model
             'created_by' => auth()->id(),
         ]);
 
+        // PPN invoices go to Accurate only once their faktur exists; a later
+        // replacement faktur re-sends (updates) the same Accurate invoice.
+        try {
+            app(\App\Services\Accurate\AccurateInvoiceSyncService::class)->enqueue($this, auth()->id());
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Accurate queue after faktur failed', ['invoice_id' => $this->id, 'error' => $e->getMessage()]);
+        }
+
         return ['applied' => true, 'promoted' => $promoted, 'note' => $note];
     }
 

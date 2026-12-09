@@ -556,10 +556,12 @@
                                                     @if($accurateSync->last_error)
                                                         <div class="text-danger small">{{ $accurateSync->last_error }}</div>
                                                     @endif
+                                                @elseif(\App\Services\Accurate\AccurateInvoiceSyncService::waitingForFaktur($invoice))
+                                                    <span class="text-muted">Menunggu Faktur Pajak CoreTax</span>
                                                 @else
                                                     <span class="text-muted">Belum dikirim</span>
                                                 @endif
-                                                @if(config('accurate.push_enabled') && in_array($invoice->invoice_status, ['approved', 'tax_approved', 'sent', 'paid', 'overdue'], true))
+                                                @if(config('accurate.push_enabled') && ! \App\Services\Accurate\AccurateInvoiceSyncService::waitingForFaktur($invoice) && in_array($invoice->invoice_status, ['approved', 'tax_approved', 'sent', 'paid', 'overdue'], true))
                                                     <div class="mt-1">
                                                         <button type="button" id="btnAccurateResend" class="btn btn-outline-primary btn-sm">
                                                             <i class="fas fa-paper-plane me-1"></i>{{ $accurateSync && $accurateSync->accurate_id ? 'Kirim ulang ke Accurate' : 'Kirim ke Accurate' }}
