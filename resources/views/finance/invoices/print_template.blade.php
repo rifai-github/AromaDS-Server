@@ -478,7 +478,8 @@
         $shipmentAddress = $invoiceBillingAddress;
 
 /* ===== Periode: "N dari Total (range start - end)" (UAT 24 Nov 2026) ===== */
-$periodeText = $invoice->periodRangeText();
+// Training 9 Des 2026 15.13: di print tanpa kata "range", mis. "1 dari 4 (2 December 2026 - 1 January 2027)".
+$periodeText = trim(preg_replace('/\brange\s+/', '', $invoice->periodRangeText()));
 $periodeText = $periodeText !== '' ? $periodeText : '-';
 
 /* ===== Terbilang (spell amount in Indonesian) ===== */

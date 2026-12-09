@@ -40,6 +40,8 @@ class InvoiceDetailNoAutosaveTest extends TestCase
 
         $this->assertMatchesRegularExpression('/meta-label">NIK<\/td>.*?meta-label">Period<\/td>\s*<td class="meta-sep">:<\/td>\s*<td>\{\{ \$periodeText \}\}<\/td>/s', $print);
         $this->assertStringNotContainsString('<strong>Period:</strong>', $print);
+        // Training 9 Des 2026 15.13: kata "range" tidak ikut tercetak.
+        $this->assertStringContainsString('preg_replace(\'/\brange\s+/\', \'\', $invoice->periodRangeText())', $print);
         $this->assertStringContainsString('$billingGroup?->npwp_address ?: $invoiceBillingAddress', $print);
         $this->assertStringContainsString('$shipmentAddress = $invoiceBillingAddress;', $print);
     }
