@@ -29,12 +29,13 @@ class AccurateInvoiceSyncService
     }
 
     /**
-     * Queue an invoice for sending. Returns null when the integration is off or
-     * the invoice is outside the cut-off date (unless $manual).
+     * Queue an invoice for sending. Returns null when the integration is off,
+     * the invoice still waits for its faktur pajak, or it is outside the
+     * cut-off date (unless $manual).
      */
     public function enqueue(Invoice $invoice, ?int $userId = null, bool $manual = false): ?AccurateInvoiceSync
     {
-        if (! self::pushActive() || ! Schema::hasTable('accurate_invoice_syncs')) {
+        if (! self::pushActive() || ! Schema::hasTable('accurate_invoice_syncs') || self::waitingForFaktur($invoice)) {
             return null;
         }
 
@@ -58,6 +59,16 @@ class AccurateInvoiceSyncService
         $sync->save();
 
         return $sync;
+    }
+
+    /**
+     * Client rule (training 9 Dec 2026): an invoice with PPN goes to Accurate
+     * only after its CoreTax faktur pajak is imported. Invoices without PPN
+     * never get a faktur, so they are sent on approve.
+     */
+    public static function waitingForFaktur(Invoice $invoice): bool
+    {
+        return $invoice->requiresFakturPajak() && blank($invoice->coretax_faktur_number);
     }
 
     /**
@@ -155,6 +166,7 @@ class AccurateInvoiceSyncService
             $accurateId = $sync->accurate_id ?: $this->findExistingId($payload['number'] ?? null);
             if ($accurateId) {
                 $payload['id'] = (int) $accurateId;
+                $payload['detailItem'] = $this->replaceExistingLines((int) $accurateId, $payload['detailItem']);
             }
 
             $response = $this->client->post('sales-invoice/save.do', $payload);
@@ -234,6 +246,35 @@ class AccurateInvoiceSyncService
         }
 
         return null;
+    }
+
+    /**
+     * save.do with an invoice id ADDS every detailItem without a line id, so a
+     * resend used to double the invoice. Reuse the existing line ids in order
+     * and delete the leftovers, all in the same (atomic) save.
+     */
+    private function replaceExistingLines(int $accurateId, array $lines): array
+    {
+        $response = $this->client->get('sales-invoice/detail.do', ['id' => $accurateId]);
+
+        $existingIds = [];
+        foreach ((array) ($response['d']['detailItem'] ?? []) as $row) {
+            if (is_array($row) && ! empty($row['id'])) {
+                $existingIds[] = (int) $row['id'];
+            }
+        }
+
+        foreach ($lines as $i => $line) {
+            if (isset($existingIds[$i])) {
+                $lines[$i] = ['id' => $existingIds[$i]] + $line;
+            }
+        }
+
+        foreach (array_slice($existingIds, count($lines)) as $id) {
+            $lines[] = ['id' => $id, '_status' => 'delete'];
+        }
+
+        return $lines;
     }
 
     private function beforeCutOff(Invoice $invoice): bool

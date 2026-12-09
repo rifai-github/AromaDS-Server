@@ -22,6 +22,10 @@ class AccurateSyncController extends Controller
             return response()->json(['success' => false, 'message' => 'Hanya invoice yang sudah Approved yang bisa dikirim ke Accurate.'], 422);
         }
 
+        if (AccurateInvoiceSyncService::waitingForFaktur($invoice)) {
+            return response()->json(['success' => false, 'message' => 'Invoice ber-PPN baru bisa dikirim ke Accurate setelah Faktur Pajak CoreTax ter-import.'], 422);
+        }
+
         $sync = $service->enqueue($invoice, Auth::id(), true);
         $result = $service->push($sync);
         $sync->refresh();
