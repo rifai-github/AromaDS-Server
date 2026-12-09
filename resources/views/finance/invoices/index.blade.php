@@ -840,6 +840,8 @@
                         <th class="w-[150px]" data-column="pada" data-type="date">Pada</th>
                         <th class="w-[120px]" data-column="invoice_date" data-type="date">Tanggal Invoice</th>
                         <th class="w-[100px]" data-column="is_printed">Status Print</th>
+                        {{-- Training 9 Des 2026 14.45: status kirim ke Accurate di kanan Status Print. --}}
+                        <th class="w-[120px]" data-no-filter>Status Kirim Accurate</th>
 
                         <th class="w-[120px]" data-column="invoice_status">Status</th>
                         <th class="w-[100px]" data-column="period_invoice">Periode Invoice</th>
@@ -901,6 +903,18 @@
                                 <span class="badge bg-green text-white">SUDAH</span>
                             @else
                                 <span class="badge bg-secondary text-white">BELUM</span>
+                            @endif
+                        </td>
+                        <td class="text-center">
+                            @php $accurateSync = $invoice->accurateSync; @endphp
+                            @if(! $accurateSync)
+                                <span class="text-muted">-</span>
+                            @elseif($accurateSync->status === \App\Models\Finance\AccurateInvoiceSync::STATUS_SENT)
+                                <span class="badge {{ $accurateSync->statusBadgeClass() }}" title="{{ $accurateSync->total_mismatch ? 'Total di Accurate beda dengan ERP' : '' }}">BERHASIL</span>
+                            @elseif($accurateSync->status === \App\Models\Finance\AccurateInvoiceSync::STATUS_FAILED)
+                                <span class="badge bg-danger" title="{{ \Illuminate\Support\Str::limit((string) $accurateSync->last_error, 200) }}">GAGAL</span>
+                            @else
+                                <span class="badge {{ $accurateSync->statusBadgeClass() }}">{{ $accurateSync->statusLabel() }}</span>
                             @endif
                         </td>
 
@@ -975,7 +989,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="28" class="p-8 text-center">
+                        <td colspan="30" class="p-8 text-center">
                             <p class="text-lg font-inter text-center text-[#666]">No invoices found</p>
                         </td>
                     </tr>

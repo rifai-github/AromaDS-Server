@@ -38,7 +38,7 @@ class InvoiceController extends Controller
 
     public function index(Request $request)
     {
-        $query = Invoice::with(['contract.billingGroup', 'contract.quotation.survey', 'billingGroup', 'customer:id,name,address,city', 'creator:id,name', 'updater:id,name', 'jobSchedules:id,job_number,contract_number']);
+        $query = Invoice::with(['contract.billingGroup', 'contract.quotation.survey', 'billingGroup', 'customer:id,name,address,city', 'creator:id,name', 'updater:id,name', 'jobSchedules:id,job_number,contract_number', 'accurateSync']);
 
         // Apply access control filter (hierarchical data)
         // Default: Jika tidak set hirarki, hanya bisa lihat data sendiri
