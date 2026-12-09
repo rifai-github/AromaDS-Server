@@ -1105,6 +1105,11 @@ class SurveyController extends Controller
 
             $detail->update($updateData);
 
+            // Tim 9 Des 2026 (PKU-SR/26-12/0001): baris lama yang berbagi master room dengan baris
+            // lain di survey yang sama dipisah dulu, supaya sinkron di bawah hanya mengubah ruangan
+            // baris ini (dulu edit 1 CORRIDOR ikut mengubah CORRIDOR satunya).
+            $this->detachSharedMasterRoom($detail);
+
             // SYNC: Update corresponding master room
             $this->syncToMasterRoom($detail);
 
@@ -1196,6 +1201,31 @@ class SurveyController extends Controller
                 'message' => 'Failed to delete survey detail: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    private function detachSharedMasterRoom(SurveyDetail $detail): void
+    {
+        $roomId = $detail->getAttributes()['room_id'] ?? null;
+        if (! $roomId) {
+            return;
+        }
+
+        $shared = SurveyDetail::where('survey_id', $detail->survey_id)
+            ->where('room_id', $roomId)
+            ->where('id', '!=', $detail->id)
+            ->exists();
+        $masterRoom = $shared ? \App\Models\MasterRoom::find($roomId) : null;
+        if (! $masterRoom) {
+            return;
+        }
+
+        $copy = $masterRoom->replicate();
+        $copy->room_code = null; // dibuat ulang oleh MasterRoom::creating
+        $copy->created_by = Auth::id();
+        $copy->updated_by = Auth::id();
+        $copy->save();
+
+        $detail->update(['room_id' => $copy->id]);
     }
 
     /**

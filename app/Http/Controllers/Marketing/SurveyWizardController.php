@@ -711,6 +711,7 @@ class SurveyWizardController extends Controller
                 // MOM11: Find or Create MasterRoom FIRST by room_name + building_id
                 $masterRoom = Room::where('building_id', $data['building_id'])
                     ->where('room_name', $roomData['room_name'])
+                    ->whereNotIn('id', $this->roomIdsUsedBySurvey($survey->id))
                     ->first();
                 
                 if ($masterRoom) {
@@ -1342,6 +1343,7 @@ class SurveyWizardController extends Controller
                 // MOM11: Find or Create MasterRoom FIRST by room_name + building_id
                 $masterRoom = Room::where('building_id', $buildingId)
                     ->where('room_name', $roomData['room_name'])
+                    ->whereNotIn('id', $this->roomIdsUsedBySurvey($survey->id))
                     ->first();
                 
                 if ($masterRoom) {
@@ -1850,6 +1852,7 @@ class SurveyWizardController extends Controller
                 // MOM11: Find or Create MasterRoom FIRST by room_name + building_id
                 $masterRoom = Room::where('building_id', $buildingId)
                     ->where('room_name', $roomData['room_name'])
+                    ->whereNotIn('id', $this->roomIdsUsedBySurvey($survey->id))
                     ->first();
                 
                 if ($masterRoom) {
@@ -2083,6 +2086,7 @@ class SurveyWizardController extends Controller
             // MOM11: Find or Create MasterRoom FIRST by room_name + building_id
             $masterRoom = \App\Models\MasterRoom::where('building_id', $survey->building_id)
                 ->where('room_name', $request->room_name)
+                ->whereNotIn('id', $this->roomIdsUsedBySurvey($survey->id))
                 ->first();
             
             if ($masterRoom) {
@@ -2310,4 +2314,16 @@ class SurveyWizardController extends Controller
         );
     }
 
+    /**
+     * Tim 9 Des 2026 (PKU-SR/26-12/0001): MOM11 memakai ulang master room gedung yang namanya
+     * sama, tapi dua baris di SATU survey (CORRIDOR 5th & 6th Floor) dulu jatuh ke master room
+     * yang sama, sehingga mengubah satu baris ikut mengubah baris lain. Master room yang sudah
+     * dipakai baris lain di survey ini tidak dipakai ulang.
+     *
+     * @return array<int, int>
+     */
+    private function roomIdsUsedBySurvey(int $surveyId): array
+    {
+        return SurveyDetail::where('survey_id', $surveyId)->whereNotNull('room_id')->pluck('room_id')->map(fn ($id) => (int) $id)->all();
+    }
 }
