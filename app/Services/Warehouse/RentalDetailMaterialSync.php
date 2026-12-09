@@ -117,6 +117,36 @@ class RentalDetailMaterialSync
         return $linked;
     }
 
+    /**
+     * WA DR 9 Des 2026: baris auto_expand mengikuti SEMUA produk kategorinya, tetapi material
+     * list hanya diisi sekali; produk yang masuk kategori sesudahnya tidak ikut, sehingga
+     * Material Assign menolak aroma itu (MKS-IF/26-12/0001). Basi = list kosong, atau sudah berisi
+     * produk kategori ini tapi belum semuanya. List pilihan lain (mis. hanya HEPA di baris
+     * FRAGRANCE) tidak dianggap basi.
+     */
+    public function isStale(RentalDetail $detail, ?Collection $scope = null): bool
+    {
+        if (! $detail->auto_expand || ! $detail->product_category_id) {
+            return false;
+        }
+
+        $scopeIds = ($scope ?? $this->productsForScope(
+            (int) $detail->product_category_id,
+            $detail->product_type_id ? (int) $detail->product_type_id : null
+        ))->pluck('id')->map(fn ($id) => (int) $id);
+        if ($scopeIds->isEmpty()) {
+            return false;
+        }
+
+        $listed = \Illuminate\Support\Facades\DB::table('rental_detail_materials')
+            ->where('rental_detail_id', $detail->id)
+            ->pluck('master_product_id')
+            ->map(fn ($id) => (int) $id);
+
+        return $listed->isEmpty()
+            || ($listed->intersect($scopeIds)->isNotEmpty() && $scopeIds->diff($listed)->isNotEmpty());
+    }
+
     public function needsSync(RentalDetail $detail): bool
     {
         if (! $detail->auto_expand || ! $detail->product_category_id) {

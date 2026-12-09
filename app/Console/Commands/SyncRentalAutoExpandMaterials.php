@@ -13,7 +13,10 @@ use Illuminate\Support\Facades\DB;
  * satu. Command ini menghubungkan SEMUA baris BOM auto_expand berkategori yang material list-nya
  * masih kosong ke produk aktif kategorinya (aturan sama dengan modal Material List).
  *
- * Hanya MENAMBAH material list yang kosong; baris yang sudah punya material tidak disentuh.
+ * WA DR 9 Des 2026: juga melengkapi list yang basi (sudah berisi produk kategorinya tetapi belum
+ * semua, karena produk baru masuk kategori sesudah list diisi) - lihat RentalDetailMaterialSync::isStale.
+ *
+ * Hanya MENAMBAH; list pilihan lain (bukan produk kategori baris itu) tidak disentuh.
  * Default dry-run; tulis ke database hanya dengan --apply.
  */
 class SyncRentalAutoExpandMaterials extends Command
@@ -23,7 +26,7 @@ class SyncRentalAutoExpandMaterials extends Command
         {--rental= : Batasi ke satu master_rental_id}
         {--limit=20 : Jumlah contoh yang ditampilkan}';
 
-    protected $description = 'Hubungkan material list baris BOM rental auto_expand yang masih kosong ke produk kategorinya';
+    protected $description = 'Hubungkan/lengkapi material list baris BOM rental auto_expand yang kosong atau kurang ke produk kategorinya';
 
     public function handle(RentalDetailMaterialSync $sync): int
     {
@@ -33,17 +36,12 @@ class SyncRentalAutoExpandMaterials extends Command
             ->with(['masterRental:id,rental_code,rental_name', 'productCategory:id,name', 'productType:id,name'])
             ->where('auto_expand', true)
             ->whereNotNull('product_category_id')
-            ->whereNotExists(function ($query) {
-                $query->select(DB::raw(1))
-                    ->from('rental_detail_materials')
-                    ->whereColumn('rental_detail_materials.rental_detail_id', 'rental_details.id');
-            })
             ->when($this->option('rental'), fn ($query, $rentalId) => $query->where('master_rental_id', $rentalId))
             ->orderBy('master_rental_id')
             ->orderBy('id')
             ->get();
 
-        $this->info('Material list rental auto_expand yang masih kosong - mode '.($apply ? 'apply' : 'dry-run').'.');
+        $this->info('Material list rental auto_expand yang kosong/kurang - mode '.($apply ? 'apply' : 'dry-run').'.');
 
         if ($details->isEmpty()) {
             $this->info('Tidak ada baris yang perlu dihubungkan.');
@@ -57,8 +55,10 @@ class SyncRentalAutoExpandMaterials extends Command
         $productLinks = 0;
         $limit = max(0, (int) $this->option('limit'));
 
+        $scopes = [];
+        $stale = 0;
         foreach ($details as $detail) {
-            $products = $sync->productsForScope(
+            $products = $scopes[$detail->product_category_id.':'.$detail->product_type_id] ??= $sync->productsForScope(
                 (int) $detail->product_category_id,
                 $detail->product_type_id ? (int) $detail->product_type_id : null
             );
@@ -68,6 +68,10 @@ class SyncRentalAutoExpandMaterials extends Command
 
                 continue;
             }
+            if (! $sync->isStale($detail, $products)) {
+                continue;
+            }
+            $stale++;
 
             if ($apply) {
                 DB::transaction(fn () => $sync->syncAutoExpanded($detail));
@@ -91,7 +95,7 @@ class SyncRentalAutoExpandMaterials extends Command
             $this->table(['Rental', 'Detail ID', 'Kategori', 'Tipe', 'Jumlah produk'], $rows);
         }
 
-        $this->line("Baris kosong: {$details->count()}; bisa dihubungkan: {$linked} ({$productLinks} tautan produk); tanpa produk aktif di kategorinya: {$withoutProducts}.");
+        $this->line("Baris kosong/kurang: {$stale}; bisa dihubungkan: {$linked} ({$productLinks} tautan produk); tanpa produk aktif di kategorinya: {$withoutProducts}.");
 
         if ($apply) {
             $this->info("Selesai: {$linked} baris dihubungkan.");

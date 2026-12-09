@@ -144,6 +144,22 @@ class RentalAutoExpandMaterialSyncTest extends TestCase
         $this->assertSame(0, DB::table('rental_detail_materials')->where('rental_detail_id', 3)->count());
     }
 
+    public function test_apply_tops_up_stale_lists_that_follow_the_category(): void
+    {
+        // WA DR 9 Des 2026: list FRAGRANCE diisi sebelum produk 12 masuk kategori.
+        DB::table('rental_details')->insert(['id' => 4, 'master_rental_id' => 1, 'product_category_id' => 1, 'auto_expand' => true, 'master_product_id' => 11]);
+        DB::table('rental_detail_materials')->insert(['rental_detail_id' => 4, 'master_product_id' => 11, 'is_selected' => false]);
+        $sync = app(RentalDetailMaterialSync::class);
+        $this->assertTrue($sync->isStale(RentalDetail::findOrFail(4)));
+        $this->assertFalse($sync->isStale(RentalDetail::findOrFail(2)), 'list pilihan lain (HEPA) bukan basi');
+
+        $this->artisan('master-rentals:sync-auto-expand-materials', ['--apply' => true])->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing([11, 12], DB::table('rental_detail_materials')->where('rental_detail_id', 4)->pluck('master_product_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertFalse($sync->isStale(RentalDetail::findOrFail(4)));
+        $this->assertSame([21], DB::table('rental_detail_materials')->where('rental_detail_id', 2)->pluck('master_product_id')->map(fn ($id) => (int) $id)->all());
+    }
+
     public function test_parent_category_without_own_products_uses_its_sub_categories(): void
     {
         // QA 23 Nov: BOM "Refill Hand Sanitizer" (induk) - produknya ada di sub-kategori.

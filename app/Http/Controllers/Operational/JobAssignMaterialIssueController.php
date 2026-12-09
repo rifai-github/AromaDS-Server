@@ -5953,6 +5953,15 @@ class JobAssignMaterialIssueController extends Controller
                 // kosong = semua Material List).
                 $isAllowedProductForRentalDetail = \App\Models\RentalDetail::allowsProduct($rentalDetailId, $request->product_id);
 
+                // WA DR 9 Des 2026: Material List auto_expand yang basi dilengkapi dulu (produk
+                // yang masuk kategori sesudah list diisi), baru dicek ulang.
+                $materialSync = app(\App\Services\Warehouse\RentalDetailMaterialSync::class);
+                $rentalDetail = \App\Models\RentalDetail::find($rentalDetailId);
+                if (! $isAllowedProductForRentalDetail && $rentalDetail && $materialSync->isStale($rentalDetail)) {
+                    DB::transaction(fn () => $materialSync->syncAutoExpanded($rentalDetail));
+                    $isAllowedProductForRentalDetail = \App\Models\RentalDetail::allowsProduct($rentalDetailId, $request->product_id);
+                }
+
                 if (!$isAllowedProductForRentalDetail) {
                     return $this->rejectMaterialUpdate($item, $request->product_id, 'Material ini tidak termasuk daftar material yang dipilih untuk detail rental tersebut.', 422);
                 }
