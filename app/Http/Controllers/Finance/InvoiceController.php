@@ -1383,6 +1383,54 @@ class InvoiceController extends Controller
         ]);
     }
 
+    /**
+     * Habitat 9 Des 2026 16.26: pemungut PPN hanya memungut PPN di atas ambang tertentu.
+     * Saat approve, kode 03/030 (BUMN) di bawah Rp10 juta dan 02/020 (Pemerintah) di bawah
+     * Rp2 juta - nilai invoice plus PPN - berubah ke 04/040 (PPN dipungut penjual).
+     */
+    public const COLLECTOR_TAX_CODE_THRESHOLDS = ['03' => 10000000, '02' => 2000000];
+
+    /** Kode pengganti bila nilai invoice + PPN di bawah ambang pemungut; null = kode tetap. */
+    public static function collectorThresholdTaxCode(?string $code, float $dpp, float $rate): ?string
+    {
+        $code = trim((string) $code);
+        $base = substr($code, 0, 2);
+        $threshold = self::COLLECTOR_TAX_CODE_THRESHOLDS[$base] ?? null;
+        if (! $threshold || ! in_array($code, [$base, $base.'0'], true)) {
+            return null;
+        }
+
+        return round($dpp + $dpp * $rate, 2) < $threshold
+            ? (strlen($code) === 3 ? '040' : '04')
+            : null;
+    }
+
+    private function applyCollectorTaxCodeThreshold(Invoice $invoice): void
+    {
+        $code = trim((string) $invoice->tax_code);
+        if ($invoice->ppn_exempt || ! isset(self::COLLECTOR_TAX_CODE_THRESHOLDS[substr($code, 0, 2)])) {
+            return;
+        }
+
+        $this->syncDraftInvoiceFinancialSnapshot($invoice);
+        $dpp = (float) $invoice->subtotal_after_discount;
+        $rate = TaxSetting::getEffectivePpnRate($invoice->invoice_date ?: now());
+        $newCode = self::collectorThresholdTaxCode($code, $dpp, $rate);
+        if (! $newCode) {
+            return;
+        }
+
+        $invoice->forceFill(['tax_code' => $newCode])->saveQuietly();
+        $this->syncDraftInvoiceFinancialSnapshot($invoice);
+        $invoice->logActivity('updated', sprintf(
+            'Tax Code %s -> %s otomatis: nilai invoice + PPN Rp%s di bawah Rp%s.',
+            $code,
+            $invoice->tax_code,
+            number_format(round($dpp + $dpp * $rate), 0, ',', '.'),
+            number_format(self::COLLECTOR_TAX_CODE_THRESHOLDS[substr($code, 0, 2)], 0, ',', '.')
+        ), Auth::id());
+    }
+
     private function syncDraftInvoiceFinancialSnapshot(Invoice $invoice): void
     {
         if ($invoice->invoice_status !== 'draft') {
@@ -2128,6 +2176,8 @@ class InvoiceController extends Controller
 
         try {
             DB::beginTransaction();
+
+            $this->applyCollectorTaxCodeThreshold($invoice);
 
             $invoice->update([
                 'invoice_status' => 'approved',

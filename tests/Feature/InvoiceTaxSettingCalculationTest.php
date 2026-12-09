@@ -136,4 +136,23 @@ class InvoiceTaxSettingCalculationTest extends TestCase
         $this->assertSame(11.0, $payload['tax_rate']);
         $this->assertSame(110000.0, $payload['tax_amount']);
     }
+
+    /** Habitat 9 Des 2026 16.26: ambang pemungut PPN BUMN (Rp10 juta) & Pemerintah (Rp2 juta). */
+    public function test_collector_tax_code_falls_back_to_04_below_the_threshold(): void
+    {
+        $code = fn (?string $tax, float $dpp) => InvoiceController::collectorThresholdTaxCode($tax, $dpp, 0.11);
+
+        // BUMN: 9.000.000 + 11% = 9.990.000 < 10 juta -> 04; 9.010.000 + 11% >= 10 juta -> tetap.
+        $this->assertSame('04', $code('03', 9_000_000));
+        $this->assertSame('040', $code('030', 9_000_000));
+        $this->assertNull($code('03', 9_010_000));
+        // Pemerintah: 1.800.000 + 11% = 1.998.000 < 2 juta -> 04; 1.810.000 + 11% >= 2 juta -> tetap.
+        $this->assertSame('04', $code('02', 1_800_000));
+        $this->assertSame('040', $code('020', 1_800_000));
+        $this->assertNull($code('02', 1_810_000));
+        // Kode lain tidak disentuh.
+        $this->assertNull($code('01', 100));
+        $this->assertNull($code('07', 100));
+        $this->assertNull($code(null, 100));
+    }
 }
