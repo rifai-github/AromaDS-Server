@@ -297,6 +297,7 @@ function openViewModal(id) {
                 <div class="flex justify-center gap-6">
                     <button type="button" class="btn btn-outline" onclick="closeModal()">Tutup</button>
                     <button type="button" class="btn btn-primary" onclick="openEditModal(${id})">Edit</button>
+                    ${data.status !== 'completed' ? `<button type="button" class="btn btn-success" onclick="processFollowUp(${id})">Proses</button>` : ''}
                 </div>
             `;
             openModal();
