@@ -29,6 +29,18 @@ class Role extends Model
         'system_reserved' => 'boolean'
     ];
 
+    /**
+     * Pak Hengky 9 Des 2026: role baru (Invoice-AR-Tax) tak muncul di dropdown Roles Edit User
+     * sampai cache 5 menit Master User habis. Cache itu kini dibuang tiap role berubah.
+     */
+    protected static function booted(): void
+    {
+        $forget = fn () => \Illuminate\Support\Facades\Cache::forget('user:index:roles');
+        static::saved($forget);
+        static::deleted($forget);
+        static::restored($forget);
+    }
+
     // Relationships
     public function users()
     {
