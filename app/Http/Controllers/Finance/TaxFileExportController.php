@@ -454,7 +454,10 @@ class TaxFileExportController extends Controller
      */
     public function generateCoreTaxExport(TaxFileExport $taxFileExport, CoreTaxExportService $coreTaxExport)
     {
-        if ($taxFileExport->status !== 'pending') {
+        // Habitat 9 Des 2026 15.58: export yang sudah Completed boleh dibuat ulang supaya file
+        // memakai data terbaru (mis. nama/alamat pembeli); download saja hanya memberi file lama.
+        $previousStatus = $taxFileExport->status;
+        if (! in_array($previousStatus, ['pending', 'completed'], true)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Export is not in pending status.',
@@ -487,7 +490,8 @@ class TaxFileExportController extends Controller
         } catch (\Exception $e) {
             DB::rollback();
 
-            $taxFileExport->update(['status' => 'failed']);
+            // Generate ulang yang gagal tidak menghapus file lama yang masih valid.
+            $taxFileExport->update(['status' => $previousStatus === 'completed' ? 'completed' : 'failed']);
 
             return response()->json([
                 'status' => 'error',

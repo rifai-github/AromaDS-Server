@@ -222,6 +222,54 @@ class TaxFileExportDataTest extends TestCase
      * snapshot that is often blank — the NPWP actually lives on the customer's tax
      * setting, which is also where the NITKU comes from.
      */
+    /** Habitat 9 Des 2026 15.58: export Completed bisa dibuat ulang; gagal tak merusak status. */
+    public function test_completed_export_can_be_regenerated_and_a_failed_retry_keeps_it_completed(): void
+    {
+        $this->seedSellerAndLines();
+        DB::table('invoices')->where('id', 1)->update(['npwp_number' => '0002026088072026']);
+        Schema::create('tax_file_exports', function (Blueprint $table) {
+            $table->id();
+            $table->string('export_number');
+            $table->date('export_date')->nullable();
+            $table->string('export_type')->nullable();
+            $table->date('period_from')->nullable();
+            $table->date('period_to')->nullable();
+            $table->string('file_format')->nullable();
+            $table->string('file_path')->nullable();
+            $table->unsignedBigInteger('file_size')->nullable();
+            $table->unsignedInteger('total_records')->nullable();
+            $table->text('filter_parameters')->nullable();
+            $table->timestamp('exported_at')->nullable();
+            $table->string('status')->default('pending');
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        $export = TaxFileExport::create([
+            'export_number' => 'TFE-TEST-REGEN',
+            'period_from' => '2026-07-01',
+            'period_to' => '2026-07-31',
+            'filter_parameters' => ['invoice_ids' => [1]],
+            'status' => 'completed',
+        ]);
+        $controller = app(TaxFileExportController::class);
+
+        try {
+            $response = $controller->generateCoreTaxExport($export, app(CoreTaxExportService::class));
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('completed', $export->fresh()->status);
+            $this->assertFileExists(public_path('uploads/'.$export->fresh()->file_path));
+
+            DB::table('invoices')->where('id', 1)->update(['invoice_status' => 'draft']);
+            $response = $controller->generateCoreTaxExport($export->fresh(), app(CoreTaxExportService::class));
+            $this->assertSame(500, $response->getStatusCode());
+            $this->assertSame('completed', $export->fresh()->status);
+        } finally {
+            @unlink(public_path('uploads/exports/tax-files/TFE-TEST-REGEN.xlsx'));
+            Schema::dropIfExists('tax_file_exports');
+        }
+    }
+
     public function test_buyer_npwp_falls_back_to_the_customer_tax_setting(): void
     {
         $this->seedSellerAndLines();

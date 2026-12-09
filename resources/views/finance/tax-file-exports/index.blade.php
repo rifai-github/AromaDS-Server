@@ -1043,6 +1043,11 @@
                                 <button class="btn btn-sm btn-secondary" title="Generate file CoreTax (XLSX)" onclick="event.stopPropagation(); generateCoreTaxExport({{ $export->id }})">
                                     <i class="fas fa-file-excel"></i>
                                 </button>
+                                @elseif($export->status === 'completed')
+                                {{-- Habitat 9 Des 2026 15.58: buat ulang file dengan data terbaru. --}}
+                                <button class="btn btn-sm btn-secondary" title="Generate ulang file CoreTax dengan data terbaru" onclick="event.stopPropagation(); generateCoreTaxExport({{ $export->id }}, true)">
+                                    <i class="fas fa-rotate-right"></i>
+                                </button>
                                 @endif
                                 @if(in_array($export->status, ['pending', 'failed']))
                                 <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation(); openDeleteModal({{ $export->id }})">
@@ -1700,10 +1705,12 @@ function downloadExport(id) {
 }
 
 // Generate CoreTax export function
-function generateCoreTaxExport(id) {
+function generateCoreTaxExport(id, regenerate = false) {
     showConfirmDialog(
-        'Generate file CoreTax?',
-        'File XLSX untuk diupload ke CoreTax akan dibuat.'
+        regenerate ? 'Generate ulang file CoreTax?' : 'Generate file CoreTax?',
+        regenerate
+            ? 'File XLSX dibuat ulang dengan data invoice & customer terbaru, lalu download lagi. Invoice yang Faktur Pajaknya sudah diimport tidak ikut (Cancel FP dulu).'
+            : 'File XLSX untuk diupload ke CoreTax akan dibuat.'
     ).then((confirmed) => {
         if (!confirmed) {
             return;
