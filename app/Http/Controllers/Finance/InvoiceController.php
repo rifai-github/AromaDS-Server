@@ -43,17 +43,10 @@ class InvoiceController extends Controller
         // Apply access control filter (hierarchical data)
         // Default: Jika tidak set hirarki, hanya bisa lihat data sendiri
         // Filter by created_by and also by contract.created_by
+        // Training 9 Des 2026 (Admin Cabang Planet Mars hanya lihat 1 dari 3 invoice): Hirarki Data
+        // tipe Branch dulu diabaikan di sini. Kini sama dengan Invoice Follow Up / Kontrak.
         $user = Auth::user();
-        if (! $this->hasUnrestrictedAccessControlData($user)) {
-            $accessibleUserIds = $this->getAccessibleUserIds($user);
-            $query->where(function ($q) use ($accessibleUserIds) {
-                $q->whereIn('created_by', $accessibleUserIds)
-                    ->orWhereHas('contract', function ($subQ) use ($accessibleUserIds) {
-                        $subQ->whereIn('created_by', $accessibleUserIds)
-                            ->orWhereIn('marketing_id', $accessibleUserIds);
-                    });
-            });
-        }
+        $this->applyContractRelatedAccessControlFilter($query, $user, 'contract', 'created_by', true);
 
         // Apply filters (skip if using column-specific filters)
         if ($request->filled('search') && ! $request->has('filter')) {
