@@ -667,6 +667,8 @@
 
                                 return [
                                     'reference_no' => $rental->job_no ?? $invoice->contract_number ?? '-',
+                                    // Training 9 Des 2026: Reference No (nomor job) bisa diklik ke Job tujuannya.
+                                    'job_url' => $rental->jobSchedule ? route('operational.job-schedules.show', $rental->jobSchedule->id) : null,
                                     'item_name' => $roomName ? "{$rentalName} - {$roomName}" : $rentalName,
                                     'unit_price' => $rental->unit_price,
                                     'quantity' => $rental->quantity,
@@ -696,7 +698,13 @@
                                 <tr>
                                     <td><input type="checkbox"></td>
                                     <td>{{ $invoice->invoice_number }}</td>
-                                    <td>{{ $detail['reference_no'] }}</td>
+                                    <td>
+                                        @if(!empty($detail['job_url']))
+                                            <a href="{{ $detail['job_url'] }}" target="_blank" rel="noopener noreferrer">{{ $detail['reference_no'] }}</a>
+                                        @else
+                                            {{ $detail['reference_no'] }}
+                                        @endif
+                                    </td>
                                     <td>{{ $detail['item_name'] }}</td>
                                     <td class="text-end">{{ currency_symbol() }} {{ number_format($detail['unit_price'], 0, ',', '.') }}</td>
                                     <td class="text-center">{{ number_format($detail['quantity'], 0) }}</td>

@@ -33,13 +33,15 @@ class InvoiceDetailNoAutosaveTest extends TestCase
         $this->assertStringContainsString('<div class="invoice-field-label">Invoice Range</div>', $show);
     }
 
-    public function test_print_moves_period_to_the_bottom_with_indonesian_wording(): void
+    /** Training 9 Des 2026: periode pindah ke header di bawah NIK; bill to/shipment dari billing group. */
+    public function test_print_shows_period_under_nik_and_billing_group_addresses(): void
     {
         $print = file_get_contents(resource_path('views/finance/invoices/print_template.blade.php'));
 
-        $this->assertStringContainsString('<td class="meta-label">Invoice Date</td>', $print);
-        $this->assertStringNotContainsString('<td class="meta-label">Periode</td>', $print);
-        $this->assertStringContainsString('<strong>Period:</strong> {{ $periodeText }}', $print);
+        $this->assertMatchesRegularExpression('/meta-label">NIK<\/td>.*?meta-label">Period<\/td>\s*<td class="meta-sep">:<\/td>\s*<td>\{\{ \$periodeText \}\}<\/td>/s', $print);
+        $this->assertStringNotContainsString('<strong>Period:</strong>', $print);
+        $this->assertStringContainsString('$billingGroup?->npwp_address ?: $invoiceBillingAddress', $print);
+        $this->assertStringContainsString('$shipmentAddress = $invoiceBillingAddress;', $print);
     }
 
     public function test_period_text_falls_back_to_the_raw_period_without_a_contract(): void

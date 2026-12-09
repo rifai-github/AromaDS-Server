@@ -470,39 +470,12 @@
 
         /* ===== Bill To / Shipment addresses ===== */
         $billToName = trim((string) ($invoice->bill_to_name ?: ($invoice->customer->name ?? '-')));
-        $billToAddress = trim((string) ($invoice->billing_address ?: $invoice->customer?->address ?: '-'));
+        $invoiceBillingAddress = trim((string) ($invoice->billing_address ?: $billingGroup?->pic_address ?: $invoice->customer?->address ?: '-'));
+        // Training 9 Des 2026: Bill To = Alamat Penagihan Pajak (NPWP) billing group kontrak,
+        // Invoice Shipment to = Alamat Penagihan billing group (bukan alamat gedung).
+        $billToAddress = trim((string) ($billingGroup?->npwp_address ?: $invoiceBillingAddress));
 
-        // Compose the site/shipment address from the first job's building (same approach as CSR).
-$composeBuildingAddress = function ($building): ?string {
-    if (!$building) {
-        return null;
-    }
-    $parts = collect([
-        $building->alamat_1 ?? ($building->address ?? null),
-        data_get($building, 'alamat_2'),
-        data_get($building, 'subdistrict.name'),
-        data_get($building, 'district.name'),
-        data_get($building, 'city.name'),
-        data_get($building, 'province.name'),
-        data_get($building, 'kode_pos') ?? data_get($building, 'postal_code'),
-    ])
-        ->filter(fn($p) => filled($p))
-        ->unique()
-        ->values();
-
-    return $parts->isNotEmpty() ? $parts->implode(', ') : null;
-};
-
-$shipmentAddress = null;
-$firstRentalWithJob = $invoice->invoiceRentalDetails->first(fn($d) => filled($d->job_no));
-if ($firstRentalWithJob && $firstRentalWithJob->jobSchedule) {
-    $shipmentAddress = $composeBuildingAddress($firstRentalWithJob->jobSchedule->building);
-}
-$shipmentAddress = trim(
-    (string) ($shipmentAddress ?:
-    $invoice->invoiceRentalDetails->pluck('building_name')->filter()->first() ?:
-    $billToAddress),
-);
+        $shipmentAddress = $invoiceBillingAddress;
 
 /* ===== Periode: "N dari Total (range start - end)" (UAT 24 Nov 2026) ===== */
 $periodeText = $invoice->periodRangeText();
@@ -739,6 +712,12 @@ if (file_exists($sealPath)) {
                         <td class="meta-sep">:</td>
                         <td>{{ $nikNumber !== '' ? $nikNumber : '-' }}</td>
                     </tr>
+                    {{-- Training 9 Des 2026: periode di header, di bawah NIK. --}}
+                    <tr>
+                        <td class="meta-label">Period</td>
+                        <td class="meta-sep">:</td>
+                        <td>{{ $periodeText }}</td>
+                    </tr>
                 </table>
             </td>
         </tr>
@@ -873,11 +852,6 @@ if (file_exists($sealPath)) {
             @endif
         </div>
     @endif
-
-    {{-- UAT 24 Nov 2026: periode di bagian bawah, "Period: 5 dari 10 (range ...)". --}}
-    <div class="invoice-period-line" style="margin-top: 10px; font-size: 11px;">
-        <strong>Period:</strong> {{ $periodeText }}
-    </div>
 
     <div class="generated-note">
         This Invoice Report was generated on {{ now()->format('d M Y H:i:s') }} and is valid without the signature and
