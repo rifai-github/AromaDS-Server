@@ -623,6 +623,8 @@ if (file_exists($sealPath)) {
                 $originalName,
                 $rental->masterRental->rental_code ?? null,
                 'room',
+                // Habitat 9 Des 2026 15.18 (MARS-INV/26-12/0001): alias kontrak kosong -> alias master.
+                $rental->masterRental->alias ?? null,
             );
         };
 

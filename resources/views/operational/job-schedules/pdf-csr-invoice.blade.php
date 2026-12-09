@@ -414,7 +414,8 @@
                 $quotationDetail = $jobAdviceRoom?->quotationDetail ?? null;
                 $alias = trim((string) ($contractRental?->rental_alias ?? ''))
                     ?: trim((string) ($quotationDetail?->rental_alias ?? ''));
-                if ($alias === '' && ! $contractRental && ! $quotationDetail) {
+                // Habitat 9 Des 2026 15.19: alias kontrak/SQ kosong -> alias default master rental.
+                if ($alias === '') {
                     $alias = trim((string) ($rental?->alias ?? ''));
                 }
 

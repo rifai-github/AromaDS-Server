@@ -656,6 +656,31 @@ class CsrPrintReportTest extends TestCase
         $this->assertStringNotContainsString('Aroma Delivery Sys Svc', $html);
     }
 
+    /** Habitat 9 Des 2026 15.19 (MARS-CSR/26-12/0002): alias kontrak/SQ kosong -> alias master rental. */
+    public function test_room_basis_falls_back_to_master_alias_when_contract_alias_is_empty(): void
+    {
+        $job = $this->jobWithBomRental('service_routine', 'room', null);
+        $job->status = 'done_job';
+        $room = $job->jobScheduleRooms->first()->jobAdviceRoom;
+        $room->contractRental = (object) ['rental_alias' => null];
+        $room->rentalProduct->alias = 'ADS Svc Master';
+
+        $html = $this->renderJob($job, 'JKT-CSR/26-12/0006');
+        $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>ADS Svc Master<\/td>/', $html);
+        $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html);
+
+        $html = view('operational.job-schedules.pdf-csr-invoice', [
+            'groupedJobs' => collect(['JKT-CSR/26-12/0006' => collect([$job])]),
+            'selectedRoomIds' => null,
+        ])->render();
+        $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>ADS Svc Master<\/td>/', $html);
+
+        // Basis rental tetap nama asli walau master punya alias.
+        $job = $this->jobWithBomRental('service_routine', 'rental', null);
+        $job->jobScheduleRooms->first()->jobAdviceRoom->rentalProduct->alias = 'ADS Svc Master';
+        $this->assertStringNotContainsString('ADS Svc Master', $this->renderJob($job, 'JKT-CSR/26-12/0007'));
+    }
+
     public function test_service_first_report_is_titled_customer_service_report(): void
     {
         $job = (object) [

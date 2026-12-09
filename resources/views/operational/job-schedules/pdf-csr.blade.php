@@ -120,8 +120,9 @@
                 if ($alias === '') {
                     $alias = trim((string) ($quotationDetail?->rental_alias ?? ''));
                 }
-                // Baris kontrak/SQ tak tertaut (mis. JA hasil import): pakai alias default master rental.
-                if ($alias === '' && ! $contractRental && ! $quotationDetail) {
+                // Alias kontrak/SQ kosong (Habitat 9 Des 2026 15.19, MARS-CSR/26-12/0002): pakai
+                // alias default master rental. printLabel tetap mencetak nama asli untuk basis rental.
+                if ($alias === '') {
                     $alias = trim((string) ($jobAdviceRoom?->rentalProduct?->alias ?? ''));
                 }
 
