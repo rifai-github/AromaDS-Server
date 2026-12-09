@@ -324,13 +324,105 @@ class InvoiceFollowUpSearchTest extends TestCase
         $controller = app(InvoiceFollowUpController::class);
         $suggest = fn (array $query) => $controller->suggest(Request::create('/x', 'GET', $query))->getData(true)['data'];
 
-        $this->assertSame(['PT Harum Sejahtera'], $suggest(['q' => 'har', 'field' => 'customer']));
+        $this->assertSame([['id' => 1, 'value' => 'PT Harum Sejahtera', 'label' => 'PT Harum Sejahtera (1 invoice)']], $suggest(['q' => 'har', 'field' => 'customer']));
         $this->assertSame(['SBY-INV/26-10/0001'], $suggest(['q' => '26-10', 'field' => 'invoice_number']));
         $this->assertSame([], $suggest(['q' => 'h', 'field' => 'customer']), 'minimal 2 huruf');
 
         $this->assertSame(1, $controller->index(Request::create('/x', 'GET'))->getData()['outstandingTotal']);
         DB::table('invoices')->update(['invoice_status' => 'draft']);
         $this->assertSame(0, $controller->index(Request::create('/x', 'GET'))->getData()['outstandingTotal']);
+    }
+
+    private function actingAdmin(): void
+    {
+        DB::table('users')->insert([
+            ['id' => 1, 'name' => 'Admin', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 7, 'name' => 'Indra (BDG)', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 8, 'name' => 'Indra Kusuma', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        DB::table('roles')->insert(['id' => 1, 'name' => 'Admin', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('user_roles')->insert(['user_id' => 1, 'role_id' => 1]);
+        $this->actingAs(User::findOrFail(1));
+    }
+
+    /** Training 9 Des 2026 poin 8-9: saran customer/marketing dengan jumlah, pilih saran = persis. */
+    public function test_customer_and_marketing_suggestions_show_counts_and_filter_exactly(): void
+    {
+        $this->actingAdmin();
+        DB::table('customers')->insert([
+            ['id' => 1, 'name' => 'Artha Graha', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 2, 'name' => 'Bank Artha', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        DB::table('contracts')->insert([
+            ['id' => 1, 'contract_number' => 'CT-1', 'customer_id' => 1, 'marketing_id' => 7, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 2, 'contract_number' => 'CT-2', 'customer_id' => 2, 'marketing_id' => 8, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $a1 = $this->invoice(['invoice_number' => 'INV-1', 'contract_number' => 'CT-1', 'customer_id' => 1]);
+        $a2 = $this->invoice(['invoice_number' => 'INV-2', 'contract_number' => 'CT-1', 'customer_id' => 1]);
+        $b1 = $this->invoice(['invoice_number' => 'INV-3', 'contract_number' => 'CT-2', 'customer_id' => 2]);
+
+        $controller = app(InvoiceFollowUpController::class);
+        $suggest = fn (array $query) => $controller->suggest(Request::create('/x', 'GET', $query))->getData(true)['data'];
+        $search = fn (array $query) => $controller->index(Request::create('/x', 'GET', $query))->getData()['groups']
+            ->flatMap(fn ($group) => $group['invoices']->pluck('invoice.id'))->all();
+
+        $this->assertSame(['Artha Graha (2 invoice)', 'Bank Artha (1 invoice)'], array_column($suggest(['q' => 'artha', 'field' => 'customer']), 'label'));
+        $this->assertSame([$a1, $a2, $b1], $search(['customer' => 'artha']));
+        $this->assertSame([$b1], $search(['customer' => 'Bank Artha', 'customer_id' => 2]));
+
+        $this->assertSame(
+            [
+                ['id' => 7, 'value' => 'Indra (BDG)', 'label' => 'Indra (BDG) (1 customer, 2 invoice)'],
+                ['id' => 8, 'value' => 'Indra Kusuma', 'label' => 'Indra Kusuma (1 customer, 1 invoice)'],
+            ],
+            $suggest(['q' => 'indra', 'field' => 'marketing'])
+        );
+        $this->assertSame([$a1, $a2, $b1], $search(['marketing' => 'indra']));
+        $this->assertSame([$b1], $search(['marketing' => 'Indra Kusuma', 'marketing_id' => 8]));
+        $groups = $controller->index(Request::create('/x', 'GET', ['marketing' => 'indra']))->getData()['groups'];
+        $this->assertSame(['Indra (BDG)', 'Indra Kusuma'], $groups->pluck('marketing_name')->all());
+    }
+
+    /** Training 9 Des 2026 poin 5 + WA 14.16: Proses = Completed + follow up baru Pending sampai invoice Paid. */
+    public function test_process_completes_and_creates_next_pending_follow_up_until_paid(): void
+    {
+        $this->actingAdmin();
+        Schema::create('invoice_activities', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('invoice_id');
+            $table->string('activity_type');
+            $table->text('notes')->nullable();
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->timestamps();
+        });
+
+        $open = $this->invoice(['invoice_number' => 'INV-OPEN']);
+        $paid = $this->invoice(['invoice_number' => 'INV-PAID', 'invoice_status' => 'paid', 'outstanding' => 0, 'total_paid' => 1000000]);
+        $followUp = fn (int $invoiceId) => DB::table('invoice_follow_ups')->insertGetId([
+            'invoice_id' => $invoiceId, 'follow_up_date' => '2026-12-01', 'follow_up_type' => 'phone', 'notes' => 'telp',
+            'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $first = $followUp($open);
+        $other = $followUp($open);
+        $onPaid = $followUp($paid);
+
+        $controller = app(InvoiceFollowUpController::class);
+        $controller->process($first);
+
+        $this->assertSame('completed', DB::table('invoice_follow_ups')->where('id', $first)->value('status'));
+        $next = DB::table('invoice_follow_ups')->where('invoice_id', $open)->orderByDesc('id')->first();
+        $this->assertNotContains($next->id, [$first, $other]);
+        $this->assertSame('pending', $next->status);
+        $this->assertSame('phone', $next->follow_up_type);
+        $this->assertSame(2, DB::table('invoice_activities')->where('invoice_id', $open)->count());
+
+        // Bulk: invoice Paid tidak dapat follow up baru; yang sudah Completed dilewati.
+        $message = $controller->bulkProcess(Request::create('/x', 'POST', ['ids' => [$first, $other, $onPaid]]))->getData(true)['message'];
+        $this->assertSame('2 follow up diproses, 1 follow up baru (Pending) dibuat.', $message);
+        $this->assertSame(1, DB::table('invoice_follow_ups')->where('invoice_id', $paid)->count());
+        $this->assertSame('completed', DB::table('invoice_follow_ups')->where('id', $onPaid)->value('status'));
+
+        Schema::dropIfExists('invoice_activities');
     }
 
     public function test_pic_email_and_phone_are_masked_without_pic_info_permission(): void

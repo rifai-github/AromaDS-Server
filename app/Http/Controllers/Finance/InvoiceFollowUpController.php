@@ -36,7 +36,11 @@ class InvoiceFollowUpController extends Controller
         $invoiceSearch = trim((string) $request->input('invoice_number'));
         // Tim 8 Des 2026: "Umur Invoice" = tampilkan invoice yang umurnya >= N hari.
         $minAge = max(0, (int) $request->input('min_age'));
-        $hasSearch = $customerSearch !== '' || $invoiceSearch !== '' || $minAge > 0;
+        // Training 9 Des 2026: pilih saran = satu customer/marketing persis; ketik bebas = LIKE.
+        $customerId = (int) $request->input('customer_id');
+        $marketingSearch = trim((string) $request->input('marketing'));
+        $marketingId = (int) $request->input('marketing_id');
+        $hasSearch = $customerSearch !== '' || $invoiceSearch !== '' || $minAge > 0 || $marketingSearch !== '';
 
         $groups = collect();
         $invoiceChoices = [];
@@ -49,6 +53,7 @@ class InvoiceFollowUpController extends Controller
                     'customer:id,name',
                     'billingGroup',
                     'contract.customer:id,name',
+                    'contract.marketing:id,name',
                     'contract.customer.customerContacts',
                     'customer.customerContacts',
                     'contract.customerSigning1',
@@ -59,8 +64,16 @@ class InvoiceFollowUpController extends Controller
                     'invoiceFollowUps.feedbackOption',
                 ]);
 
-            if ($customerSearch !== '') {
+            if ($customerId > 0) {
+                $query->where('customer_id', $customerId);
+            } elseif ($customerSearch !== '') {
                 $query->whereHas('customer', fn ($q) => $q->where('name', 'like', '%'.$customerSearch.'%'));
+            }
+
+            if ($marketingId > 0) {
+                $query->whereHas('contract', fn ($q) => $q->where('marketing_id', $marketingId));
+            } elseif ($marketingSearch !== '') {
+                $query->whereHas('contract.marketing', fn ($q) => $q->where('name', 'like', '%'.$marketingSearch.'%'));
             }
 
             if ($invoiceSearch !== '') {
@@ -84,6 +97,10 @@ class InvoiceFollowUpController extends Controller
             $invoices = $invoices->take(self::SEARCH_LIMIT);
 
             $groups = self::groupOutstandingInvoices($invoices, User::currentCanSeePicInfo());
+            if ($marketingSearch !== '') {
+                // Pencarian per marketing: kelompokkan kartu kontrak per nama marketing.
+                $groups = $groups->sortBy('marketing_name', SORT_NATURAL | SORT_FLAG_CASE)->values();
+            }
             $invoiceChoices = $invoices->map(fn (Invoice $invoice) => [
                 'id' => $invoice->id,
                 'label' => $invoice->invoice_number.' - '.($invoice->customer->name ?? '-')
@@ -101,7 +118,7 @@ class InvoiceFollowUpController extends Controller
             || Auth::user()?->canPerform('invoice-follow-ups.create'));
 
         return view('finance.invoice-follow-ups.search', compact(
-            'customerSearch', 'invoiceSearch', 'minAge', 'hasSearch', 'groups', 'invoiceChoices', 'truncated', 'feedbackOptions', 'canCreateFollowUp',
+            'customerSearch', 'invoiceSearch', 'minAge', 'hasSearch', 'customerId', 'marketingSearch', 'marketingId', 'groups', 'invoiceChoices', 'truncated', 'feedbackOptions', 'canCreateFollowUp',
             'outstandingTotal'
         ));
     }
@@ -113,7 +130,7 @@ class InvoiceFollowUpController extends Controller
     public function suggest(Request $request)
     {
         $term = trim((string) $request->input('q'));
-        $field = $request->input('field') === 'invoice_number' ? 'invoice_number' : 'customer';
+        $field = in_array($request->input('field'), ['invoice_number', 'marketing'], true) ? $request->input('field') : 'customer';
 
         if (mb_strlen($term) < 2) {
             return response()->json(['data' => []]);
@@ -126,16 +143,46 @@ class InvoiceFollowUpController extends Controller
                 ->orderBy('invoice_number')
                 ->limit(10)
                 ->pluck('invoice_number');
-        } else {
-            $values = \App\Models\Customer::query()
-                ->whereIn('id', $query->whereNotNull('customer_id')->select('customer_id'))
-                ->where('name', 'like', '%'.$term.'%')
-                ->orderBy('name')
-                ->limit(10)
-                ->pluck('name');
+
+            return response()->json(['data' => $values->filter()->unique()->values()]);
         }
 
-        return response()->json(['data' => $values->filter()->unique()->values()]);
+        // Training 9 Des 2026: saran berisi jumlah invoice outstanding, mis. "Artha Graha (3 invoice)".
+        if ($field === 'marketing') {
+            $rows = $query->whereHas('contract.marketing', fn ($q) => $q->where('name', 'like', '%'.$term.'%'))
+                ->with('contract.marketing:id,name')
+                ->get(['id', 'customer_id', 'contract_number']);
+            $data = $rows->groupBy(fn (Invoice $invoice) => $invoice->contract?->marketing_id)
+                ->map(fn (Collection $invoices) => [
+                    'id' => $invoices->first()->contract->marketing->id,
+                    'value' => $invoices->first()->contract->marketing->name,
+                    'label' => $invoices->first()->contract->marketing->name
+                        .' ('.$invoices->pluck('customer_id')->unique()->count().' customer, '.$invoices->count().' invoice)',
+                ])
+                ->sortBy('value', SORT_NATURAL | SORT_FLAG_CASE)
+                ->take(10)
+                ->values();
+
+            return response()->json(['data' => $data]);
+        }
+
+        $counts = $query->whereNotNull('customer_id')
+            ->selectRaw('customer_id, COUNT(*) AS total')
+            ->groupBy('customer_id')
+            ->pluck('total', 'customer_id');
+        $data = \App\Models\Customer::query()
+            ->whereIn('id', $counts->keys())
+            ->where('name', 'like', '%'.$term.'%')
+            ->orderBy('name')
+            ->limit(10)
+            ->get(['id', 'name'])
+            ->map(fn ($customer) => [
+                'id' => $customer->id,
+                'value' => $customer->name,
+                'label' => $customer->name.' ('.$counts[$customer->id].' invoice)',
+            ]);
+
+        return response()->json(['data' => $data]);
     }
 
     /** Invoice outstanding yang boleh dilihat user (hirarki data sama dengan daftar invoice). */
@@ -164,6 +211,7 @@ class InvoiceFollowUpController extends Controller
                     'contract_number' => $key === '__no_contract__' ? null : $key,
                     'contract' => $contract,
                     'customer_name' => $first->customer->name ?? $contract?->customer?->name ?? '-',
+                    'marketing_name' => $contract?->marketing?->name ?? '-',
                     'pics' => self::contractPicRows($contract, $contractInvoices, $canSeePicInfo),
                     'total_remaining' => $contractInvoices->sum(fn (Invoice $invoice) => (float) $invoice->remaining_for_follow_up),
                     'invoices' => $contractInvoices->map(fn (Invoice $invoice) => [
@@ -735,15 +783,72 @@ class InvoiceFollowUpController extends Controller
      */
     public function process($id)
     {
-        $followUp = InvoiceFollowUp::findOrFail($id);
-        $followUp->update(['status' => 'completed', 'updated_by' => auth()->id()]);
-        $followUp->invoice?->logActivity(
-            'updated',
-            "Invoice follow up diproses (selesai)\n".$this->formatFollowUpLogNotes($followUp->refresh()),
-            auth()->id()
-        );
+        $created = $this->processFollowUp(InvoiceFollowUp::findOrFail($id));
 
-        return response()->json(['success' => true, 'message' => 'Follow up diproses: status Selesai.']);
+        return response()->json([
+            'success' => true,
+            'message' => 'Follow up diproses: status Selesai.'.($created ? ' Follow up baru (Pending) dibuat.' : ''),
+        ]);
+    }
+
+    /** Training 9 Des 2026: tombol Proses di header Riwayat Follow Up untuk banyak baris sekaligus. */
+    public function bulkProcess(Request $request)
+    {
+        $request->validate(['ids' => 'required|array|min:1', 'ids.*' => 'integer']);
+
+        $processed = 0;
+        $created = 0;
+        InvoiceFollowUp::whereIn('id', $request->ids)->where('status', '!=', 'completed')->get()
+            ->each(function (InvoiceFollowUp $followUp) use (&$processed, &$created) {
+                $processed++;
+                $created += $this->processFollowUp($followUp) ? 1 : 0;
+            });
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$processed} follow up diproses, {$created} follow up baru (Pending) dibuat.",
+        ]);
+    }
+
+    /**
+     * Training 9 Des 2026: Proses = baris ini Completed (tetap jadi riwayat) lalu otomatis dibuat
+     * follow up baru berstatus Pending untuk invoice yang sama, sampai invoice Paid / lunas
+     * (WA 14.16). Keduanya tercatat di Activities invoice. Mengembalikan follow up baru bila dibuat.
+     */
+    private function processFollowUp(InvoiceFollowUp $followUp): ?InvoiceFollowUp
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($followUp) {
+            $followUp->update(['status' => 'completed', 'updated_by' => auth()->id()]);
+            $invoice = $followUp->invoice;
+            $invoice?->logActivity(
+                'updated',
+                "Invoice follow up diproses (selesai)\n".$this->formatFollowUpLogNotes($followUp->refresh()),
+                auth()->id()
+            );
+
+            $stillOpen = $invoice
+                && ! in_array($invoice->invoice_status, [Invoice::STATUS_PAID, Invoice::STATUS_CANCELLED], true)
+                && $invoice->remaining_for_follow_up > 0;
+            if (! $stillOpen) {
+                return null;
+            }
+
+            $next = InvoiceFollowUp::create([
+                'invoice_id' => $invoice->id,
+                'follow_up_date' => now()->toDateString(),
+                'follow_up_type' => $followUp->follow_up_type,
+                'notes' => '',
+                'status' => 'pending',
+                'created_by' => auth()->id(),
+            ]);
+            $invoice->logActivity(
+                'updated',
+                "Invoice follow up baru dibuat otomatis (Pending)\n".$this->formatFollowUpLogNotes($next),
+                auth()->id()
+            );
+
+            return $next;
+        });
     }
 
     private function formatFollowUpLogNotes(InvoiceFollowUp $followUp): string

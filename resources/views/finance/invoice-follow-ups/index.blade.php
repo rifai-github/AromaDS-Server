@@ -39,6 +39,12 @@
                     <i class="fas fa-trash"></i>
                     <span>Delete</span>
                 </button>
+
+                {{-- Training 9 Des 2026: Proses banyak follow up sekaligus (centang baris lalu Proses). --}}
+                <button class="btn btn-success ml-2" onclick="processSelected()">
+                    <i class="fas fa-check"></i>
+                    <span>Proses</span>
+                </button>
             </div>
         </div>
         
@@ -165,6 +171,41 @@ function deleteSelected() {
             console.error('Error:', error);
             showErrorDialog('Gagal', 'Gagal menghapus follow up.');
         });
+    });
+}
+
+function processSelected() {
+    const ids = Array.from(document.querySelectorAll('.row-checkbox:checked')).map(checkbox => checkbox.value);
+    if (ids.length === 0) {
+        showWarningDialog('Pilih minimal satu follow up yang ingin diproses.');
+        return;
+    }
+
+    showConfirmDialog(
+        'Proses follow up yang dipilih?',
+        'Follow up dipilih jadi Completed, lalu dibuat follow up baru (Pending) untuk invoice yang belum Paid.'
+    ).then((confirmed) => {
+        if (!confirmed) {
+            return;
+        }
+        fetch(@json(route('finance.invoice-follow-ups.bulk-process')), {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json',
+            },
+            body: JSON.stringify({ ids })
+        })
+        .then(response => response.json().then(data => ({ ok: response.ok, data })))
+        .then(({ ok, data }) => {
+            if (!ok || !data.success) {
+                throw new Error(data.message || 'Gagal memproses follow up');
+            }
+            location.reload();
+        })
+        .catch(error => showErrorDialog('Gagal', error.message));
     });
 }
 

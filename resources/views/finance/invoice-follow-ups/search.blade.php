@@ -17,12 +17,19 @@
 
         <form method="GET" action="{{ route('finance.invoice-follow-ups.index') }}" class="bg-white p-3 border-top">
             <div class="row g-2 align-items-end">
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label for="searchCustomer" class="form-label fw-bold mb-1">Nama Customer</label>
-                    <input type="text" id="searchCustomer" name="customer" class="form-control" value="{{ $customerSearch }}" placeholder="Ketik nama customer" list="suggestCustomer" autocomplete="off" data-suggest-field="customer">
+                    <input type="text" id="searchCustomer" name="customer" class="form-control" value="{{ $customerSearch }}" placeholder="Ketik nama customer" list="suggestCustomer" autocomplete="off" data-suggest-field="customer" data-suggest-id="searchCustomerId">
+                    <input type="hidden" id="searchCustomerId" name="customer_id" value="{{ $customerId ?: '' }}">
                     <datalist id="suggestCustomer"></datalist>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
+                    <label for="searchMarketing" class="form-label fw-bold mb-1">Nama Marketing</label>
+                    <input type="text" id="searchMarketing" name="marketing" class="form-control" value="{{ $marketingSearch }}" placeholder="Ketik nama marketing" list="suggestMarketing" autocomplete="off" data-suggest-field="marketing" data-suggest-id="searchMarketingId">
+                    <input type="hidden" id="searchMarketingId" name="marketing_id" value="{{ $marketingId ?: '' }}">
+                    <datalist id="suggestMarketing"></datalist>
+                </div>
+                <div class="col-md-2">
                     <label for="searchInvoice" class="form-label fw-bold mb-1">Nomor Invoice</label>
                     <input type="text" id="searchInvoice" name="invoice_number" class="form-control" value="{{ $invoiceSearch }}" placeholder="Ketik nomor invoice" list="suggestInvoice" autocomplete="off" data-suggest-field="invoice_number">
                     <datalist id="suggestInvoice"></datalist>
@@ -66,7 +73,21 @@
                     <div class="alert alert-warning py-2">Hasil dibatasi 200 invoice pertama. Persempit pencarian untuk melihat sisanya.</div>
                 @endif
 
+                @php $currentMarketing = null; @endphp
                 @foreach($groups as $group)
+                    {{-- Training 9 Des 2026: pencarian per marketing dikelompokkan per nama marketing. --}}
+                    @if($marketingSearch !== '' && $group['marketing_name'] !== $currentMarketing)
+                        @php
+                            $currentMarketing = $group['marketing_name'];
+                            $marketingGroups = $groups->where('marketing_name', $currentMarketing);
+                            $marketingInvoiceCount = $marketingGroups->sum(fn ($g) => count($g['invoices']));
+                            $marketingCustomerCount = $marketingGroups->pluck('customer_name')->unique()->count();
+                        @endphp
+                        <h5 class="fw-bold text-[#214589] mt-2 mb-3">
+                            <i class="fas fa-user-tie me-1"></i> {{ $currentMarketing }}
+                            <small class="text-muted fw-normal">({{ $marketingCustomerCount }} customer, {{ $marketingInvoiceCount }} invoice)</small>
+                        </h5>
+                    @endif
                     <div class="card mb-4">
                         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <div>
@@ -208,10 +229,16 @@ document.querySelectorAll('[data-suggest-field]').forEach(function (input) {
     let timer = null;
     let lastTerm = '';
 
+    const idInput = input.dataset.suggestId ? document.getElementById(input.dataset.suggestId) : null;
+
     input.addEventListener('input', function () {
         const term = input.value.trim();
-        const options = Array.from(list.options).map(function (option) { return option.value; });
-        if (options.includes(input.value)) {
+        const chosen = Array.from(list.options).find(function (option) { return option.value === input.value; });
+        if (idInput) {
+            // Ketik bebas = cari LIKE; pilih saran = satu customer/marketing itu saja.
+            idInput.value = chosen ? (chosen.dataset.id || '') : '';
+        }
+        if (chosen) {
             input.form.submit();
             return;
         }
@@ -228,9 +255,16 @@ document.querySelectorAll('[data-suggest-field]').forEach(function (input) {
                 .then(function (response) { return response.ok ? response.json() : { data: [] }; })
                 .then(function (result) {
                     list.innerHTML = '';
-                    (result.data || []).forEach(function (value) {
+                    (result.data || []).forEach(function (item) {
                         const option = document.createElement('option');
-                        option.value = value;
+                        if (typeof item === 'object') {
+                            option.value = item.value;
+                            option.label = item.label;
+                            option.textContent = item.label;
+                            option.dataset.id = item.id;
+                        } else {
+                            option.value = item;
+                        }
                         list.appendChild(option);
                     });
                 })

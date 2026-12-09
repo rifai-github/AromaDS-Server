@@ -1799,6 +1799,10 @@ class InvoiceController extends Controller
             ->setOption('enable_php', true);
         $invoicePdfContent = $pdf->output();
 
+        // Training 9 Des 2026: setiap print/unduh PDF invoice (satuan maupun bulk) tercatat di Activities.
+        // Enum activity_type tak punya 'printed'; 'viewed' dipakai supaya tanpa migrasi.
+        $invoice->logActivity('viewed', $isHeaderPrint ? 'Invoice dicetak (Print)' : 'Invoice diunduh / dicetak (PDF)', auth()->id());
+
         // Save temp invoice PDF
         $tempInvoicePath = storage_path('app/temp/invoice_'.$invoice->id.'_'.uniqid().'.pdf');
         if (! file_exists(dirname($tempInvoicePath))) {
