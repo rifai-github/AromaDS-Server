@@ -915,7 +915,7 @@ class CustomerController extends Controller
         try {
             DB::beginTransaction();
 
-            $customer->update([
+            $data = [
                 'customer_category_id' => $request->customer_category_id,
                 'customer_code' => $request->customer_code,
                 'name' => $request->name,
@@ -958,7 +958,20 @@ class CustomerController extends Controller
                 'assigned_to' => $request->assigned_to,
                 'classification_id' => $request->classification_id,
                 'updated_by' => Auth::id(),
-            ]);
+            ];
+
+            // Tim 9 Des 2026 (customer 12804): form Edit Customer tidak memuat member_since, city,
+            // customer_type, default_payment, assigned_to, description, dst., jadi tiap edit menimpa
+            // data import Catalyst dengan kosong/default. Field yang tidak dikirim tetap nilai lama.
+            // company_type kosong (nilai Catalyst 'other' tidak ada di dropdown Badan Hukum) juga
+            // tetap nilai lama karena kolomnya NOT NULL.
+            $alwaysSet = ['status', 'is_pkp', 'is_active', 'grace_period_days', 'updated_by'];
+            $data = array_filter($data, fn ($field) => in_array($field, $alwaysSet, true) || $request->exists($field), ARRAY_FILTER_USE_KEY);
+            if (blank($data['company_type'] ?? null)) {
+                unset($data['company_type']);
+            }
+
+            $customer->update($data);
 
             // Sync Multi PIC contacts if provided
             if ($request->has('contact_ids')) {

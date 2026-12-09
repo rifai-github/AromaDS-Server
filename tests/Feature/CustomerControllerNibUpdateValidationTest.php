@@ -91,4 +91,32 @@ class CustomerControllerNibUpdateValidationTest extends TestCase
 
         $controller->update($request, $customerB);
     }
+
+    /** Tim 9 Des 2026 (customer 12804): edit tidak menghapus field yang tidak ada di form. */
+    public function test_update_keeps_fields_the_edit_form_does_not_send(): void
+    {
+        $customer = Customer::create([
+            'customer_code' => 'ADS-C', 'name' => 'PT. Jasamarga', 'phone' => '021', 'company_type' => 'other',
+            'member_since' => '2026-10-22', 'city' => 'Jakarta Timur', 'customer_type' => 'company',
+            'default_payment' => 'credit', 'description' => 'CustGroup: 008', 'balance' => 5,
+        ]);
+
+        // Payload seperti form Edit Customer: company_type kosong karena 'other' tak ada di dropdown.
+        $request = Request::create('/company/customers/'.$customer->id, 'PUT', [
+            'customer_code' => 'ADS-C', 'name' => 'PT. Jasamarga Baru', 'phone' => '021', 'company_type' => '',
+            'status' => 'active', 'is_pkp' => 1, 'is_active' => 1,
+        ]);
+        app(CustomerController::class)->update($request, $customer);
+
+        $customer->refresh();
+        $this->assertSame('PT. Jasamarga Baru', $customer->name);
+        $this->assertSame('other', $customer->company_type);
+        $this->assertSame('Jakarta Timur', $customer->city);
+        $this->assertSame('company', $customer->customer_type);
+        $this->assertSame('credit', $customer->default_payment);
+        $this->assertSame('CustGroup: 008', $customer->description);
+        $this->assertStringStartsWith('2026-10-22', (string) $customer->member_since);
+        $this->assertEquals(5, $customer->balance);
+        $this->assertTrue((bool) $customer->is_pkp);
+    }
 }
