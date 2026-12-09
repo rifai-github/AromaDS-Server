@@ -187,4 +187,14 @@ class RenewalQuotationExistingRoomScriptTest extends TestCase
         $this->assertStringContainsString('$masterRoom->room_name ?: $roomName', $controller);
         $this->assertStringContainsString("'room_code' => strtoupper(substr(\$roomName, 0, 3)) . '-' . uniqid()", $controller);
     }
+
+    /** Tim 9 Des 2026: marketing kontrak lama di luar dropdown user tidak mengosongkan Marketing. */
+    public function test_renewal_prefill_keeps_marketing_when_contract_marketing_is_not_selectable(): void
+    {
+        $view = file_get_contents(resource_path('views/marketing/quotations/wizard/create.blade.php'));
+
+        $this->assertStringContainsString("const contractMarketingSelectable = data.marketing_id", $view);
+        $this->assertStringContainsString("|| !contractMarketingSelectable)", $view);
+        $this->assertStringContainsString("$('#marketing_id').val(renewalMarketing).trigger('change.select2');", $view);
+    }
 }

@@ -6605,8 +6605,15 @@ $(document).ready(function() {
                     keepExistingContractSelection(data);
                     
                     const chosenMarketing = $('#marketing_id').val();
-                    const renewalMarketing = (window.marketingChosenByUser && chosenMarketing) ? chosenMarketing : data.marketing_id;
-                    $('#marketing_id').val(renewalMarketing); // Don't trigger change yet, we'll call manually
+                    // Tim 9 Des 2026: marketing kontrak lama yang tidak ada di dropdown user ini (di luar
+                    // hirarkinya) dulu mengosongkan nilai select sementara tampilannya tetap nama lama,
+                    // lalu Next ditolak "Marketing Information" sampai marketing dipilih ulang.
+                    const contractMarketingSelectable = data.marketing_id
+                        && $('#marketing_id option').filter((_, option) => option.value === String(data.marketing_id)).length > 0;
+                    const renewalMarketing = ((window.marketingChosenByUser && chosenMarketing) || !contractMarketingSelectable)
+                        ? chosenMarketing
+                        : data.marketing_id;
+                    $('#marketing_id').val(renewalMarketing).trigger('change.select2'); // tampilan saja; loadUserBranches dipanggil manual
                     if (data.branch_id) {
                         loadUserBranches(renewalMarketing, data.branch_id, true);
                     } else {
