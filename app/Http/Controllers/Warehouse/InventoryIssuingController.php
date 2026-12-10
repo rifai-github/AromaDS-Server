@@ -358,7 +358,15 @@ class InventoryIssuingController extends Controller
             }
         }
 
-        return view('warehouse.inventory-issuings.show', compact('issuing', 'canUnpost', 'scanSerialProductIds', 'serialChecklist'));
+        // Hengky 10 Des 2026 19.16: tampilkan customer & gedung dari job terkait.
+        $relatedJobs = (new \App\Services\Warehouse\InventoryIssuingService())->resolveRelatedJobSchedules($issuing)
+            ->each(fn ($job) => $job->loadMissing('building'));
+        $customerNames = $relatedJobs->pluck('company_name')->filter()->unique()->implode(', ');
+        $buildingNames = $relatedJobs
+            ->map(fn ($job) => $job->building->building_name ?? $job->building_name)
+            ->filter()->unique()->implode(', ');
+
+        return view('warehouse.inventory-issuings.show', compact('issuing', 'canUnpost', 'scanSerialProductIds', 'serialChecklist', 'customerNames', 'buildingNames'));
     }
 
     public function edit($id)

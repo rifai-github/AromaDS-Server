@@ -384,6 +384,14 @@
                                             </button>
                                         </div>
                                     </div>
+                                    <div class="info-field">
+                                        <div class="info-field-label">Customer</div>
+                                        <div class="info-field-value">{{ $customerNames !== '' ? $customerNames : '-' }}</div>
+                                    </div>
+                                    <div class="info-field">
+                                        <div class="info-field-label">Building</div>
+                                        <div class="info-field-value">{{ $buildingNames !== '' ? $buildingNames : '-' }}</div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
