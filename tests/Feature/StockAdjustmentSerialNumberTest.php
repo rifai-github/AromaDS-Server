@@ -674,4 +674,27 @@ class StockAdjustmentSerialNumberTest extends TestCase
         $this->assertNull($fresh->approved_by);
         $this->assertNull($fresh->approved_at);
     }
+
+    /** Hengky 10 Des 2026 09.58: produk In-active tak muncul di Add Item dan ditolak saat ditambah. */
+    public function test_inactive_product_is_hidden_from_add_item_and_rejected(): void
+    {
+        $warehouse = Warehouse::create(['warehouse_code' => 'WH-IA', 'name' => 'Gudang IA', 'is_active' => true]);
+        $inactive = MasterProduct::create(['name' => 'ADS Dispenser W300', 'sku' => 'DISW300', 'is_active' => false]);
+        $adjustment = StockAdjustment::create([
+            'adjustment_no' => 'ADJ-IA', 'warehouse_id' => $warehouse->id, 'reason' => 'Test',
+            'adjustment_date' => now()->toDateString(), 'status' => 'draft',
+        ]);
+
+        $request = \Illuminate\Http\Request::create('/x', 'POST', [
+            'master_product_id' => $inactive->id, 'adjustment_qty' => 1, 'adjustment_type' => 'increase',
+        ]);
+        $response = app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class)->addItem($request, $adjustment);
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringContainsString('In-active', $response->getData(true)['message']);
+        $this->assertSame(0, StockAdjustmentItem::count());
+
+        $controller = file_get_contents(app_path('Http/Controllers/Warehouse/StockAdjustmentController.php'));
+        $this->assertStringContainsString("->where(fn (\$q) => \$q->where('is_active', true)->orWhereIn('id', \$keepProductIds))", $controller);
+    }
 }

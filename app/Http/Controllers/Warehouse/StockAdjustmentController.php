@@ -131,8 +131,15 @@ class StockAdjustmentController extends Controller
                 ->map(fn ($id) => (int) $id)
                 ->flip();
 
+            // Hengky 10 Des 2026 09.58: produk In-active tidak muncul di Add Item. Produk yang sudah
+            // jadi item di adjustment ini tetap ikut supaya item lamanya masih bisa diedit.
+            $keepProductIds = $request->filled('adjustment_id')
+                ? \App\Models\StockAdjustmentItem::where('stock_adjustment_id', $request->adjustment_id)->pluck('master_product_id')->all()
+                : [];
+
             $products = MasterProduct::query()
                 ->stockableGoods()
+                ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $keepProductIds))
                 ->select('id', 'name', 'sku', 'packaging_size_id', 'packaging_size', 'product_category_id', 'product_type_id')
                 ->with(['packagingSize:id,name', 'productCategory:id,code,name,has_serial_number,is_unit', 'productType:id,has_serial_number,is_unit'])
                 ->withCount('serialNumbers')
@@ -534,6 +541,11 @@ class StockAdjustmentController extends Controller
             }
 
             $product = MasterProduct::with(['productCategory', 'productType'])->findOrFail($request->master_product_id);
+            if (! $product->is_active) {
+                DB::rollBack();
+
+                return response()->json(['status' => 'error', 'message' => 'Produk '.$product->name.' berstatus In-active, tidak bisa ditambahkan.'], 422);
+            }
             $serialNumbers = $this->validateItemSerialNumbers(
                 $stock_adjustment,
                 $product,

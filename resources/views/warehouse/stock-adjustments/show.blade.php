@@ -625,7 +625,7 @@
         const select = document.getElementById('item_product_id');
         if(select.options.length > 1) return Promise.resolve(); // already loaded
 
-        return fetch(`/warehouse/stock-adjustments/create?warehouse_id=${warehouseId}`, {
+        return fetch(`/warehouse/stock-adjustments/create?warehouse_id=${warehouseId}&adjustment_id={{ $adjustment->id }}`, {
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
         })
         .then(r => r.json())
