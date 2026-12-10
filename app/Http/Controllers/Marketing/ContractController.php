@@ -1481,6 +1481,30 @@ class ContractController extends Controller
 
             $blockingContractRoomIds = array_values(array_diff($usedContractRoomIds, $migratedContractRoomIds));
 
+            // Hengky 10 Des 2026 14.08 (JKT-CA/26-12/0007 renewal ADS-AG/25-12/0127): kontrak renewal
+            // tidak punya JA migrasi / Install sendiri - bukti terpasangnya ada di kontrak lama. Ruangan
+            // yang terpasang di kontrak pendahulu (rantai renewal) dianggap terpasang juga.
+            $predecessorContractIds = array_values(array_diff(Contract::renewalLineageIds((int) $id), [(int) $id]));
+            $inheritedInstalledRoomIds = [];
+            if ($predecessorContractIds) {
+                $predecessorContractRoomIds = \App\Models\JobAdviceRoom::whereHas('jobAdvice', function ($q) use ($predecessorContractIds) {
+                    $q->whereIn('contract_id', $predecessorContractIds)
+                        ->whereNotIn('status', ['cancelled'])
+                        ->where(function ($evidence) {
+                            $evidence->migrated()
+                                ->orWhereHas('jobSchedules', fn ($js) => $js->whereIn('type', ['install', 'installation'])
+                                    ->whereIn('status', ['completed', 'done_job']));
+                        });
+                })
+                    ->whereNotNull('contract_room_id')
+                    ->pluck('contract_room_id');
+                $inheritedInstalledRoomIds = \App\Models\ContractRoom::whereIn('id', $predecessorContractRoomIds)
+                    ->whereNotNull('room_id')
+                    ->pluck('room_id')
+                    ->map(fn ($roomId) => (int) $roomId)
+                    ->all();
+            }
+
             // Format contract rooms for Job Advice selection modal
             // Filter out rooms that don't exist (broken references) AND rooms that are already used
             // MOM: For Extra, Change, Complain, Remove types, we load ALL rooms (even if used)
@@ -1501,7 +1525,7 @@ class ContractController extends Controller
             $isExtraJobAdvice = $typeLower === 'extra';
 
             $contractRooms = $contract->contractRooms
-                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $isChangeRentalJobAdvice, $isRemoveJobAdvice, $isExtraJobAdvice, $id) {
+                ->filter(function ($contractRoom) use ($contract, $blockingContractRoomIds, $migratedContractRoomIds, $inheritedInstalledRoomIds, $shouldIncludeUsedRooms, $isServiceJobAdvice, $isChangeRentalJobAdvice, $isRemoveJobAdvice, $isExtraJobAdvice, $id) {
                     // Only include rooms that exist
                     // If shouldIncludeUsedRooms is true, we ignore the used filtering
                     if ($contractRoom->room === null) {
@@ -1516,7 +1540,8 @@ class ContractController extends Controller
                         // JA migrasi = bukti install lama dari Catalyst. Migrasi tidak
                         // membawa job schedule maupun unit-on-wall, jadi tanpa ini tidak
                         // ada satu pun room kontrak lama yang lolos syarat Service.
-                        $hasMigratedInstall = in_array($contractRoom->id, $migratedContractRoomIds);
+                        $hasMigratedInstall = in_array($contractRoom->id, $migratedContractRoomIds)
+                            || in_array((int) $contractRoom->room_id, $inheritedInstalledRoomIds, true);
 
                         $hasActiveUnit = $hasMigratedInstall
                             || $this->contractRoomHasActiveUnitOnWall($contract, $contractRoom);

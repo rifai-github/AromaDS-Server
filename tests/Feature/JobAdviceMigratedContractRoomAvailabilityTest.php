@@ -249,6 +249,7 @@ class JobAdviceMigratedContractRoomAvailabilityTest extends TestCase
     protected function tearDown(): void
     {
         foreach ([
+            'quotation_details',
             'job_schedules',
             'job_advice_rooms',
             'job_advices',
@@ -329,6 +330,38 @@ class JobAdviceMigratedContractRoomAvailabilityTest extends TestCase
         $response = $this->getJson('/api/contracts/20/for-job-advice?type=service');
 
         $response->assertOk()
+            ->assertJsonCount(0, 'contract_rooms');
+    }
+
+    /** Hengky 10 Des 2026 14.08 (JKT-CA/26-12/0007 renewal ADS-AG/25-12/0127). */
+    public function test_renewal_contract_inherits_rooms_installed_in_its_predecessor_for_change_rental(): void
+    {
+        Schema::create('quotation_details', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('quotation_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        DB::table('quotations')->insert(['id' => 60, 'existing_contract_id' => 20, 'quotation_type' => 'renewal', 'status' => 'approved', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('contracts')->insert([
+            'id' => 21, 'contract_number' => 'JKT-CA/26-12/0007', 'customer_id' => 10, 'marketing_id' => 1, 'created_by' => 1,
+            'quotation_id' => 60, 'status' => 'active', 'contract_status' => 'active', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('contract_rooms')->insert(['id' => 51, 'contract_id' => 21, 'room_id' => 40, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('contract_rentals')->insert([
+            'id' => 56, 'contract_id' => 21, 'room_id' => 40, 'master_rental_id' => 7, 'rental_alias' => 'Aroma Unit + Refill',
+            'quantity' => 1, 'qty_free' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->getJson('/api/contracts/21/for-job-advice?type=change_rental')
+            ->assertOk()
+            ->assertJsonCount(1, 'contract_rooms')
+            ->assertJsonPath('contract_rooms.0.id', 51);
+
+        // Tanpa tautan renewal, ruangan kontrak baru tetap tidak lolos.
+        DB::table('quotations')->where('id', 60)->update(['existing_contract_id' => null]);
+        $this->getJson('/api/contracts/21/for-job-advice?type=change_rental')
+            ->assertOk()
             ->assertJsonCount(0, 'contract_rooms');
     }
 }
