@@ -3188,7 +3188,9 @@ $(document).on('click', '#save_master_building', function() {
                 
                 // IMPORTANT: Prevent duplicate building creation
                 // Uncheck "add new building" checkbox and set building_id
-                $('#add_new_building').prop('checked', false);
+                // trigger('change'): tanpa ini form "Alamat baru" tetap tampil padahal validasi Next
+                // sudah memeriksa Lokasi Detail gedung existing yang tersembunyi (Hengky 10 Des 19.41).
+                $('#add_new_building').prop('checked', false).trigger('change');
                 $('#building_id').val(response.building.id).trigger('change');
                 
                 // Clear ALL master building form fields using function

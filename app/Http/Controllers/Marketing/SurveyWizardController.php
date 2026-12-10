@@ -2248,21 +2248,12 @@ class SurveyWizardController extends Controller
             return CustomerType::active()->orderBy('name')->get();
         });
 
-        $roomTypes = Cache::remember('survey-wizard:room-types', now()->addMinutes(10), function () {
-            return MasterOption::where('name', 'Room Type')->first()?->optionDetails ?? collect();
-        });
-
-        $floors = Cache::remember('survey-wizard:floors', now()->addMinutes(10), function () {
-            return MasterOption::where('name', 'Floor')->first()?->optionDetails ?? collect();
-        });
-
-        $intensities = Cache::remember('survey-wizard:intensities', now()->addMinutes(10), function () {
-            return MasterOption::where('name', 'Scent Intensity')->first()?->optionDetails ?? collect();
-        });
-
-        $installationTypes = Cache::remember('survey-wizard:installation-types', now()->addMinutes(10), function () {
-            return MasterOption::where('name', 'Installation Type')->first()?->optionDetails ?? collect();
-        });
+        // Daftar Master Option tanpa cache: kecil, dan cache 10 menit membuat opsi yang baru
+        // dihapus/ditambah di Master Option masih/belum tampil di wizard (UAT 18 Nov, Hengky 10 Des).
+        $roomTypes = MasterOption::where('name', 'Room Type')->first()?->optionDetails ?? collect();
+        $floors = MasterOption::where('name', 'Floor')->first()?->optionDetails ?? collect();
+        $intensities = MasterOption::where('name', 'Scent Intensity')->first()?->optionDetails ?? collect();
+        $installationTypes = MasterOption::where('name', 'Installation Type')->first()?->optionDetails ?? collect();
 
         // Tanpa cache: daftarnya kecil, dan cache 10 menit dulu membuat perubahan di Master
         // Option Salutation tidak langsung terlihat di wizard (UAT 18 Nov).
@@ -2271,32 +2262,24 @@ class SurveyWizardController extends Controller
         }])->where('name', 'Salutation')->first();
         $salutations = $salutationOption ? $salutationOption->optionDetails : collect();
 
-        $positions = Cache::remember('survey-wizard:positions', now()->addMinutes(10), function () {
-            $positionOption = MasterOption::where('name', 'Contact Title')->first() // jabatan kontak customer (30 Nov 2026)
-                ?? MasterOption::where('name', 'Position')->first();
-            return $positionOption ? $positionOption->optionDetails()->where('is_active', true)->pluck('option_name') : collect();
-        });
+        $positionOption = MasterOption::where('name', 'Contact Title')->first() // jabatan kontak customer (30 Nov 2026)
+            ?? MasterOption::where('name', 'Position')->first();
+        $positions = $positionOption ? $positionOption->optionDetails()->where('is_active', true)->pluck('option_name') : collect();
 
         $provinces = Cache::remember('survey-wizard:provinces', now()->addMinutes(10), function () {
             return Province::orderBy('name')->get(['id', 'name']);
         });
 
-        $addressTypes = Cache::remember('survey-wizard:address-types', now()->addMinutes(10), function () {
-            $addressTypeOption = MasterOption::with(['optionDetails' => function ($query) {
-                $query->where('is_active', true)->orderBy('option_name');
-            }])->where('name', 'Address Type')->first();
-
-            return $addressTypeOption ? $addressTypeOption->optionDetails : collect();
-        });
+        $addressTypeOption = MasterOption::with(['optionDetails' => function ($query) {
+            $query->where('is_active', true)->orderBy('option_name');
+        }])->where('name', 'Address Type')->first();
+        $addressTypes = $addressTypeOption ? $addressTypeOption->optionDetails : collect();
 
         // "Jenis Customer" field — uses the Customer Type master option.
-        $companyOptions = Cache::remember('survey-wizard:company-options', now()->addMinutes(10), function () {
-            $companyOption = MasterOption::with(['optionDetails' => function ($query) {
-                $query->where('is_active', true)->orderBy('option_name');
-            }])->where('name', 'Customer Type')->first();
-
-            return $companyOption ? $companyOption->optionDetails : collect();
-        });
+        $companyOption = MasterOption::with(['optionDetails' => function ($query) {
+            $query->where('is_active', true)->orderBy('option_name');
+        }])->where('name', 'Customer Type')->first();
+        $companyOptions = $companyOption ? $companyOption->optionDetails : collect();
 
         return compact(
             'marketingStaff',
