@@ -988,6 +988,34 @@ class SubmitIssueGroupedSelectionTest extends TestCase
         $this->assertSame([], $errors);
     }
 
+    /** Hengky 10 Des 2026 11.10 (SMD-CSR/26-12/0001): 2 ruangan "Lobby" beda lantai = 2 target. */
+    public function test_same_named_rooms_on_different_floors_keep_their_own_bom_target(): void
+    {
+        $now = now();
+        DB::table('job_schedules')->insert(['id' => 1, 'job_number' => 'SMD-CSR/26-12/0001', 'room_name' => 'Lobby', 'type' => 'service', 'status' => 'assign_material', 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('job_assign_schedules')->insert(['id' => 20, 'job_schedule_id' => 1, 'status' => 'assigned', 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('material_issues')->insert(['id' => 30, 'issue_number' => 'SMD-MI/26-12/0001', 'status' => 'approved', 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('job_assign_material_issues')->insert(['id' => 40, 'job_assign_schedule_id' => 20, 'material_issue_id' => 30, 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('product_types')->insert(['id' => 50, 'name' => 'Refill', 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('master_products')->insert(['id' => 60, 'product_type_id' => 50, 'name' => 'Liquid ADS Cleaner 100 ml', 'bom_quantity' => 100, 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('rental_details')->insert(['id' => 70, 'bom_rental_qty' => 200, 'created_at' => $now, 'updated_at' => $now]);
+        foreach ([80 => 40064, 81 => 40065] as $itemId => $roomId) {
+            DB::table('material_issue_items')->insert([
+                'id' => $itemId, 'material_issue_id' => 30, 'job_assign_schedule_id' => 20, 'product_id' => 60,
+                'room_name' => 'Lobby', 'quantity' => 2, 'bom_quantity' => 100,
+                'notes' => "Room: Lobby, Rental: ADS 304 12 SVC, RentalDetailID: 70, RoomID: {$roomId}",
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+        }
+
+        $this->assertSame([], $this->validateBomTargets(40));
+
+        DB::table('material_issue_items')->where('id', 81)->update(['quantity' => 3]);
+        $errors = $this->validateBomTargets(40);
+        $this->assertCount(1, $errors);
+        $this->assertStringContainsString('Qty BOM: 300, Target: 200', $errors[0]);
+    }
+
     public function test_bulk_submit_stock_validation_counts_a_shared_material_issue_only_once(): void
     {
         $now = now();

@@ -297,8 +297,10 @@ class JobAssignMaterialIssueController extends Controller
                 ?? $item->product?->productCategory?->name
                 ?? 'Material';
             $roomName = trim((string) ($item->room_name ?: '-'));
+            // Hengky 10 Des 2026 11.10 (SMD-CSR/26-12/0001): ruangan senama di lantai berbeda
+            // ("Lobby" x3) dulu dijumlah jadi satu sehingga Qty BOM 2x target. Kunci per RoomID.
             $groupKey = implode('|', [
-                $roomName,
+                $this->extractRoomIdFromMaterialIssueItem($item) ?: $roomName,
                 $rentalDetailId,
                 $targetBomQty,
                 strtolower($productType),
@@ -404,6 +406,11 @@ class JobAssignMaterialIssueController extends Controller
         }
 
         return $rentalQtyMap[$this->rentalQtyMapKey($roomName, $masterRentalId)] ?? 1;
+    }
+
+    private function extractRoomIdFromMaterialIssueItem($item): ?int
+    {
+        return preg_match('/RoomID:\s*(\d+)/', (string) ($item->notes ?? ''), $matches) ? (int) $matches[1] : null;
     }
 
     private function extractRentalDetailIdFromMaterialIssueItem($item): ?int

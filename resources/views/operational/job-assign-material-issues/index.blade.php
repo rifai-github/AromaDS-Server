@@ -1154,7 +1154,12 @@
 
                             $groupTotalVolume = 0;
                             if ($rentalDetailId && $items) {
-                                $groupTotalVolume = $items->sum(function($it) use ($rentalDetailId) {
+                                // Per ruangan (RoomID), bukan semua ruangan senama/sekomponen (Hengky 10 Des 2026).
+                                $rowRoomId = preg_match('/RoomID:\s*(\d+)/', (string) ($item->notes ?? ''), $rowRoomMatch) ? $rowRoomMatch[1] : null;
+                                $groupTotalVolume = $items->sum(function($it) use ($rentalDetailId, $rowRoomId) {
+                                    if ($rowRoomId && ! preg_match('/RoomID:\s*' . $rowRoomId . '\b/', (string) $it->notes)) {
+                                        return 0;
+                                    }
                                     if ($it->notes && preg_match('/(?:RentalDetailID|ComponentID):\s*' . $rentalDetailId . '/', $it->notes)) {
                                         $packagingName = optional($it->product->packagingSize)->name;
                                         if ($packagingName && \App\Http\Controllers\Operational\JobAssignMaterialIssueController::packagingSizeToMl($packagingName) > 0) {
@@ -1208,6 +1213,7 @@
                             data-job-type="{{ $jobSchedule ? strtolower($jobSchedule->type) : '' }}"
                             data-product-bom-qty="{{ $productBomQty }}"
                             data-rental-detail-id="{{ $rentalDetailId ?? '' }}"
+                            data-room-id="{{ preg_match('/RoomID:\s*(\d+)/', (string) ($item->notes ?? ''), $roomIdMatch) ? $roomIdMatch[1] : '' }}"
                             data-material-issue-id="{{ $materialIssue->id ?? '' }}"
                             data-product-type="{{ $productType }}"
                             data-material-name="{{ $materialName }}"
@@ -3295,7 +3301,9 @@ function executeSubmitIssue(materialIssueIds, forceContinue) {
                 targetBomQty,
                 productType.toLowerCase()
             ].join('|');
-            const groupKey = `${jobNumber}_${roomName}_${componentKey}`;
+            // Ruangan senama di lantai berbeda (mis. 3x "Lobby") dipisah per RoomID (Hengky 10 Des 2026).
+            const roomKey = row.getAttribute('data-room-id') || roomName;
+            const groupKey = `${jobNumber}_${roomKey}_${componentKey}`;
             
             if (!groupedVolumes[groupKey]) {
                 groupedVolumes[groupKey] = {
@@ -4514,9 +4522,9 @@ function updateQtyIssue(itemId, inputElement) {
             // Trigger suggestion for the rest of the group
             const rentalDetailId = row.getAttribute('data-rental-detail-id');
             if (rentalDetailId) {
-                const groupRows = Array.from(document.querySelectorAll(`tr[data-rental-detail-id="${rentalDetailId}"]`));
+                const groupRows = bomGroupRows(row);
                 const indexInGroup = groupRows.indexOf(row);
-                suggestQtyForGroup(rentalDetailId, indexInGroup + 1);
+                suggestQtyForGroup(groupRows, indexInGroup + 1);
             }
         } else {
             Swal.fire({
@@ -4625,9 +4633,9 @@ function updateMaterial(itemId, selectElement) {
             // 4. Trigger auto-suggestion starting from this row
             const rentalDetailId = row.getAttribute('data-rental-detail-id');
             if (rentalDetailId) {
-                const groupRows = Array.from(document.querySelectorAll(`tr[data-rental-detail-id="${rentalDetailId}"]`));
+                const groupRows = bomGroupRows(row);
                 const indexInGroup = groupRows.indexOf(row);
-                suggestQtyForGroup(rentalDetailId, indexInGroup + 1);
+                suggestQtyForGroup(groupRows, indexInGroup + 1);
             }
             
             // Success feedback
@@ -4717,11 +4725,24 @@ function refreshMaterialRowStatus(row, data = {}) {
  * Auto-suggestion Logic
  * Aggressively fills remaining target across rows in a group
  */
-function suggestQtyForGroup(rentalDetailId, startFromIndex = 0) {
-    if (!rentalDetailId) return;
-    
-    const rows = Array.from(document.querySelectorAll(`tr[data-rental-detail-id="${rentalDetailId}"]`));
-    if (rows.length === 0) return;
+// Satu grup target BOM = job + ruangan (RoomID) + komponen rental. Dulu hanya komponen rental, jadi
+// ruangan senama di lantai lain (atau job lain) ikut berbagi target (Hengky 10 Des 2026 11.10).
+function bomGroupKey(row) {
+    return [
+        row.getAttribute('data-job-number') || '',
+        row.getAttribute('data-room-id') || (row.querySelector('td:nth-child(7)')?.textContent?.trim() || ''),
+        row.getAttribute('data-rental-detail-id') || '',
+    ].join('|');
+}
+
+function bomGroupRows(row) {
+    const key = bomGroupKey(row);
+    return Array.from(document.querySelectorAll(`tr[data-rental-detail-id="${row.getAttribute('data-rental-detail-id')}"]`))
+        .filter(other => bomGroupKey(other) === key);
+}
+
+function suggestQtyForGroup(rows, startFromIndex = 0) {
+    if (!rows || rows.length === 0) return;
     
     const targetBomInput = rows[0].querySelector('.target-bom-qty');
     const targetBom = parseFloat(targetBomInput ? targetBomInput.value : 0);
@@ -4770,16 +4791,17 @@ function suggestQtyForGroup(rentalDetailId, startFromIndex = 0) {
 // Initialize event listeners when page loads
 document.addEventListener('DOMContentLoaded', function() {
     // Initial suggestions for empty Qty Issue rows
-    const uniqueGroups = [...new Set(Array.from(document.querySelectorAll('tr[data-rental-detail-id]')).map(tr => tr.getAttribute('data-rental-detail-id')))];
-    uniqueGroups.forEach(groupId => {
-        if (groupId) {
-            // Only suggest if first row of group is 0? 
-            // Or let the system decide. User said "otomatis".
-            // Let's only suggest if CURRENT values are 0 to avoid overwriting existing issues.
-            const firstInput = document.querySelector(`tr[data-rental-detail-id="${groupId}"] .qty-issue-input`);
-            if (firstInput && parseFloat(firstInput.value) === 0) {
-                suggestQtyForGroup(groupId, 0);
-            }
+    // Only suggest when the first row of a group is still 0, to avoid overwriting existing issues.
+    const seenBomGroups = new Set();
+    document.querySelectorAll('tr[data-rental-detail-id]').forEach(tr => {
+        if (!tr.getAttribute('data-rental-detail-id')) return;
+        const key = bomGroupKey(tr);
+        if (seenBomGroups.has(key)) return;
+        seenBomGroups.add(key);
+        const rows = bomGroupRows(tr);
+        const firstInput = rows[0]?.querySelector('.qty-issue-input');
+        if (firstInput && parseFloat(firstInput.value) === 0) {
+            suggestQtyForGroup(rows, 0);
         }
     });
 
