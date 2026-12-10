@@ -1539,8 +1539,12 @@ class InventoryIssuingController extends Controller
             'receivedBy',
             'items.product'
         ])->findOrFail($id);
-        
-        return view('warehouse.inventory-issuings.receipt', compact('issuing'));
+
+        // Hengky 10 Des 2026 15.10: receipt sederhana berisi nomor job, customer dan gedung.
+        $relatedJobs = (new \App\Services\Warehouse\InventoryIssuingService())->resolveRelatedJobSchedules($issuing)
+            ->each(fn ($job) => $job->loadMissing('building'));
+
+        return view('warehouse.inventory-issuings.receipt', compact('issuing', 'relatedJobs'));
     }
 
     /**
