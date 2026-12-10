@@ -761,11 +761,24 @@ class InventoryIssuingService
 
             // Update Team if present in Issuing
             if ($issuing->team_id) {
-                // Update assignment team
-                $assignment->update([
-                    'team_id' => $issuing->team_id,
-                    'updated_by' => Auth::id() ?? 1
-                ]);
+                // Hengky 10 Des 2026 17.02 (SMG-WI/26-12/0001): job di-assign ulang -> assignment lama
+                // di-cancel, tim yang sama sudah punya baris assignment baru. Unique (job, team) membuat
+                // update ke baris lama gagal; MA dipindah ke baris tim itu saja.
+                $sameTeam = JobAssignSchedule::withTrashed()
+                    ->where('job_schedule_id', $jobSchedule->id)
+                    ->where('team_id', $issuing->team_id)
+                    ->where('id', '!=', $assignment->id)
+                    ->first();
+
+                if ($sameTeam && ! $sameTeam->trashed() && $sameTeam->status !== 'cancelled') {
+                    $jami->update(['job_assign_schedule_id' => $sameTeam->id]);
+                    $assignment = $sameTeam;
+                } elseif (! $sameTeam) {
+                    $assignment->update([
+                        'team_id' => $issuing->team_id,
+                        'updated_by' => Auth::id() ?? 1
+                    ]);
+                }
 
                 $this->syncRoomAssignmentsForJobSchedule(
                     $jobSchedule,
