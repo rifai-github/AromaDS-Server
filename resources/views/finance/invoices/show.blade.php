@@ -1107,7 +1107,7 @@
 @endsection
 
 @push('scripts')
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+{{-- Bootstrap sudah dimuat layout; salinan kedua bikin modal dibuka 2x -> backdrop tertinggal (Follow Up, 10 Des 2026 17.38). --}}
 
 <!-- Invoice Follow Up Modal (catatan #30) -->
 @if(auth()->user()?->canPerform('finance.invoice-follow-ups.create') || auth()->user()?->canPerform('invoice-follow-ups.create'))
