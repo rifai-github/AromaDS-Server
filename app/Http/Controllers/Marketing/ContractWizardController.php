@@ -759,10 +759,14 @@ class ContractWizardController extends Controller
                     
                     // Get billing email from first building
                     $billingEmail = null;
+                    $billingAddressText = null;
                     if (isset($billingAddress['buildings']) && is_array($billingAddress['buildings']) && count($billingAddress['buildings']) > 0) {
                         $firstBuilding = \App\Models\Building::find($billingAddress['buildings'][0]);
                         if ($firstBuilding) {
                             $billingEmail = $firstBuilding->email;
+                            // DR 10 Des 2026 10.32 (MKS-CA/26-12/0003): Alamat Penagihan = alamat gedung
+                            // yang ditagih. Dulu kosong sehingga jatuh ke alamat customer (= alamat pajak).
+                            $billingAddressText = trim((string) $firstBuilding->address) ?: null;
                         }
                     }
                     
@@ -780,6 +784,7 @@ class ContractWizardController extends Controller
                         'nitku' => $nitku,
                         'nik' => $nik,
                         'npwp_address' => $taxAddress, // NEW: Save the tax address
+                        'pic_address' => $billingAddressText,
                         'pic_name' => $picName,
                         'pic_email' => $picEmail ?? $billingEmail,
                         'pic_phone' => $picPhone,
