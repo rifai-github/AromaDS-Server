@@ -114,4 +114,31 @@ class CustomerTaxMultiNitkuTest extends TestCase
         $this->assertStringContainsString("addAdditionalNitkuRow('edit')", $view);
         $this->assertStringContainsString('additional_nitkus[${index}][address]', $view);
     }
+
+    /** QA 10 Des 2026 10.07 + 10.17 (TEST RUMAH SAKIT). */
+    public function test_add_with_existing_npwp_of_same_customer_only_stores_new_nitku_and_dates_stay_put(): void
+    {
+        $request = Request::create('/company/customer-taxes', 'POST', [
+            'customer_id' => 1, 'tax_name' => 'NPWP', 'tax_number' => '0123456789012345', 'nitku' => '000000',
+            'effective_date' => '2026-12-09', 'status' => 'active',
+            'additional_nitkus' => [['nitku' => '000003', 'address' => 'Jl. Sungai Emas']],
+        ]);
+        $request->headers->set('X-Requested-With', 'XMLHttpRequest');
+
+        $response = app(CustomerTaxController::class)->store($request);
+
+        $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+        $row = CustomerTax::where('nitku', '000003')->sole();
+        $this->assertSame('Jl. Sungai Emas', $row->tax_address);
+        $this->assertSame(2, CustomerTax::count());
+        $this->assertSame('2026-12-09', $row->toArray()['effective_date']);
+
+        // Tanpa NITKU tambahan tetap ditolak sebagai duplikat.
+        $request = Request::create('/company/customer-taxes', 'POST', [
+            'customer_id' => 1, 'tax_name' => 'NPWP', 'tax_number' => '0123456789012345', 'nitku' => '000000',
+            'effective_date' => '2026-12-09', 'status' => 'active',
+        ]);
+        $request->headers->set('X-Requested-With', 'XMLHttpRequest');
+        $this->assertSame(422, app(CustomerTaxController::class)->store($request)->getStatusCode());
+    }
 }

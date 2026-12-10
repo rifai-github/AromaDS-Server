@@ -35,8 +35,9 @@ class CustomerTax extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'tax_rate' => 'decimal:2',
-        'effective_date' => 'date',
-        'expiry_date' => 'date'
+        // QA 10 Des 2026 10.17: JSON 'Y-m-d' (bukan ISO UTC) supaya form edit tidak mundur 1 hari.
+        'effective_date' => 'date:Y-m-d',
+        'expiry_date' => 'date:Y-m-d'
     ];
 
     // Relationships

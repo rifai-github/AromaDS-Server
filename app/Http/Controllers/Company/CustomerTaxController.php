@@ -262,19 +262,41 @@ class CustomerTaxController extends Controller
 
             // 2. Uniqueness Check (22 Digits: TaxNumber + NITKU) for Standard IDs
             if (in_array($taxName, ['NPWP', 'NIK', 'NITKU'])) {
-                // Check in customer_tax_settings
-                $exists = CustomerTax::where('tax_number', $taxNumber)
+                $owner = CustomerTax::with('customer')
+                    ->where('tax_number', $taxNumber)
                     ->where('nitku', $nitku)
                     ->whereNull('deleted_at')
-                    ->exists();
+                    ->first();
 
-                if ($exists) {
-                    // Get who owns it
-                    $owner = CustomerTax::with('customer')
-                        ->where('tax_number', $taxNumber)
-                        ->where('nitku', $nitku)
-                        ->first();
-                    $ownerName = $owner && $owner->customer ? $owner->customer->name : 'Unknown';
+                // QA 10 Des 2026 10.07: lewat ADD, NPWP utama milik customer yang sama sudah ada dan
+                // user hanya menambah NITKU baru -> baris utama dilewati, cukup simpan NITKU tambahan.
+                if ($owner && $taxName === 'NPWP' && (int) $owner->customer_id === (int) $request->customer_id
+                    && collect($request->input('additional_nitkus', []))->filter(fn ($row) => filled($row['nitku'] ?? null))->isNotEmpty()) {
+                    $base = $owner->replicate()->fill([
+                        'label' => $request->label ?? $owner->label,
+                        'effective_date' => $request->effective_date,
+                        'expiry_date' => $request->expiry_date,
+                        'description' => $request->description,
+                        'status' => $request->status,
+                    ]);
+                    $additionalCount = $this->storeAdditionalNitkus($request, $base);
+
+                    DB::commit();
+
+                    if ($request->ajax()) {
+                        return response()->json([
+                            'status' => 'success',
+                            'message' => "NPWP sudah terdaftar; {$additionalCount} NITKU tambahan disimpan.",
+                            'data' => $owner->load(['customer', 'createdBy']),
+                        ]);
+                    }
+
+                    return redirect()->route('company.customer-taxes.show', $owner)
+                        ->with('success', "NPWP sudah terdaftar; {$additionalCount} NITKU tambahan disimpan.");
+                }
+
+                if ($owner) {
+                    $ownerName = $owner->customer->name ?? 'Unknown';
 
                     throw new \Exception("NPWP/NITKU ini sudah ada atas nama customer: $ownerName.");
                 }
