@@ -173,7 +173,7 @@ Permissions:
 
 Scheduler:
 
-- `bootstrap/app.php` schedules `job-schedules:update-expected-dates`, `contracts:auto-renew`, and `finance:auto-generate-invoices`.
+- `bootstrap/app.php` schedules `contracts:auto-renew` and `finance:auto-generate-invoices`. `job-schedules:update-expected-dates` is deliberately unscheduled (12 Dec 2026).
 
 ## Server Side Of Mobile Job Flow
 

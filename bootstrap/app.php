@@ -64,12 +64,10 @@ return Application::configure(basePath: dirname(__DIR__))
         //
     })
     ->withSchedule(function (Illuminate\Console\Scheduling\Schedule $schedule): void {
-        // Update job schedule expected dates daily at midnight
-        $schedule->command('job-schedules:update-expected-dates')
-            ->daily()
-            ->at('00:00')
-            ->description('Update expected dates for job schedules based on service frequency');
-        
+        // job-schedules:update-expected-dates sengaja TIDAK dijadwalkan lagi (Hengky 12 Des 2026):
+        // tiap malam menimpa Expected Date semua job service dengan "jadwal + kelipatan 30/frekuensi
+        // hari pertama >= hari ini" (CSR 30 Nov jadi 30 Des), termasuk hasil Extend manual.
+
         // Auto-create contract renewals (dynamic window based on contract duration)
         $schedule->command('contracts:auto-renew')
             ->daily()

@@ -589,6 +589,27 @@ class JobScheduleController extends Controller
             }
         }
 
+        // Hengky 12 Des 2026: header kolom bisa diklik (script global di layout mengirim
+        // sort/direction), tapi daftar ini dulu tidak pernah membacanya. Urutan bawaan di
+        // bawah tetap dipakai sebagai pemecah seri.
+        $sortableColumns = [
+            'job_number', 'type', 'reference_number', 'status', 'company_name', 'contract_number',
+            'schedule_date', 'expected_date', 'ba_date', 'assign_date', 'issue_date',
+            'postal_code', 'district', 'internal_notes', 'created_at', 'updated_at',
+        ];
+        $sortColumn = $request->get('sort');
+        if (in_array($sortColumn, $sortableColumns, true)) {
+            $sortDirection = strtolower((string) $request->get('direction')) === 'desc' ? 'desc' : 'asc';
+            if ($viewMode === 'room') {
+                $query->orderBy(
+                    JobSchedule::select($sortColumn)->whereColumn('job_schedules.id', 'job_schedule_rooms.job_schedule_id')->limit(1),
+                    $sortDirection
+                );
+            } else {
+                $query->orderBy('job_schedules.' . $sortColumn, $sortDirection);
+            }
+        }
+
         // Handling Sort for Room View (if sorting by Job properties)
         if ($viewMode === 'room') {
              $query->orderBy('created_at', 'desc');
