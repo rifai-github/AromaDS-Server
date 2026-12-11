@@ -6573,6 +6573,11 @@ $(document).ready(function() {
     // Quotation type change
     $('#quotation_type').on('change', function() {
         const type = $(this).val();
+        // Hengky 11 Des 2026: ganti Jenis SQ -> Periode, Satuan, Payment Method & TOP dikosongkan.
+        if (!window.isPopulatingData && !window.isRestoringData) {
+            $('#rental_period').val('');
+            $('#rental_unit, #payment_method, #term_of_payment').val('').trigger('change');
+        }
         if (type === 'renewal') {
             $('#contract-field').addClass('show');
             loadEligibleContracts(); // Load contracts for renewal
@@ -6720,50 +6725,8 @@ $(document).ready(function() {
                     
 
                     
-                    // PARSE RENTAL PERIOD: Extract number from string (e.g. "2 bulan" -> 2)
-                    // The server sometimes sends "2 bulan" but input type="number" rejects it.
-                    let rentalPeriodVal = data.rental_period;
-                    if (typeof rentalPeriodVal === 'string') {
-                        // Extract first number found
-                        const match = rentalPeriodVal.match(/\d+/);
-                        if (match) {
-                            rentalPeriodVal = parseInt(match[0]);
-                        }
-                    }
-                    $('#rental_period').val(rentalPeriodVal);
-                    
-                    // Also try to detect unit if not explicitly provided or if embedded in period string
-                    let rentalUnitVal = data.rental_unit;
-                    if ((!rentalUnitVal || rentalUnitVal === '') && typeof data.rental_period === 'string') {
-                         if (data.rental_period.toLowerCase().includes('bulan')) rentalUnitVal = 'bulan';
-                         else if (data.rental_period.toLowerCase().includes('hari')) rentalUnitVal = 'hari';
-                    }
-                    
-                    $('#rental_unit').val(rentalUnitVal).trigger('change');
-                    $('#payment_method').val(data.payment_method).trigger('change');
-                    
-                    // Robust Term of Payment selection
-                    let topValue = (data.term_of_payment || '').trim();
-                    
-                    // Check compatibility before setting
-                    let rentalMonths = data.rental_period || 12;
-                    let topMonths = 0;
-                    if (topValue.includes('bulan')) topMonths = parseInt(topValue);
-                    else if (topValue !== 'Tahunan' && topValue.includes('tahunan')) topMonths = parseInt(topValue) * 12;
-                    
-                    if (topMonths > 0 && rentalMonths % topMonths !== 0) {
-                        console.warn(`Incompatible TOP "${topValue}" for rental period ${rentalMonths}. Standardizing...`);
-                        // Fallback: If 1 month rental, set 1 month TOP. Else set 1 month TOP as safest default.
-                        topValue = '1 bulan 1x';
-                    }
-                    
-                    // Ensure TOP exists in options
-                    if ($('#term_of_payment option[value="' + topValue + '"]').length === 0) {
-                        console.warn('TOP "' + topValue + '" not found in options. Defaulting to 1 bulan 1x.');
-                        topValue = '1 bulan 1x';
-                    }
-
-                    $('#term_of_payment').val(topValue).trigger('change');
+                    // Hengky 11 Des 2026: Periode, Satuan, Payment Method & Term of Payment tidak
+                    // ditarik dari kontrak lama; marketing mengisinya sendiri untuk SQ renewal.
                     
                     // Store contract data for later use in wizard
                     window.renewalContractData = data;
