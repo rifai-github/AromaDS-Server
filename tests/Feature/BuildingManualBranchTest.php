@@ -124,4 +124,23 @@ class BuildingManualBranchTest extends TestCase
         DB::table('buildings')->where('id', 15392)->update(['branch_id' => 2]);
         $this->assertSame('BAL', $numbers->getBranchCodeFromBuilding(15392), 'Cabang manual gedung menang');
     }
+
+    public function test_contract_termination_number_follows_service_branch(): void
+    {
+        // Hengky 11 Des 2026: CT gedung Depok (Jawa Barat, dilayani Jakarta) terbit BDG-CT/26-12/0001.
+        DB::table('branches')->insert(['id' => 4, 'code' => 'BDG', 'name' => 'Bandung', 'province_id' => 27, 'is_active' => true]);
+        DB::table('operational_areas')->insert(['branch_id' => 1, 'city_id' => 603, 'is_active' => true]);
+        DB::table('buildings')->insert(['id' => 16097, 'nama_gedung' => 'H&H Aesthetic Clinic Cinere', 'city_id' => 603, 'province_id' => 27]);
+        Schema::create('contract_terminations', function (Blueprint $t) {
+            $t->id();
+            $t->string('termination_number')->nullable();
+        });
+
+        try {
+            $number = app(DocumentNumberService::class)->generate('contract_termination', null, 16097, null, null, null, null, null, '2026-12-11');
+            $this->assertSame('JKT-CT/26-12/0001', $number);
+        } finally {
+            Schema::dropIfExists('contract_terminations');
+        }
+    }
 }

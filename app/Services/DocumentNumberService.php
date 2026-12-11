@@ -173,6 +173,8 @@ class DocumentNumberService
         'remove',
         'remove_report',
         'remove_free',
+        // Hengky 11 Des 2026 (BDG-CT/26-12/0001, gedung Depok): CT ikut cabang yang melayani.
+        'contract_termination',
     ];
 
     /**
