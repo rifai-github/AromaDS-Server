@@ -3063,16 +3063,28 @@ class JobScheduleController extends Controller
 
         // Tim 8 Des 2026 (BTM-IR/26-12/0001): unit di dinding yang discan teknisi saat Job Check /
         // Service tidak keluar dari gudang, jadi dulu hanya tampil di Device Details.
-        $scannedUnitOnWallIds = \DB::table('job_schedule_units')
+        $scannedUnits = \DB::table('job_schedule_units')
             ->whereIn('job_schedule_id', $siblingJobIds)
-            ->whereNotNull('unit_on_wall_id')
-            ->pluck('unit_on_wall_id');
+            ->get(['unit_on_wall_id', 'mac']);
+        $scannedUnitOnWallIds = $scannedUnits->pluck('unit_on_wall_id')->filter();
         if ($scannedUnitOnWallIds->isNotEmpty()) {
             $serialNumbers = $serialNumbers->concat(
                 \App\Models\UnitOnWall::whereIn('id', $scannedUnitOnWallIds)
                     ->with(['serialNumber.masterProduct.productType', 'serialNumber.warehouse'])
                     ->get()
                     ->pluck('serialNumber')
+            );
+        }
+        // QA 11 Des 2026 (MARS-CSR/27-01/0001): scan SN unit di job CSR tersimpan tanpa
+        // unit_on_wall_id (APK hanya mengirimnya bila validasi menemukan UoW), jadi cari juga
+        // lewat SN yang discan - sama seperti unitOnWallIdsRecordedByRemoveJob().
+        $scannedSerials = $scannedUnits->whereNull('unit_on_wall_id')->pluck('mac')
+            ->map(fn ($mac) => trim((string) $mac))->filter()->unique()->values();
+        if ($scannedSerials->isNotEmpty()) {
+            $serialNumbers = $serialNumbers->concat(
+                \App\Models\SerialNumber::whereIn('serial_number', $scannedSerials)
+                    ->with(['masterProduct.productType', 'warehouse'])
+                    ->get()
             );
         }
 
