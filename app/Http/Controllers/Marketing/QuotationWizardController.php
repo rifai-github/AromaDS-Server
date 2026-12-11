@@ -670,9 +670,8 @@ class QuotationWizardController extends Controller
                 ->values();
 
             if ($customerIds->isNotEmpty()) {
-                $cacheKey = 'quotation-wizard:pic-contacts:' . md5(json_encode($customerIds->all()));
-
-                $customerContacts = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($customerIds) {
+                // Tanpa cache: PIC yang baru ditambah di step 6 harus langsung ikut di daftar.
+                $customerContacts = (function () use ($customerIds) {
                     $legacyContacts = CustomerContact::with('customer')
                         ->whereIn('customer_id', $customerIds->all())
                         ->where('is_active', true)
@@ -685,7 +684,7 @@ class QuotationWizardController extends Controller
                         ->get();
 
                     return $legacyContacts->merge($multiPicContacts)->unique('id')->values();
-                });
+                })();
             }
 
             // Role "PIC Info" (jawaban klien 26 Nov 2026): email & telepon PIC tidak dikirim ke user
@@ -705,7 +704,8 @@ class QuotationWizardController extends Controller
 
             return response()->json([
                 'internal_pics' => $internalPics,
-                'customer_contacts' => $customerContacts
+                'customer_contacts' => $customerContacts,
+                'customer_ids' => $customerIds->values(),
             ]);
         } catch (\Exception $e) {
             \Log::error('Error in getPicContacts: ' . $e->getMessage());
@@ -1847,7 +1847,7 @@ class QuotationWizardController extends Controller
         return view('marketing.quotations.wizard.create', compact(
             'quotation',
             'termOfPaymentOptions', 'marketingUsers',
-            'roomTypes', 'floors', 'intensities', 'installationTypes', 'rentalAliases'
+            'roomTypes', 'floors', 'intensities', 'installationTypes', 'rentalAliases', 'picPositions'
         ));
     }
 
@@ -1862,7 +1862,7 @@ class QuotationWizardController extends Controller
 
         return view('marketing.quotations.wizard.create', compact(
             'termOfPaymentOptions', 'marketingUsers',
-            'roomTypes', 'floors', 'intensities', 'installationTypes', 'rentalAliases'
+            'roomTypes', 'floors', 'intensities', 'installationTypes', 'rentalAliases', 'picPositions'
         ));
     }
 
@@ -2577,6 +2577,11 @@ class QuotationWizardController extends Controller
             return MasterOption::where('name', 'rental_alias')->first()?->optionDetails()->where('is_active', true)->get() ?? collect();
         });
 
+        // DR 11 Des 2026: tombol Tambah PIC di step 6 - jabatan dari master option Contact Title.
+        $picPositions = (MasterOption::where('name', 'Contact Title')->first()
+            ?? MasterOption::where('name', 'Position')->first())
+            ?->optionDetails()->where('is_active', true)->orderBy('option_name')->pluck('option_name') ?? collect();
+
         return compact(
             'termOfPaymentOptions',
             'marketingUsers',
@@ -2584,7 +2589,8 @@ class QuotationWizardController extends Controller
             'floors',
             'intensities',
             'installationTypes',
-            'rentalAliases'
+            'rentalAliases',
+            'picPositions'
         );
     }
 

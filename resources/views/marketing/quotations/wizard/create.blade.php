@@ -1100,6 +1100,40 @@
                                         <input type="hidden" id="pic_phone" name="pic_phone">
                                         <div class="invalid-feedback"></div>
                                         <small class="text-muted">Pilih PIC dari pihak customer yang akan menerima quotation ini</small>
+                                        <div class="mt-2">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="toggleNewPicForm">
+                                                <i class="fas fa-plus me-1"></i>Tambah PIC
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div id="newPicForm" class="border rounded p-3 mt-2" style="display: none;">
+                                        <div class="row g-2">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="new_pic_name">Nama <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control" id="new_pic_name" maxlength="255">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="new_pic_position">Jabatan</label>
+                                                <select class="form-control" id="new_pic_position">
+                                                    <option value="">Pilih jabatan...</option>
+                                                    @foreach($picPositions ?? [] as $picPosition)
+                                                        <option value="{{ $picPosition }}">{{ $picPosition }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="new_pic_email">Email <span class="text-danger">*</span></label>
+                                                <input type="email" class="form-control" id="new_pic_email" maxlength="255">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="new_pic_phone">No. HP <span class="text-danger">*</span></label>
+                                                <input type="tel" class="form-control" id="new_pic_phone" maxlength="50">
+                                            </div>
+                                        </div>
+                                        <div class="mt-3 d-flex gap-2">
+                                            <button type="button" class="btn btn-sm btn-primary" id="saveNewPicBtn"><i class="fas fa-save me-1"></i>Simpan PIC</button>
+                                            <button type="button" class="btn btn-sm btn-secondary" id="cancelNewPicBtn">Batal</button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -2177,6 +2211,69 @@ function initializeFromExistingQuotation(data) {
     });
 }
 
+// DR 11 Des 2026: tambah PIC customer baru langsung dari step 6 (endpoint sama dengan Contract Wizard).
+$(document).on('click', '#toggleNewPicForm', function() {
+    $('#newPicForm').slideToggle(150);
+});
+$(document).on('click', '#cancelNewPicBtn', function() {
+    $('#newPicForm').slideUp(150);
+});
+$(document).on('click', '#saveNewPicBtn', function() {
+    const customerId = window.quotationPicCustomerId;
+    const name = $('#new_pic_name').val().trim();
+    const email = $('#new_pic_email').val().trim();
+    const phone = $('#new_pic_phone').val().trim();
+    if (!customerId) {
+        Swal.fire('Customer belum diketahui', 'Pilih survey terlebih dahulu.', 'warning');
+        return;
+    }
+    if (!name || !email || !phone) {
+        Swal.fire('Data belum lengkap', 'Nama, Email, dan No. HP wajib diisi.', 'warning');
+        return;
+    }
+
+    const btn = $(this).prop('disabled', true);
+    $.ajax({
+        url: '{{ route("marketing.contracts.save-client-contact") }}',
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
+        data: {
+            customer_id: customerId,
+            name: name,
+            position: $('#new_pic_position').val() || '',
+            email: email,
+            phone_1: phone,
+            employee_status: 'active'
+        },
+        success: function(response) {
+            const contact = response.contact || {};
+            const position = contact.position ? ` - ${contact.position}` : '';
+            const phoneLabel = contact.phone ? ` (${contact.phone})` : '';
+            $('#pic_quotation')
+                .find('option[value=""][disabled]').remove().end()
+                .append(
+                    $('<option></option>')
+                        .attr('value', contact.name)
+                        .attr('data-email', contact.email || '')
+                        .attr('data-phone', contact.phone || '')
+                        .text(`${contact.name}${position}${phoneLabel}`)
+                )
+                .val(contact.name)
+                .trigger('change');
+            $('#new_pic_name, #new_pic_email, #new_pic_phone').val('');
+            $('#new_pic_position').val('').trigger('change');
+            $('#newPicForm').slideUp(150);
+            Swal.fire({ icon: 'success', title: 'PIC ditambahkan', timer: 1500, showConfirmButton: false });
+        },
+        error: function(xhr) {
+            Swal.fire('Gagal menyimpan PIC', xhr.responseJSON?.message || 'Terjadi kesalahan.', 'error');
+        },
+        complete: function() {
+            btn.prop('disabled', false);
+        }
+    });
+});
+
 $(document).on('change', '#pic_quotation', function() {
     const selectedOption = $(this).find('option:selected');
     $('#pic_email').val(selectedOption.attr('data-email') || '');
@@ -2658,6 +2755,7 @@ $(document).ready(function() {
             },
             success: function(response) {
                 console.log('PIC contacts loaded:', response);
+                window.quotationPicCustomerId = (response.customer_ids || [])[0] || null;
                 picSelect.empty().append('<option value="">Pilih PIC Customer...</option>');
                 
                 if (response.customer_contacts && response.customer_contacts.length > 0) {
