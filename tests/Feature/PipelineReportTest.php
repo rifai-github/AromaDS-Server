@@ -73,6 +73,8 @@ class PipelineReportTest extends TestCase
         }
         Schema::create('buildings', function (Blueprint $t) {
             $t->id();
+            $t->string('nama_gedung')->nullable();
+            $t->string('name')->nullable();
             $t->unsignedBigInteger('branch_id')->nullable();
             $t->timestamps();
             $t->softDeletes();
@@ -145,8 +147,9 @@ class PipelineReportTest extends TestCase
         DB::table('quotations')->insert(['id' => 1234, 'quotation_number' => 'ADS-SQ/26-11/1234']);
         DB::table('contracts')->insert(['id' => 7695, 'contract_number' => 'ADS-AG/26-10/7695']);
 
+        DB::table('buildings')->insert(['id' => 77, 'nama_gedung' => 'Gedung Karya Sepatu']);
         $visit = [
-            'customer_id' => 14840, 'company_name' => 'CV KARYA SEPATU MANDIRI', 'created_by' => 812,
+            'building_id' => 77, 'customer_id' => 14840, 'company_name' => 'CV KARYA SEPATU MANDIRI', 'created_by' => 812,
             'agenda_list' => json_encode(['Meeting', 'Antar sample Aroma', 'Nobar']),
             'quotation_list' => json_encode(['1234']), 'contract_list' => json_encode([7695]),
             'competitor_option_id' => 5, 'competitor_remark' => 'Kompetitor scenting', 'notes' => 'Follow up minggu depan',
@@ -155,7 +158,7 @@ class PipelineReportTest extends TestCase
         DB::table('marketing_pipelines')->insert([
             ['id' => 1, 'visit_date' => '2026-12-01 19:30:00', 'follow_up_date' => '2026-12-08 10:00:00'] + $visit,
             ['id' => 2, 'visit_date' => '2026-12-03 00:00:00', 'follow_up_date' => null] + $visit,
-            ['id' => 3, 'visit_date' => '2026-12-05 09:00:00', 'follow_up_date' => null, 'customer_id' => 15569, 'company_name' => 'Bank Syariah',
+            ['id' => 3, 'visit_date' => '2026-12-05 09:00:00', 'follow_up_date' => null, 'building_id' => null, 'customer_id' => 15569, 'company_name' => 'Bank Syariah',
                 'created_by' => 595, 'agenda_list' => json_encode(['Ttd FOC']), 'quotation_list' => null, 'contract_list' => null,
                 'competitor_option_id' => null, 'competitor_remark' => null, 'notes' => null, 'created_at' => '2026-12-05 10:00:00'],
             ['id' => 4, 'visit_date' => '2026-09-01 09:00:00', 'follow_up_date' => null] + $visit, // di luar range default
@@ -183,7 +186,7 @@ class PipelineReportTest extends TestCase
     public function test_registered_with_its_own_permission(): void
     {
         $this->assertSame('reports.pipeline', ReportRegistry::find('pipeline')->permission());
-        $this->assertSame('customer', app(PipelineReport::class)->groupColumn());
+        $this->assertSame('building', app(PipelineReport::class)->groupColumn());
     }
 
     public function test_rows_follow_the_requested_format(): void
@@ -192,7 +195,7 @@ class PipelineReportTest extends TestCase
 
         $this->assertCount(3, $rows, 'Kunjungan September di luar range default');
         $this->assertSame([
-            'customer' => 'Bank Syariah Indonesia',
+            'building' => 'Bank Syariah Indonesia',
             'marketing' => 'Cindy',
             'visit_date' => '05 Des 2026 - 09:00',
             'follow_up_date' => '-',
@@ -202,9 +205,9 @@ class PipelineReportTest extends TestCase
             'competitor' => '-',
             'competitor_remark' => '-',
             'notes' => '-',
-        ], $rows[0], 'Diurut per customer');
+        ], $rows[0], 'Diurut per gedung; tanpa gedung pakai nama customer');
         $this->assertSame([
-            'customer' => 'CV Karya Sepatu Mandiri',
+            'building' => 'Gedung Karya Sepatu',
             'marketing' => 'Hengky',
             'visit_date' => '01 Des 2026 - 19:30',
             'follow_up_date' => '08 Des 2026 - 10:00',
@@ -243,8 +246,8 @@ class PipelineReportTest extends TestCase
         ])->render();
 
         $this->assertSame(2, substr_count($html, '<tr class="grp">'), 'Satu baris grup per customer');
-        $this->assertStringContainsString('<td colspan="10">CV Karya Sepatu Mandiri</td>', $html);
-        $this->assertStringNotContainsString('<th class="">Customer</th>', $html);
+        $this->assertStringContainsString('<td colspan="10">Gedung Karya Sepatu</td>', $html);
+        $this->assertStringNotContainsString('<th class="">Building</th>', $html);
         $this->assertStringContainsString("Meeting\nAntar sample Aroma\nNobar", $html);
 
         $response = app(BusinessReportController::class)->export(Request::create('/', 'GET'), 'pipeline', 'pdf');
@@ -263,7 +266,7 @@ class PipelineReportTest extends TestCase
             $header = $export->headerRow() - 1;
 
             $this->assertSame(['', 'Marketing', 'Visit Date', 'FollUp Date', 'Created At', 'Agenda', 'Dokumen', 'Kompetitor', 'Catatan Kompetitor', 'Catatan'], $array[$header]);
-            $this->assertSame(['CV Karya Sepatu Mandiri'], $array[$header + 1]);
+            $this->assertSame(['Gedung Karya Sepatu'], $array[$header + 1]);
             $this->assertSame(['', 'Hengky', '01 Des 2026 - 19:30'], array_slice($array[$header + 2], 0, 3));
             $this->assertSame('', $array[$header + 3][0]);
             $this->assertCount($header + 4, $array, 'Satu baris grup + dua kunjungan');

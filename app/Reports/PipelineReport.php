@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\DB;
  * Marketing = pembuat pipeline (kolom "Created By" di daftar Pipeline). Branch = cabang gedung
  * pipeline, atau cabang utama marketing-nya (buildings.branch_id di prod masih kosong).
  * Hak lihat sama dengan halaman Pipeline (Hirarki Data).
+ *
+ * Hengky 12 Des 2026 (review Bu Heksa): baris grup = nama Building (fallback customer bila
+ * pipeline tanpa gedung).
  */
 class PipelineReport extends BusinessReport
 {
@@ -65,13 +68,13 @@ class PipelineReport extends BusinessReport
 
     public function groupColumn(): ?string
     {
-        return 'customer';
+        return 'building';
     }
 
     public function columns(): array
     {
         return [
-            'customer' => 'Customer',
+            'building' => 'Building',
             'marketing' => 'Marketing',
             'visit_date' => 'Visit Date',
             'follow_up_date' => 'FollUp Date',
@@ -108,7 +111,7 @@ class PipelineReport extends BusinessReport
         }
 
         $pipelines = $query
-            ->orderByRaw('COALESCE(cu.name, marketing_pipelines.company_name)')
+            ->orderByRaw("COALESCE(NULLIF(TRIM(b.nama_gedung), ''), NULLIF(TRIM(b.name), ''), cu.name, marketing_pipelines.company_name)")
             ->orderBy('marketing_pipelines.visit_date')
             ->orderBy('marketing_pipelines.id')
             ->get([
@@ -117,7 +120,7 @@ class PipelineReport extends BusinessReport
                 'marketing_pipelines.visit_result', 'marketing_pipelines.quotation_list', 'marketing_pipelines.contract_list',
                 'marketing_pipelines.survey_list', 'marketing_pipelines.job_advice_list', 'marketing_pipelines.competitor_remark',
                 'marketing_pipelines.notes', 'cu.name as customer_name', 'mk.name as marketing_name',
-                'comp.option_name as competitor_name',
+                'comp.option_name as competitor_name', 'b.nama_gedung as building_nama_gedung', 'b.name as building_name',
             ]);
 
         $numbers = $this->documentNumbers($pipelines);
@@ -134,7 +137,7 @@ class PipelineReport extends BusinessReport
                 ->unique();
 
             return [
-                'customer' => trim((string) ($row->customer_name ?: $row->company_name)) ?: '-',
+                'building' => trim((string) ($row->building_nama_gedung ?: $row->building_name ?: $row->customer_name ?: $row->company_name)) ?: '-',
                 'marketing' => $row->marketing_name ?: '-',
                 'visit_date' => $this->dateTime($row->visit_date),
                 'follow_up_date' => $this->dateTime($row->follow_up_date),
