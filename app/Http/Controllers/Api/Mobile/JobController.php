@@ -8322,6 +8322,19 @@ class JobController extends Controller
             }
             
             $unitOnWall = $unitOnWallQuery->first();
+
+            // Unit lama tanpa Unit On Wall (Job Remove dari UnitOnWall::roomNeverHadUnit): catat
+            // SN yang di-scan seperti job service, lalu lanjut sebagai unit on wall biasa.
+            if (! $unitOnWall && ! $request->boolean('resolve_only')
+                && ! in_array(strtolower($job->status), ['completed', 'done_job', 'done job'], true)) {
+                $recorded = $this->recordSerialForUnitWithoutSn($job, $serialNumberInput, $selectedRoomName);
+                if ($recorded instanceof \Illuminate\Http\JsonResponse) {
+                    return $recorded;
+                }
+                if ($recorded instanceof \App\Models\UnitOnWall) {
+                    $unitOnWall = $recorded->load(['product.productType', 'building', 'room', 'customer', 'serialNumber']);
+                }
+            }
             
             if ($unitOnWall) {
                 // Double-check customer match (extra safety)

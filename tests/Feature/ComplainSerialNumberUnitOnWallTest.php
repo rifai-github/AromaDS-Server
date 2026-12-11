@@ -682,6 +682,25 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(1, UnitOnWall::count());
     }
 
+    public function test_remove_job_records_the_serial_of_a_unit_that_was_never_on_the_wall(): void
+    {
+        // Hengky 11 Des 2026: Job Remove kontrak Catalyst (unit lama tanpa Unit On Wall).
+        $job = $this->seedNoMaterialFixture('remove');
+        UnitOnWall::query()->delete();
+        SerialNumber::query()->delete();
+
+        [$status, $payload] = $this->validate($job, 'OLD-SN-0001');
+
+        $this->assertSame(200, $status, json_encode($payload));
+        $unit = UnitOnWall::where('serial_number', 'OLD-SN-0001')->first();
+        $this->assertNotNull($unit);
+        $this->assertSame($unit->id, $payload['data']['unit_on_wall_id']);
+
+        [$status] = $this->validate($job, 'OLD-SN-0002');
+        $this->assertSame(404, $status, 'Ruangan sudah ber-SN: SN lain ditolak');
+        $this->assertSame(1, UnitOnWall::count());
+    }
+
     public function test_service_job_fills_the_serial_of_an_existing_unit_without_serial(): void
     {
         $job = $this->seedNoMaterialFixture('service');

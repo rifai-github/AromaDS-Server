@@ -3736,7 +3736,9 @@ class JobAdviceController extends Controller
                     ->where('rental_id', $rentalId)
                     ->whereIn('status', $activeStatuses)
                     ->whereNotNull('serial_number_id')
-                    ->exists();
+                    ->exists()
+                    || (\App\Models\MasterRental::whereKey($rentalId)->value('rental_type') !== 'refill_only'
+                        && \App\Models\UnitOnWall::roomNeverHadUnit((int) $customerId, (int) $roomId));
             })
             ->unique(function ($jaRoom) {
                 $roomId = $jaRoom->room_id

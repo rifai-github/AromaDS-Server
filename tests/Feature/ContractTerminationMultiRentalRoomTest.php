@@ -158,6 +158,36 @@ class ContractTerminationMultiRentalRoomTest extends TestCase
         $this->assertSame([386], $removable(45028), 'rental unit di belakang rental refill-only');
     }
 
+    public function test_room_that_never_had_a_unit_on_wall_still_gets_a_remove_job(): void
+    {
+        // Hengky 11 Des 2026: kontrak import Catalyst MDN-AG/26-07/0011 tak punya Unit On Wall sama sekali.
+        $contractId = DB::table('contracts')->insertGetId(['contract_number' => 'MDN-AG/26-07/0011', 'customer_id' => 777]);
+        DB::table('master_rooms')->insert([
+            ['id' => 42648, 'room_name' => 'Lobby', 'building_id' => 18871],
+            ['id' => 42649, 'room_name' => 'Toilet', 'building_id' => 18871],
+        ]);
+        DB::table('master_rentals')->insert(['id' => 135, 'rental_type' => 'unit_refill']);
+        DB::table('contract_rentals')->insert([
+            ['contract_id' => $contractId, 'room_id' => 42648, 'master_rental_id' => 135],
+            ['contract_id' => $contractId, 'room_id' => 42649, 'master_rental_id' => 135],
+        ]);
+        // Toilet pernah punya unit yang sudah dicabut: aturan lama (wajib UoW aktif ber-SN) tetap berlaku.
+        DB::table('unit_on_walls')->insert([
+            'customer_id' => 777, 'building_id' => 18871, 'room_id' => 42649, 'rental_id' => 135,
+            'serial_number' => 'SN-LAMA', 'status' => 'removed',
+        ]);
+
+        $contract = Contract::findOrFail($contractId);
+        $hasUnit = fn (int $roomId) => $this->invokeController(
+            'activeOnWallUnitExistsForContractRoom',
+            ContractRoom::create(['contract_id' => $contractId, 'room_id' => $roomId]),
+            $contract, 18871, 135
+        );
+
+        $this->assertTrue($hasUnit(42648), 'ruangan tanpa riwayat Unit On Wall');
+        $this->assertFalse($hasUnit(42649), 'ruangan yang unitnya sudah removed');
+    }
+
     public function test_rejecting_releases_untouched_remove_jobs_but_keeps_worked_ones(): void
     {
         $contractId = DB::table('contracts')->insertGetId(['contract_number' => 'BLP-CA/26-11/0004', 'customer_id' => 15230]);

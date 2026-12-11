@@ -91,7 +91,8 @@ class ContractTerminationController extends Controller
                 $query->whereNotNull('serial_number_id')
                     ->orWhereNotNull('serial_number');
             })
-            ->exists();
+            ->exists()
+            || \App\Models\UnitOnWall::roomNeverHadUnit((int) $customerId, (int) $roomId);
     }
 
     private function findBlockingUnfinishedJobForTermination(Contract $contract): ?JobSchedule

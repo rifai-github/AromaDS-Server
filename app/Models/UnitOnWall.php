@@ -296,6 +296,17 @@ class UnitOnWall extends Model
     }
 
     /**
+     * Unit lama (kontrak import Catalyst) tak pernah tercatat sebagai Unit On Wall. Ruangan
+     * customer yang belum pernah punya UoW sama sekali tetap boleh dibuatkan Job Remove; SN-nya
+     * dicatat saat teknisi scan (Hengky 11 Des 2026, MDN-AG/26-07/0011). Ruangan yang pernah
+     * punya UoW (aktif atau sudah removed) tetap ikut aturan UoW aktif ber-SN.
+     */
+    public static function roomNeverHadUnit(int $customerId, int $roomId): bool
+    {
+        return ! static::withTrashed()->where('customer_id', $customerId)->where('room_id', $roomId)->exists();
+    }
+
+    /**
      * id kontrak yang belum dihapus. Dibuat lewat query builder biasa (bukan scope SoftDeletes)
      * supaya tetap jalan di skema tanpa contracts.deleted_at (fixture test lama).
      */
