@@ -96,6 +96,7 @@ class ChangeRentalCompletionTest extends TestCase
             $table->string('type')->nullable();
             $table->foreignId('contract_id')->nullable();
             $table->foreignId('customer_id')->nullable();
+            $table->string('reference_number')->nullable();
             $table->date('remove_date')->nullable();
             $table->timestamps();
             $table->softDeletes();
@@ -387,6 +388,77 @@ class ChangeRentalCompletionTest extends TestCase
     private function holds(): ChangeRentalHoldService
     {
         return new ChangeRentalHoldService;
+    }
+
+    public function test_completed_ja_remove_takes_the_room_off_later_service_jobs(): void
+    {
+        // Hengky 11 Des 2026 (MDN-AG/26-07/0011): RV selesai, job service berikutnya masih memuat ruangannya.
+        ['pendingServiceJobs' => $services] = $this->makeScenario();
+
+        // Periode 3 juga melayani ruangan lain yang tidak di-remove.
+        DB::table('master_rooms')->insert(['id' => 14, 'building_id' => 7, 'room_name' => 'Ruang Lain']);
+        DB::table('contract_rooms')->insert(['id' => 19, 'contract_id' => 5, 'room_id' => 14]);
+        $otherRoom = JobAdviceRoom::create([
+            'job_advice_id' => $services[3]->job_advice_id, 'contract_room_id' => 19, 'rental_product_id' => 4,
+            'room_name' => 'Ruang Lain', 'quantity' => 1, 'status' => JobAdviceRoom::STATUS_COMPLETED,
+        ]);
+        $otherScheduleRoom = JobScheduleRoom::create([
+            'job_schedule_id' => $services[3]->id, 'job_advice_room_id' => $otherRoom->id,
+            'room_id' => 14, 'room_name' => 'Ruang Lain', 'status' => JobScheduleRoom::STATUS_PENDING,
+        ]);
+        DB::table('job_schedule_room_rentals')->insert([
+            'job_schedule_room_id' => $otherScheduleRoom->id, 'job_advice_room_id' => $otherRoom->id, 'is_primary' => true,
+        ]);
+
+        $removeAdvice = JobAdvice::create(['job_advice_number' => 'SBY-JA/26-12/0001', 'type' => 'Remove', 'contract_id' => 5, 'customer_id' => 9]);
+        $removeRoom = JobAdviceRoom::create([
+            'job_advice_id' => $removeAdvice->id, 'contract_room_id' => 18, 'rental_product_id' => 10,
+            'room_name' => 'Ruang Test Ganti Rental', 'quantity' => 1, 'status' => JobAdviceRoom::STATUS_COMPLETED,
+        ]);
+        $removeJob = JobSchedule::create([
+            'job_number' => 'SBY-RV/26-12/0001', 'type' => 'remove', 'status' => 'done_job',
+            'job_advice_id' => $removeAdvice->id, 'building_id' => 7, 'room_id' => 13, 'schedule_date' => '2026-12-01',
+        ]);
+        JobScheduleRoom::create([
+            'job_schedule_id' => $removeJob->id, 'job_advice_room_id' => $removeRoom->id,
+            'room_id' => 13, 'room_name' => 'Ruang Test Ganti Rental', 'status' => JobScheduleRoom::STATUS_COMPLETED,
+        ]);
+
+        $this->service()->handleCompletedJob($removeJob->fresh(), $removeAdvice);
+
+        $this->assertSame([14], JobScheduleRoom::where('job_schedule_id', $services[3]->id)->pluck('room_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertSame('new_job', $services[3]->fresh()->status, 'ruangan lain tetap dilayani');
+        $this->assertSame('cancelled', $services[4]->fresh()->status, 'job tanpa ruangan tersisa dibatalkan');
+        $this->assertSame('done_job', $removeJob->fresh()->status);
+    }
+
+    public function test_partial_or_renewal_ja_remove_keeps_later_service_jobs(): void
+    {
+        ['pendingServiceJobs' => $services, 'contractRental' => $line] = $this->makeScenario();
+        $line->update(['quantity' => 2]); // 1 dari 2 unit dicabut: unit sisanya tetap di-service
+
+        $makeRemove = function (string $number, ?string $reference) {
+            $advice = JobAdvice::create(['job_advice_number' => $number, 'type' => 'Remove', 'contract_id' => 5, 'customer_id' => 9, 'reference_number' => $reference]);
+            $room = JobAdviceRoom::create([
+                'job_advice_id' => $advice->id, 'contract_room_id' => 18, 'rental_product_id' => 10,
+                'room_name' => 'Ruang Test Ganti Rental', 'quantity' => 1, 'status' => JobAdviceRoom::STATUS_COMPLETED,
+            ]);
+            $job = JobSchedule::create([
+                'job_number' => str_replace('JA', 'RV', $number), 'type' => 'remove', 'status' => 'done_job',
+                'job_advice_id' => $advice->id, 'building_id' => 7, 'room_id' => 13,
+            ]);
+            JobScheduleRoom::create(['job_schedule_id' => $job->id, 'job_advice_room_id' => $room->id, 'room_id' => 13, 'status' => JobScheduleRoom::STATUS_COMPLETED]);
+            $this->service()->handleCompletedJob($job->fresh(), $advice);
+        };
+
+        $makeRemove('SBY-JA/26-12/0002', 'SBY-CA/26-08/0011');
+        $line->update(['quantity' => 1]);
+        $makeRemove('SBY-JA/26-12/0003', 'SBY-CA/25-08/0001'); // JA renewal: merujuk kontrak lama
+
+        foreach ($services as $service) {
+            $this->assertSame([10 => 1], $this->activeRentals($service->fresh()));
+            $this->assertNotSame('cancelled', $service->fresh()->status);
+        }
     }
 
     public function test_completed_change_rental_moves_the_contract_onto_the_new_rental(): void

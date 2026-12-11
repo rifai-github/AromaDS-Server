@@ -262,6 +262,8 @@ class ChangeRentalCompletionService
         }
 
         if (! preg_match('/\[change-rental-pre:(\d+)\]/', (string) $removeJob->internal_notes, $match)) {
+            $this->dropRemovedRoomsFromOpenServices($removeJob);
+
             return;
         }
 
@@ -279,6 +281,78 @@ class ChangeRentalCompletionService
         $roomId = $removeJob->room_id ?: ($newJaRoom->contractRoom?->room_id ?? $newJaRoom->room_id);
         if ($roomId) {
             $this->applySafely($changeJob, $changeAdvice, $newJaRoom, (int) $roomId);
+        }
+    }
+
+    /**
+     * Hengky 11 Des 2026 (MDN-AG/26-07/0011): Job Remove dari JA Remove selesai, tapi job service
+     * berikutnya masih memuat ruangan itu. Rental yang di-remove dilepas dari job service yang
+     * belum jalan; job yang tak punya ruangan lagi dibatalkan. Kontrak tidak diubah di sini.
+     */
+    private function dropRemovedRoomsFromOpenServices(JobSchedule $removeJob): void
+    {
+        $removeAdvice = $removeJob->jobAdvice;
+        $contract = $removeAdvice?->contract;
+        if (! $contract || strtolower(trim((string) $removeAdvice->type)) !== 'remove') {
+            return;
+        }
+
+        // JA Remove dari renewal merujuk kontrak lama; job service kontrak baru sudah sesuai renewal.
+        if ($removeAdvice->reference_number && $removeAdvice->reference_number !== $contract->contract_number) {
+            return;
+        }
+
+        // Hanya rental yang seluruh qty-nya di ruangan itu ikut di-remove; remove sebagian unit
+        // tetap menyisakan unit yang harus di-service.
+        $removedRentalsByRoom = $removeAdvice->rooms()
+            ->with('contractRoom')
+            ->get()
+            ->groupBy(fn (JobAdviceRoom $room) => (int) ($room->contractRoom?->room_id ?? $room->room_id))
+            ->map(fn ($rooms, $roomId) => $rooms
+                ->groupBy(fn (JobAdviceRoom $room) => (int) $room->rental_product_id)
+                ->filter(fn ($rentalRooms, $rentalId) => $rentalId > 0
+                    && $rentalRooms->sum(fn (JobAdviceRoom $room) => max(1, (int) $room->quantity))
+                        >= (int) ContractRental::where('contract_id', $contract->id)
+                            ->where('room_id', $roomId)
+                            ->where('master_rental_id', $rentalId)
+                            ->sum('quantity'))
+                ->keys()
+                ->map(fn ($id) => (int) $id)
+                ->all());
+
+        $roomIds = JobScheduleRoom::where('job_schedule_id', $removeJob->id)->pluck('room_id')
+            ->push($removeJob->room_id)->filter()->map(fn ($id) => (int) $id)->unique();
+        $note = 'Di-remove lewat '.($removeJob->job_number ?: $removeAdvice->job_advice_number).'.';
+        $touchedJobIds = [];
+
+        foreach ($roomIds as $roomId) {
+            $rentalIds = $removedRentalsByRoom->get($roomId, []);
+            if ($rentalIds === []) {
+                continue;
+            }
+
+            foreach ($this->openServiceScheduleRooms($removeAdvice, $roomId, self::STARTED_SCHEDULE_STATUSES) as $scheduleRoom) {
+                $links = JobAdviceRoom::whereIn('id', $this->rentalLinkIds($scheduleRoom))->get();
+                $removed = $links->filter(fn (JobAdviceRoom $room) => in_array((int) $room->rental_product_id, $rentalIds, true));
+                if ($removed->isEmpty()) {
+                    continue;
+                }
+
+                $this->swapRentalLinks($scheduleRoom, $links, $removed, collect(), $note);
+                $touchedJobIds[(int) $scheduleRoom->job_schedule_id] = true;
+            }
+        }
+
+        foreach (array_keys($touchedJobIds) as $jobId) {
+            $this->cancelJobWithoutRooms($jobId, $note);
+        }
+
+        if ($touchedJobIds !== []) {
+            Log::info("Job Remove {$removeJob->job_number}: ruangan di-remove dilepas dari ".count($touchedJobIds).' job service yang belum jalan.', [
+                'remove_job_id' => $removeJob->id,
+                'room_ids' => $roomIds->values()->all(),
+                'service_job_ids' => array_keys($touchedJobIds),
+            ]);
         }
     }
 
