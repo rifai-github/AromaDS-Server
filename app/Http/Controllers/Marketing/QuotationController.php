@@ -90,7 +90,18 @@ class QuotationController extends Controller
         // ENABLE AUTO FILTERABLE
         // This handles generic columns, relations, and robust logic via trait
         // Note: AutoFilterable is now a Local Scope, so we MUST call the method explicitly.
-        $query->filter($request->all());
+        // Hengky 11 Des 2026: kolom Company Name menampilkan nama customer, sedangkan
+        // quotations.company_name bisa nama lama (MARS-SQ/26-11/0001 "AT Indonesia").
+        $autoFilters = $request->all();
+        $companyTerm = trim((string) data_get($autoFilters, 'filter.company_name', ''));
+        if ($companyTerm !== '') {
+            unset($autoFilters['filter']['company_name']);
+        }
+        $query->filter($autoFilters);
+        if ($companyTerm !== '') {
+            $query->where(fn ($company) => $company->where('quotations.company_name', 'like', "%{$companyTerm}%")
+                ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', "%{$companyTerm}%")));
+        }
 
         // Apply column filters - handle date filters manually to avoid relation issues
         $filters = $request->input('filter', []);
