@@ -75,7 +75,7 @@ class MasterOptionController extends Controller
             'is_active' => 'boolean',
             'options' => 'required|array|min:1',
             'options.*.option_name' => 'required|string|max:255',
-            'options.*.label' => 'required|string|max:255',
+            'options.*.label' => 'nullable|string|max:255',
             'options.*.code' => 'nullable|string|max:100',
         ]);
 
@@ -99,10 +99,10 @@ class MasterOptionController extends Controller
 
             // Create option details
             foreach ($request->options as $optionData) {
-                if (!empty($optionData['option_name']) && !empty($optionData['label'])) {
+                if (!empty($optionData['option_name'])) {
                     $masterOption->optionDetails()->create([
                         'option_name' => $optionData['option_name'],
-                        'label' => $optionData['label'],
+                        'label' => trim((string) ($optionData['label'] ?? '')) ?: $optionData['option_name'],
                         'code' => $optionData['code'] ?? null,
                     ]);
                 }
@@ -187,7 +187,7 @@ class MasterOptionController extends Controller
             'is_active' => 'boolean',
             'options' => 'nullable|array',
             'options.*.option_name' => 'required_with:options|string|max:255',
-            'options.*.label' => 'required_with:options|string|max:255',
+            'options.*.label' => 'nullable|string|max:255',
             'options.*.code' => 'nullable|string|max:100',
         ]);
 
@@ -210,18 +210,29 @@ class MasterOptionController extends Controller
                 'is_active' => $request->is_active ?? true,
             ]);
 
+            // DR 12 Des 2026: form edit kini hanya mengirim baris yang berubah/baru + ID yang dihapus
+            // (options_partial). Contact Title punya 1.710 opsi = ~6.800 input, jauh di atas
+            // max_input_vars 1000; kiriman penuh terpotong dan whereNotIn lama menghapus sisanya.
+            $partial = $request->boolean('options_partial');
+            $submittedOptions = is_array($request->input('options')) ? $request->input('options') : [];
+            if ($partial && $request->filled('options_sent') && (int) $request->input('options_sent') !== count($submittedOptions)) {
+                throw new \Exception('Data opsi yang terkirim tidak lengkap (terlalu banyak perubahan sekaligus). Simpan perubahan sedikit demi sedikit.');
+            }
+
             // Update option details only if options array is provided
-            if ($request->has('options') && is_array($request->options)) {
+            if ($partial || ($request->has('options') && is_array($request->options))) {
                 $submittedIds = [];
 
-                foreach ($request->options as $optionData) {
-                    if (empty($optionData['option_name']) || empty($optionData['label'])) {
+                foreach ($submittedOptions as $optionData) {
+                    // DR/Hengky 12 Des 2026: label boleh kosong (ikut Option Name). Dulu baris tanpa
+                    // label dilewati lalu ikut terhapus oleh whereNotIn di bawah.
+                    if (empty($optionData['option_name'])) {
                         continue;
                     }
 
                     $attributes = [
                         'option_name' => $optionData['option_name'],
-                        'label' => $optionData['label'],
+                        'label' => trim((string) ($optionData['label'] ?? '')) ?: $optionData['option_name'],
                         'code' => $optionData['code'] ?? null,
                     ];
 
@@ -245,8 +256,15 @@ class MasterOptionController extends Controller
                     }
                 }
 
-                // Remove option details that were deleted from the form
-                $masterOption->optionDetails()->whereNotIn('id', $submittedIds)->delete();
+                if ($partial) {
+                    $deletedIds = array_filter(array_map('intval', (array) $request->input('deleted_option_ids', [])));
+                    if ($deletedIds !== []) {
+                        $masterOption->optionDetails()->whereIn('id', $deletedIds)->delete();
+                    }
+                } else {
+                    // Remove option details that were deleted from the form
+                    $masterOption->optionDetails()->whereNotIn('id', $submittedIds)->delete();
+                }
             }
 
             DB::commit();

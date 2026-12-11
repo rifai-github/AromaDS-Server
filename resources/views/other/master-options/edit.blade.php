@@ -219,6 +219,10 @@
             <form action="{{ route('other.master-options.update', $masterOption->id) }}" method="POST" id="masterOptionForm">
                 @csrf
                 @method('PUT')
+                {{-- Di awal form: tetap terkirim walau sisa form terpotong max_input_vars. --}}
+                <input type="hidden" name="options_partial" value="1">
+                <input type="hidden" name="options_sent" id="optionsSent" value="">
+                <div id="deletedOptionIds"></div>
 
                 <!-- Basic Info Section -->
                 <div class="form-section">
@@ -310,7 +314,7 @@
                                         <label class="form-label">Label</label>
                                         <input type="text" name="options[{{ $index }}][label]" 
                                                value="{{ $optionDetail->label }}"
-                                               class="form-input" placeholder="Enter label" required>
+                                               class="form-input" placeholder="Kosong = sama dengan Option Name">
                                     </div>
                                     <div class="form-group">
                                         <label class="form-label">Code</label>
@@ -359,7 +363,7 @@ function addOptionRow() {
         <div class="form-group">
             <label class="form-label">Label</label>
             <input type="text" name="options[${optionCounter}][label]" 
-                   class="form-input" placeholder="Enter label" required>
+                   class="form-input" placeholder="Kosong = sama dengan Option Name">
         </div>
         <div class="form-group">
             <label class="form-label">Code</label>
@@ -371,13 +375,23 @@ function addOptionRow() {
         </button>
     `;
     
-    container.appendChild(row);
+    // DR 12 Des 2026: baris baru di atas supaya tak perlu gulir ke bawah daftar panjang.
+    container.prepend(row);
+    row.querySelector('input').focus();
     optionCounter++;
 }
 
 function removeOptionRow(index) {
     const row = document.getElementById(`option-row-${index}`);
     if (row) {
+        const idInput = row.querySelector('input[name*="[id]"]');
+        if (idInput) {
+            const deleted = document.createElement('input');
+            deleted.type = 'hidden';
+            deleted.name = 'deleted_option_ids[]';
+            deleted.value = idInput.value;
+            document.getElementById('deletedOptionIds').appendChild(deleted);
+        }
         row.remove();
     }
 }
@@ -403,18 +417,30 @@ document.getElementById('masterOptionForm').addEventListener('submit', function(
     let hasValidOptions = false;
     optionRows.forEach(row => {
         const optionName = row.querySelector('input[name*="[option_name]"]').value.trim();
-        const label = row.querySelector('input[name*="[label]"]').value.trim();
-        
-        if (optionName && label) {
+        if (optionName) {
             hasValidOptions = true;
         }
     });
     
     if (!hasValidOptions) {
         e.preventDefault();
-        alert('Silakan isi minimal satu option lengkap. Nama dan label wajib diisi.');
+        alert('Silakan isi minimal satu Option Name.');
         return;
     }
+
+    // Hanya kirim baris yang berubah/baru; baris lama yang tak diubah tidak dikirim & tidak dihapus.
+    let sent = 0;
+    optionRows.forEach(row => {
+        const inputs = row.querySelectorAll('input');
+        const isExisting = row.querySelector('input[name*="[id]"]') !== null;
+        const changed = Array.from(inputs).some(input => input.value !== input.defaultValue);
+        if (isExisting && !changed) {
+            inputs.forEach(input => input.disabled = true);
+        } else {
+            sent++;
+        }
+    });
+    document.getElementById('optionsSent').value = sent;
 });
 </script>
 @endsection

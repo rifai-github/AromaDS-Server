@@ -323,7 +323,7 @@ function addOptionRow() {
         <div class="form-group">
             <label class="form-label">Label</label>
             <input type="text" name="options[${optionCounter}][label]" 
-                   class="form-input" placeholder="Enter label" required>
+                   class="form-input" placeholder="Kosong = sama dengan Option Name">
         </div>
         <div class="form-group">
             <label class="form-label">Code</label>
@@ -372,16 +372,14 @@ document.getElementById('masterOptionForm').addEventListener('submit', function(
     let hasValidOptions = false;
     optionRows.forEach(row => {
         const optionName = row.querySelector('input[name*="[option_name]"]').value.trim();
-        const label = row.querySelector('input[name*="[label]"]').value.trim();
-        
-        if (optionName && label) {
+        if (optionName) {
             hasValidOptions = true;
         }
     });
     
     if (!hasValidOptions) {
         e.preventDefault();
-        alert('Silakan isi minimal satu option lengkap. Nama dan label wajib diisi.');
+        alert('Silakan isi minimal satu Option Name.');
         return;
     }
 });

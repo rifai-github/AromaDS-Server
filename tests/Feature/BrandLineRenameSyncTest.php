@@ -165,6 +165,48 @@ class BrandLineRenameSyncTest extends TestCase
         $this->assertSame('Artisan Plus', $this->brandLineOf(11));
     }
 
+    public function test_partial_edit_form_only_touches_sent_rows_and_explicit_deletes(): void
+    {
+        // DR 12 Des 2026: Contact Title 1.710 opsi; form hanya mengirim baris berubah + ID dihapus.
+        DB::table('option_details')->insert(['id' => 522, 'master_option_id' => 42, 'option_name' => 'Luxo', 'label' => null]);
+
+        $request = Request::create('/', 'PUT', [
+            'name' => 'Brand Lines',
+            'options_partial' => 1,
+            'options_sent' => 2,
+            'deleted_option_ids' => [520],
+            'options' => [
+                ['id' => 521, 'option_name' => 'Artisan', 'label' => ''],
+                ['option_name' => 'Baru', 'label' => ''],
+            ],
+        ]);
+
+        app(MasterOptionController::class)->update($request, MasterOption::findOrFail(42));
+
+        $this->assertSoftDeleted('option_details', ['id' => 520]);
+        $this->assertSame('Artisan', DB::table('option_details')->where('id', 521)->value('label'), 'label kosong ikut Option Name');
+        $this->assertNull(DB::table('option_details')->where('id', 522)->value('deleted_at'), 'baris yang tak dikirim tidak dihapus');
+        $this->assertSame('Baru', DB::table('option_details')->where('option_name', 'Baru')->whereNull('deleted_at')->value('label'));
+    }
+
+    public function test_truncated_partial_submit_is_rejected_without_changes(): void
+    {
+        $request = Request::create('/', 'PUT', [
+            'name' => 'Brand Lines',
+            'options_partial' => 1,
+            'options_sent' => 3,
+            'deleted_option_ids' => [520],
+            'options' => [['id' => 521, 'option_name' => 'Artisan X', 'label' => 'Artisan X']],
+        ]);
+        $request->headers->set('X-Requested-With', 'XMLHttpRequest');
+
+        $response = app(MasterOptionController::class)->update($request, MasterOption::findOrFail(42));
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertNull(DB::table('option_details')->where('id', 520)->value('deleted_at'));
+        $this->assertSame('Artisan', DB::table('option_details')->where('id', 521)->value('option_name'));
+    }
+
     public function test_brand_variant_rename_follows_fk_and_normalised_text_but_not_other_variants(): void
     {
         $request = Request::create('/', 'PUT', ['brand_line_id' => 521, 'name' => 'White Tea & Lily']);
