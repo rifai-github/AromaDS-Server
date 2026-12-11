@@ -613,6 +613,14 @@ class JobScheduleRoom extends Model
     {
         $jobs = collect([$job]);
 
+        // Hengky 11 Des 2026: filter Material Assign 504 - tiap ruangan mengulang query yang sama
+        // untuk semua job se-nomor. Simpan per request web (bukan di console/queue yang hidup lama).
+        $memo = (! app()->runningInConsole() && request()->isMethod('GET') && !empty($job->job_number)) ? request()->attributes : null;
+        $memoKey = 'job-room-status-material-issues:'.$job->job_number;
+        if ($memo?->has($memoKey)) {
+            return $memo->get($memoKey);
+        }
+
         if (!empty($job->job_number)) {
             $jobs = JobSchedule::with([
                     'jobAssignSchedules.jobAssignMaterialIssues.materialIssue.items',
@@ -641,7 +649,8 @@ class JobScheduleRoom extends Model
         })
         ->filter(fn ($row) => $row['room_key'] !== '')
         ->groupBy('room_key')
-        ->map(fn ($rows) => $rows->pluck('material_issue')->unique('id')->values());
+        ->map(fn ($rows) => $rows->pluck('material_issue')->unique('id')->values())
+        ->tap(fn ($result) => $memo?->set($memoKey, $result));
     }
 
     private function normalizeRoomNameForStatus(?string $roomName): string
