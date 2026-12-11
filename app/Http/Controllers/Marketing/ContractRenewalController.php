@@ -618,7 +618,7 @@ class ContractRenewalController extends Controller
         $activeUnitOnWalls = $scope->activeUnitsForContract($contract);
         // Bug 7 Des 2026 (MKS-AG/25-12/0001): kontrak import Catalyst tidak punya baris UoW sama
         // sekali; ruangan yang tidak pernah dilacak UoW tetap ditarik (reason 'untracked').
-        $unitHistory = $scope->unitHistoryForContract($contract);
+        $unitHistory = $scope->hasUntrackedLegacyUnits($contract) ? $scope->unitHistoryForContract($contract) : null;
 
         $rentalRows = $contract->contractRentals
             ->map(fn ($rental) => $this->buildRenewalRentalRow($contract, $rental, $activeUnitOnWalls))

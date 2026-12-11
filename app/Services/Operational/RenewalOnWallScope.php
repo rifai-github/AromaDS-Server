@@ -59,6 +59,18 @@ class RenewalOnWallScope
         return $this->unitsInContractRooms($contract, false);
     }
 
+    /**
+     * Hengky 11 Des 2026 (MARS-CA/26-11/0001): pengecualian 'untracked' hanya untuk kontrak
+     * (rantai) hasil import Catalyst. Di kontrak ADS, ruangan tanpa baris UoW berarti unitnya
+     * memang belum pernah dipasang, jadi tidak ikut ditarik.
+     */
+    public function hasUntrackedLegacyUnits(Contract $contract): bool
+    {
+        return \App\Models\JobAdvice::whereIn('contract_id', Contract::unitOwnershipLineageIds($contract->id))
+            ->where('job_advice_number', 'like', \App\Models\JobAdvice::MIGRATED_NUMBER_PREFIX.'%')
+            ->exists();
+    }
+
     private function unitsInContractRooms(Contract $contract, bool $activeOnly): Collection
     {
         $contract->loadMissing(['contractRooms.room', 'contractRentals.room', 'quotation']);
@@ -232,7 +244,7 @@ class RenewalOnWallScope
     {
         $contract->loadMissing(['contractRentals.masterRental', 'contractRentals.room']);
         $units ??= $this->activeUnitsForContract($contract);
-        $history ??= $this->unitHistoryForContract($contract);
+        $history ??= $this->hasUntrackedLegacyUnits($contract) ? $this->unitHistoryForContract($contract) : null;
 
         $rows = $contract->contractRentals->map(fn ($rental) => [
             'key' => $rental->id,

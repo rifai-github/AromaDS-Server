@@ -139,6 +139,7 @@ class RenewalMultiContractTest extends TestCase
         Schema::create('job_advices', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('contract_id')->nullable();
+            $table->string('job_advice_number')->nullable();
             $table->string('type')->nullable();
             $table->string('status')->nullable();
             $table->text('notes')->nullable();
@@ -471,6 +472,7 @@ class RenewalMultiContractTest extends TestCase
     {
         // Kontrak import Catalyst (prod: MKS-AG/25-12/0001): 2 ruangan, tanpa satu pun baris UoW.
         $this->contract(1, 'MKS-AG/25-12/0001');
+        DB::table('job_advices')->insert(['contract_id' => 1, 'job_advice_number' => 'JA-CATALYST-X', 'type' => 'install']);
         $this->rental(1, 1, 10, 1);
         $this->rental(1, 2, 10, 1);
 
@@ -497,6 +499,7 @@ class RenewalMultiContractTest extends TestCase
     public function test_tracked_room_whose_unit_was_removed_is_still_dropped(): void
     {
         $this->contract(1, 'CA-A');
+        DB::table('job_advices')->insert(['contract_id' => 1, 'job_advice_number' => 'JA-CATALYST-X', 'type' => 'install']); // kontrak Catalyst, sebagian ruangan sudah dilacak ADS
         $this->rental(1, 1, 10, 1); // Lobby: unit pernah terpasang lalu dilepas lewat ADS
         $this->rental(1, 2, 10, 1); // Toilet: tidak pernah dilacak UoW
         $removed = $this->unit(1, 1, 10, 'SN-REMOVED');
@@ -520,6 +523,7 @@ class RenewalMultiContractTest extends TestCase
         // Prod: MKS-AG/24-11/0004-1 - tanpa contract_rooms, rental tanpa ruangan. Dulu
         // activeUnitsForContract() crash "getKey() on null" (merge koleksi Eloquent kosong).
         $this->contract(1, 'MKS-AG/24-11/0004-1');
+        DB::table('job_advices')->insert(['contract_id' => 1, 'job_advice_number' => 'JA-CATALYST-X', 'type' => 'install']);
         DB::table('contract_rentals')->insert([
             'contract_id' => 1, 'master_rental_id' => 10, 'room_id' => null, 'quantity' => 1,
             'created_at' => now(), 'updated_at' => now(),
@@ -547,6 +551,7 @@ class RenewalMultiContractTest extends TestCase
         });
 
         $this->contract(1, 'MKS-AG/25-12/0001');
+        DB::table('job_advices')->insert(['contract_id' => 1, 'job_advice_number' => 'JA-CATALYST-MKS-AG/25-12/0001', 'type' => 'install']);
         $this->rental(1, 1, 10, 1);
         $this->rental(1, 2, 10, 1);
         DB::table('contract_rentals')->update(['unit_price' => 2000000]);
@@ -572,6 +577,33 @@ class RenewalMultiContractTest extends TestCase
 
         $this->assertCount(1, $payload['excluded_rentals']);
         $this->assertSame('Pantry', $payload['excluded_rentals'][0]['room_name']);
+    }
+
+    public function test_ads_contract_room_that_was_never_installed_is_not_pulled_into_renewal(): void
+    {
+        // Hengky 11 Des 2026 (MARS-CA/26-11/0001): Ruang Meeting tak pernah di-install, tetap ikut ditarik.
+        Schema::create('contract_surveys', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('contract_id')->nullable();
+            $table->unsignedBigInteger('survey_id')->nullable();
+            $table->timestamps();
+        });
+        Schema::table('contract_rentals', function (Blueprint $table) {
+            $table->decimal('unit_price', 15, 2)->nullable();
+            $table->string('rental_alias')->nullable();
+        });
+
+        $this->contract(1, 'MARS-CA/26-11/0001');
+        $this->rental(1, 1, 10, 1);
+        $this->unit(1, 1, 10, 'SN-A');
+        $this->rental(1, 2, 10, 1); // tidak pernah di-install: tanpa baris UoW
+
+        $controller = app(\App\Http\Controllers\Marketing\ContractRenewalController::class);
+        $payload = $this->invokePrivate($controller, 'buildRenewalSourcePayload', $this->invokePrivate($controller, 'loadContractForRenewal', 1));
+
+        $this->assertSame([1], collect($payload['rentals'])->pluck('master_room_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertSame([1], collect($payload['rooms'])->pluck('master_room_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertCount(1, $payload['excluded_rentals']);
     }
 
     // ------------------------------------------------------------------ #25 activation / cancel

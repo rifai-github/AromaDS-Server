@@ -184,6 +184,20 @@ class AromaChangeController extends Controller
                 return $room;
             });
 
+            // Hengky 11 Des 2026 (MARS-CA/26-11/0001): hanya ruangan yang rentalnya masih berjalan
+            // (unit terpasang / Refill Only), aturan yang sama dengan tarikan renewal.
+            if ($contract->contractRentals()->exists()) {
+                $scope = app(\App\Services\Operational\RenewalOnWallScope::class);
+                $allocation = $scope->allocateContractRentals($contract);
+                $activeRoomIds = $contract->contractRentals
+                    ->filter(fn ($rental) => $allocation[$rental->id]['keep'] ?? false)
+                    ->pluck('room_id')
+                    ->filter()
+                    ->map(fn ($id) => (int) $id)
+                    ->unique();
+                $contractRooms = $contractRooms->filter(fn ($room) => $activeRoomIds->contains((int) $room->room_id))->values();
+            }
+
             return response()->json([
                 'status' => 'success',
                 'data' => [
