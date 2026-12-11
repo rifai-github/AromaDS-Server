@@ -1353,7 +1353,7 @@ function removeItem(itemId, productName) {
 
 // Header Edits
 function editReason() {
-    const current = "{{ $requestData->reason }}";
+    const current = @json($requestData->reason ?? '');
     const val = prompt("Edit Catatan/Alasan:", current);
     if (val !== null && val !== current) saveHeader({ reason: val });
 }
@@ -1501,7 +1501,7 @@ removeItem = function(itemId, productName) {
 };
 
 editReason = function() {
-    const current = "{{ $requestData->reason }}";
+    const current = @json($requestData->reason ?? '');
     Swal.fire({
         title: 'Edit Catatan/Alasan',
         input: 'text',
