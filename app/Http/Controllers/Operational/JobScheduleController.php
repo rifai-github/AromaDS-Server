@@ -548,6 +548,21 @@ class JobScheduleController extends Controller
                     $this->applyDisplayContractNumberFilter($query, $value, $viewMode);
                     continue;
                 }
+
+                // Hengky 12 Des 2026 (MARS-RV/26-11/0001): kolom Reference menampilkan nomor JA,
+                // tapi filternya hanya membaca job_schedules.reference_number yang kosong untuk
+                // job Remove. Cocokkan ke sumber yang sama dengan tampilan.
+                if ($normalizedKey === 'reference_number') {
+                    $referenceFilter = function ($jobQ) use ($value) {
+                        $jobQ->where(function ($q) use ($value) {
+                            $q->whereHas('jobAdvice', fn ($ja) => $ja->where('job_advice_number', 'like', "%{$value}%"))
+                                ->orWhere('reference_number', 'like', "%{$value}%")
+                                ->orWhere('job_reference_number', 'like', "%{$value}%");
+                        });
+                    };
+                    $viewMode === 'room' ? $query->whereHas('jobSchedule', $referenceFilter) : $referenceFilter($query);
+                    continue;
+                }
                 
                 // Adjust key for Room View
                 $targetKey = $normalizedKey;
