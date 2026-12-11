@@ -306,6 +306,10 @@
                 <div class="detail-value">{{ $contractTermination->reason }}</div>
             </div>
             <div class="detail-item">
+                <div class="detail-label">Expected Terminate Date</div>
+                <div class="detail-value">{{ $contractTermination->expected_termination_date ? $contractTermination->expected_termination_date->format('d/M/Y') : '-' }}</div>
+            </div>
+            <div class="detail-item">
                 <div class="detail-label">Penalty Amount</div>
                 <div class="detail-value text-danger">
                     <strong>{{ currency_symbol() }} {{ number_format($contractTermination->penalty_amount, 0, ',', '.') }}</strong>

@@ -617,6 +617,7 @@
                             <th>Contract No</th>
                             <th>Customer</th>
                             <th>Reason</th>
+                            <th>Expected Terminate</th>
                             <th>Requested By</th>
                             <th>Approved By</th>
                             <th>Penalty ({{ currency_symbol() }})</th>
@@ -639,6 +640,7 @@
                             </td>
                             <td>{{ $item->contract->customer->name ?? '-' }}</td>
                             <td>{{ Str::limit($item->reason, 30) }}</td>
+                            <td>{{ $item->expected_termination_date ? $item->expected_termination_date->format('d/M/Y') : '-' }}</td>
                             <td>
                                 <i class="fas fa-user"></i>
                                 {{ $item->requestedBy->name ?? '-' }}
@@ -759,6 +761,12 @@
                 </div>
 
                 <div class="form-group" style="margin-bottom: 16px;">
+                    <label class="form-label">Expected Terminate Date <span class="text-danger">*</span></label>
+                    <input type="date" name="expected_termination_date" id="expectedTerminationDate" class="form-control" required>
+                    <small class="text-muted">Tanggal tim OP remove unit (default: End Date kontrak)</small>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 16px;">
                     <label class="form-label">Requested By</label>
                     <input type="text" class="form-control" value="{{ auth()->user()->name }}" disabled>
                     <small class="text-muted">Diajukan oleh (auto-filled)</small>
@@ -849,9 +857,19 @@ function openCreateModal() {
     closeOpenPageSelect2();
     $('#createTerminationModal').addClass('show');
     $('#createTerminationForm')[0].reset();
+    setExpectedTerminationDate('');
     $('#contractInfo').hide();
     loadContracts();
     loadReasons();
+}
+
+function setExpectedTerminationDate(value) {
+    const input = document.getElementById('expectedTerminationDate');
+    if (input._flatpickr) {
+        input._flatpickr.setDate(value || null, true);
+    } else {
+        input.value = value || '';
+    }
 }
 
 // Close create modal
@@ -954,6 +972,12 @@ $('#contractSelect').on('change', function() {
                     `;
                     $('#contractInfoContent').html(info);
                     $('#contractInfo').show();
+
+                    if (contract.end_date) {
+                        const end = new Date(contract.end_date);
+                        const pad = (n) => String(n).padStart(2, '0');
+                        setExpectedTerminationDate(`${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`);
+                    }
                 }
             },
             error: function(xhr) {
@@ -969,6 +993,7 @@ function submitCreateForm() {
     const formData = {
         contract_id: form.find('[name="contract_id"]').val(),
         reason: form.find('[name="reason"]').val(),
+        expected_termination_date: form.find('[name="expected_termination_date"]').val(),
         penalty_amount: form.find('[name="penalty_amount"]').val(),
         notes: form.find('[name="notes"]').val(),
         _token: '{{ csrf_token() }}'
@@ -981,6 +1006,10 @@ function submitCreateForm() {
     }
     if (!formData.reason) {
         showMarketingMessage('error', 'Silakan pilih alasan termination');
+        return;
+    }
+    if (!formData.expected_termination_date) {
+        showMarketingMessage('error', 'Silakan isi Expected Terminate Date');
         return;
     }
     if (!formData.penalty_amount || formData.penalty_amount < 0) {

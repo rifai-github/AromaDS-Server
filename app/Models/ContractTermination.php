@@ -17,6 +17,7 @@ class ContractTermination extends Model
         'new_contract_id',
         'customer_id',
         'reason',
+        'expected_termination_date',
         'penalty_amount',
         'notes',
         'status',
@@ -31,10 +32,25 @@ class ContractTermination extends Model
     ];
 
     protected $casts = [
+        'expected_termination_date' => 'date',
         'penalty_amount' => 'decimal:2',
         'requested_at' => 'datetime',
         'approved_at' => 'datetime'
     ];
+
+    /**
+     * Tanggal Job Remove: Expected Terminate Date (Hengky 11 Des), tapi tidak mundur ke
+     * sebelum hari approve. Termination lama tanpa tanggal tetap approve + 3 hari.
+     */
+    public function removeJobDate(): string
+    {
+        $today = now()->startOfDay();
+        if (! $this->expected_termination_date) {
+            return $today->addDays(3)->toDateString();
+        }
+
+        return $this->expected_termination_date->max($today)->toDateString();
+    }
 
     // Status constants
     const STATUS_DRAFT = 'draft';
@@ -390,7 +406,7 @@ class ContractTermination extends Model
                 'company_name' => $customer->name,
                 'type' => 'remove',
                 'reference_number' => $this->termination_number,
-                'expected_date' => $this->termination_date ?? now()->addDays(7),
+                'expected_date' => $this->expected_termination_date ?? now()->addDays(7),
                 'status' => 'approved',
                 'date_approval' => now(),
                 'approved_by' => $this->approved_by,

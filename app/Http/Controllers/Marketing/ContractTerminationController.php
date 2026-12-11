@@ -291,6 +291,7 @@ class ContractTerminationController extends Controller
         $request->validate([
             'contract_id' => 'required|exists:contracts,id',
             'reason' => 'required|string',
+            'expected_termination_date' => 'required|date',
             'penalty_amount' => 'required|numeric|min:0',
             'notes' => 'nullable|string',
         ]);
@@ -329,6 +330,7 @@ class ContractTerminationController extends Controller
                 'contract_id' => $contract->id,
                 'customer_id' => $contract->customer_id, // Auto-fill from contract
                 'reason' => $request->reason,
+                'expected_termination_date' => $request->expected_termination_date,
                 'penalty_amount' => $request->penalty_amount,
                 'notes' => $request->notes,
                 'status' => 'draft',
@@ -414,6 +416,7 @@ class ContractTerminationController extends Controller
 
         $request->validate([
             'reason' => 'required|string',
+            'expected_termination_date' => 'nullable|date',
             'penalty_amount' => 'required|numeric|min:0',
             'notes' => 'nullable|string',
         ]);
@@ -421,6 +424,7 @@ class ContractTerminationController extends Controller
         try {
             $contractTermination->update([
                 'reason' => $request->reason,
+                'expected_termination_date' => $request->expected_termination_date ?? $contractTermination->expected_termination_date,
                 'penalty_amount' => $request->penalty_amount,
                 'notes' => $request->notes,
                 'updated_by' => Auth::id(),
@@ -690,8 +694,8 @@ class ContractTerminationController extends Controller
                     'room_id' => $contractRoom->room_id,
                     'room_name' => $contractRoom->room_name ?? $contractRoom->room->room_name ?? null,
                     'job_number' => $jobNumber,
-                    'schedule_date' => now()->addDays(3)->toDateString(),
-                    'expected_date' => now()->addDays(3)->toDateString(),
+                    'schedule_date' => $contractTermination->removeJobDate(),
+                    'expected_date' => $contractTermination->removeJobDate(),
                     'type' => 'remove',
                     'status' => 'new_job',
                     'reference_number' => $contractTermination->termination_number,
