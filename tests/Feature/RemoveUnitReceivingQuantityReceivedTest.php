@@ -47,6 +47,7 @@ class RemoveUnitReceivingQuantityReceivedTest extends TestCase
             $table->foreignId('branch_id')->nullable();
             $table->boolean('is_active')->default(true);
             $table->boolean('is_center')->default(false);
+            $table->boolean('is_default')->default(false);
             $table->timestamps();
             $table->softDeletes();
         });
@@ -182,6 +183,27 @@ class RemoveUnitReceivingQuantityReceivedTest extends TestCase
         $item = $this->onlyItem();
         $this->assertSame(1, $item->quantity);
         $this->assertSame(0, $item->quantity_received);
+    }
+
+    public function test_unit_from_another_branch_warehouse_returns_to_the_building_branch(): void
+    {
+        // Pak Hengky 12 Des 2026: gudang tujuan unit Remove ikut cabang building, bukan gudang
+        // asal SN di cabang lain (teknisi bisa tugas lintas cabang).
+        DB::table('warehouses')->insert([
+            'id' => 6,
+            'warehouse_code' => 'WH-JKT',
+            'name' => 'Gudang Jakarta',
+            'branch_id' => 2,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $serial = $this->serial(103, 'DW300-0003');
+        $serial->update(['warehouse_id' => 6]);
+
+        $this->queue(JobSchedule::findOrFail(1), $this->unit(), $serial);
+
+        $this->assertSame(5, (int) SerialNumber::find(103)->warehouse_id);
     }
 
     private function queue(JobSchedule $job, UnitOnWall $unit, ?SerialNumber $serialNumber): void

@@ -8686,7 +8686,7 @@ class JobScheduleController extends Controller
             return;
         }
 
-        $warehouse = $this->resolveRemoveUnitReceivingWarehouse($removeJob, $serialNumber);
+        $warehouse = $this->resolveRemoveUnitReceivingWarehouse($removeJob, $serialNumber, true);
         if (!$warehouse || !$warehouse->branch_id) {
             \Log::warning("Remove Job {$removeJob->job_number}: cannot create RR because warehouse/branch cannot be resolved.", [
                 'unit_on_wall_id' => $unit->id,
@@ -8944,21 +8944,24 @@ class JobScheduleController extends Controller
         return $fromIssuing->concat($fromHistory)->unique('id')->values();
     }
 
-    private function resolveRemoveUnitReceivingWarehouse(JobSchedule $removeJob, ?\App\Models\SerialNumber $serialNumber): ?\App\Models\Warehouse
+    private function resolveRemoveUnitReceivingWarehouse(JobSchedule $removeJob, ?\App\Models\SerialNumber $serialNumber, bool $returnToBuildingBranch = false): ?\App\Models\Warehouse
     {
+        $branchId = $removeJob->building?->branch_id ?? $removeJob->branch_id;
+
         if ($serialNumber?->warehouse_id) {
             $warehouse = \App\Models\Warehouse::where('id', $serialNumber->warehouse_id)
                 ->where('is_active', true)
                 ->first();
 
-            if ($warehouse) {
+            // Pak Hengky 12 Des 2026: unit Remove masuk gudang cabang building (teknisi bisa
+            // tugas lintas cabang). Gudang asal SN hanya dipakai bila ada di cabang building.
+            if ($warehouse && (! $returnToBuildingBranch || ! $branchId || (int) $warehouse->branch_id === (int) $branchId)) {
                 return $warehouse;
             }
         }
 
         // No usable SN warehouse: the unit goes to the branch's Gudang Default.
         $warehouseResolver = app(\App\Services\Warehouse\BranchWarehouseResolver::class);
-        $branchId = $removeJob->building?->branch_id ?? $removeJob->branch_id;
         if ($branchId) {
             $warehouse = $warehouseResolver->findDefaultForBranch($branchId);
 
