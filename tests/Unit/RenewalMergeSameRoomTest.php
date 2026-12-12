@@ -1,0 +1,77 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Http\Controllers\Marketing\ContractRenewalController;
+use Tests\TestCase;
+
+/**
+ * Pak Hengky 12 Des 2026: gabung kontrak di SQ Renewal - ruangan building-lantai-tipe-nama
+ * sama persis jadi satu, semua rental pindah ke ruangan itu, rental sama tetap 2 baris.
+ */
+class RenewalMergeSameRoomTest extends TestCase
+{
+    private function room(int $contract, int $surveyDetail, int $master, string $name, int $contractRoom): array
+    {
+        return [
+            'room_id' => $surveyDetail, 'survey_detail_id' => $surveyDetail, 'survey_id' => $contract * 10,
+            'master_room_id' => $master, 'contract_room_id' => $contractRoom, 'building_id' => 7,
+            'room_floor' => '1', 'room_type' => 'Indoor', 'room_name' => $name, 'specifications' => null,
+            'source_contract_id' => $contract,
+        ];
+    }
+
+    private function rental(int $contract, int $rentalId, int $price, int $master, string $name, int $contractRoom): array
+    {
+        return [
+            'rental_id' => $rentalId, 'rental_price' => $price, 'room_id' => $master, 'survey_detail_id' => null,
+            'survey_id' => $contract * 10, 'master_room_id' => $master, 'contract_room_id' => $contractRoom,
+            'room_name' => $name, 'room_type' => 'Indoor', 'source_contract_id' => $contract,
+            'source_contract_number' => "CT-{$contract}",
+        ];
+    }
+
+    private function merge(array $sources): array
+    {
+        $method = new \ReflectionMethod(ContractRenewalController::class, 'mergeRenewalSources');
+        $method->setAccessible(true);
+
+        return $method->invoke(app(ContractRenewalController::class), collect($sources));
+    }
+
+    public function test_same_room_in_two_contracts_becomes_one_room_holding_every_rental(): void
+    {
+        $merged = $this->merge([
+            ['rooms' => [$this->room(1, 101, 501, 'Office', 11), $this->room(1, 102, 502, 'Toilet', 12), $this->room(1, 103, 503, 'Toilet', 13)],
+             'rentals' => [$this->rental(1, 1, 300, 501, 'Office', 11), $this->rental(1, 2, 700, 501, 'Office', 11)]],
+            // Master room beda (survey lain), tapi building-lantai-tipe-nama sama persis.
+            ['rooms' => [$this->room(2, 201, 601, 'office ', 21), $this->room(2, 202, 602, 'Toilet', 22), $this->room(2, 203, 603, 'Lobby', 23)],
+             'rentals' => [$this->rental(2, 1, 400, 601, 'office ', 21), $this->rental(2, 3, 100, 601, 'office ', 21), $this->rental(2, 9, 50, 603, 'Lobby', 23)]],
+        ]);
+
+        // Office sekali, dua Toilet kontrak 1 tetap terpisah, Toilet kontrak 2 menyatu ke Toilet pertama, Lobby baru.
+        $this->assertSame([101, 102, 103, 203], $merged['rooms']->pluck('survey_detail_id')->all());
+
+        $office = $merged['rentals']->where('contract_room_id', 11);
+        $this->assertCount(4, $office);
+        $this->assertSame(1500, $office->sum('rental_price'));
+        $this->assertSame(['CT-1', 'CT-1', 'CT-2', 'CT-2'], $office->pluck('source_contract_number')->values()->all());
+        $this->assertTrue($office->where('source_contract_id', 2)->every(fn ($r) => $r['survey_id'] === 10 && $r['survey_detail_id'] === 101 && $r['master_room_id'] === 501));
+
+        $this->assertSame(23, $merged['rentals']->firstWhere('rental_id', 9)['contract_room_id']);
+    }
+
+    public function test_same_room_on_another_floor_is_not_merged(): void
+    {
+        $other = $this->room(2, 201, 601, 'Office', 21);
+        $other['room_floor'] = '2';
+
+        $merged = $this->merge([
+            ['rooms' => [$this->room(1, 101, 501, 'Office', 11)], 'rentals' => []],
+            ['rooms' => [$other], 'rentals' => [$this->rental(2, 1, 400, 601, 'Office', 21)]],
+        ]);
+
+        $this->assertCount(2, $merged['rooms']);
+        $this->assertSame(21, $merged['rentals']->first()['contract_room_id']);
+    }
+}

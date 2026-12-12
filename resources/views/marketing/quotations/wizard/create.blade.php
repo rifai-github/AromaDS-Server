@@ -2995,9 +2995,10 @@ $(document).ready(function() {
                 quantity: config.find('input[name*="[quantity]"]').val() || '1',
                 qty_free: config.find('input[name*="[qty_free]"]').val() || '0',
                 remark: config.find('input[name*="[remark]"]').val() || '',
-                rental_alias: config.find('[name*="[rental_alias]"]').val() || ''
+                rental_alias: config.find('[name*="[rental_alias]"]').val() || '',
+                source_contract_number: config.attr('data-source-contract') || ''
             };
-            
+
             rentalConfigs.push({
                 uniqueId: uniqueId,
                 surveyId: surveyId,
@@ -5652,6 +5653,15 @@ $(document).ready(function() {
                 if ($(`#rental-config-${config.uniqueId}`).length === 0) {
                     addRentalItem(surveyId, actualRoomId, addButton, config.uniqueId);
                 }
+
+                // Pak Hengky 12 Des 2026: rental hasil gabung kontrak diberi flag nomor kontrak lama.
+                const sourceContract = String((config.formData && config.formData.source_contract_number) || '');
+                const restoredCard = $(`#rental-config-${config.uniqueId}`);
+                if (sourceContract && restoredCard.length && !restoredCard.attr('data-source-contract')) {
+                    restoredCard.attr('data-source-contract', sourceContract);
+                    restoredCard.find('.card-header h6').first()
+                        .append($('<span class="badge bg-secondary ms-2">').text('Kontrak lama: ' + sourceContract));
+                }
                 
                 // Wait for form to be created, then fill it
                 // Increased delay to ensure populateRentalRoomOptions can find the DOM elements
@@ -6883,7 +6893,8 @@ $(document).ready(function() {
                                     quantity: rental.quantity,
                                     qty_free: rental.qty_free || 0,
                                     remark: rental.notes,
-                                    rental_alias: rental.rental_alias
+                                    rental_alias: rental.rental_alias,
+                                    source_contract_number: rental.source_contract_number || ''
                                 }
                             };
                         });

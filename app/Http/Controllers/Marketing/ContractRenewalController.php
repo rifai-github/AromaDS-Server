@@ -525,6 +525,7 @@ class ContractRenewalController extends Controller
                 ->merge($additionalContracts)
                 ->map(fn (Contract $sourceContract) => $this->buildRenewalSourcePayload($sourceContract));
 
+            $merged = $this->mergeRenewalSources($sources);
             $renewalSurveys = $this->getRenewalSurveys($contract);
             $allSurveys = $sources
                 ->flatMap(fn ($source) => $source['surveys'])
@@ -555,8 +556,8 @@ class ContractRenewalController extends Controller
                 'notes_operation' => $contract->notes_operation,
                 'notes_finance' => $contract->notes_finance,
                 'notes_sales' => $contract->notes_sales, // Will trigger pop-up in renewal wizard
-                'rooms' => $this->mergeRenewalRooms($sources),
-                'rentals' => $sources->flatMap(fn ($source) => $source['rentals'])->values(),
+                'rooms' => $merged['rooms'],
+                'rentals' => $merged['rentals'],
                 'survey' => $renewalSurveys->first() ? $this->formatRenewalSurvey($renewalSurveys->first(), $contract) : null,
                 'surveys' => $allSurveys,
                 'remark_internal' => $contract->internal_remark ?? ($contract->quotation->internal_notes ?? ''),
@@ -722,16 +723,94 @@ class ContractRenewalController extends Controller
     }
 
     /**
-     * Ruangan dari beberapa kontrak: satu ruangan fisik cukup sekali.
+     * Pak Hengky 12 Des 2026: ruangan dengan building-lantai-tipe-nama yang sama persis dari
+     * kontrak berbeda jadi SATU ruangan (dicentang sekali di survey), dan semua rental kontrak
+     * lain pindah ke ruangan itu, jadi harga ruangan = jumlah semua rentalnya. Rental yang sama
+     * tetap baris terpisah (source_contract_number = flag kontrak lama, harga masing-masing).
+     * Dalam satu kontrak ruangan kembar (mis. 2 Toilet) tetap terpisah: dipasangkan per urutan.
      */
-    private function mergeRenewalRooms($sources)
+    private function mergeRenewalSources($sources): array
     {
-        return $sources
-            ->flatMap(fn ($source) => $source['rooms'])
-            ->unique(fn ($room) => $room['master_room_id']
+        $rooms = collect();
+        $keptByKey = [];
+        $keptByMaster = [];
+        $rentals = collect();
+
+        foreach ($sources as $source) {
+            $seenInSource = [];
+            $remap = [];
+
+            $sourceRooms = collect($source['rooms'])->unique(fn ($room) => $room['master_room_id']
                 ? 'id:' . (int) $room['master_room_id']
-                : 'name:' . $this->normalizeRenewalText($room['room_name'] ?? ''))
-            ->values();
+                : 'name:' . $this->normalizeRenewalText($room['room_name'] ?? ''));
+
+            foreach ($sourceRooms as $room) {
+                $key = $this->renewalRoomMergeKey($room);
+                $occurrence = $seenInSource[$key] = ($seenInSource[$key] ?? -1) + 1;
+                $masterId = (int) ($room['master_room_id'] ?? 0);
+                // Master room yang sama = ruangan fisik yang sama, walau nama/tipe di survey beda.
+                $target = ($masterId ? ($keptByMaster[$masterId] ?? null) : null)
+                    ?? $keptByKey[$key][$occurrence] ?? null;
+
+                if ($target === null) {
+                    $keptByKey[$key][] = $room;
+                    if ($masterId) {
+                        $keptByMaster[$masterId] = $room;
+                    }
+                    $rooms->push($room);
+                } elseif (($target['source_contract_id'] ?? null) !== ($room['source_contract_id'] ?? null)) {
+                    $remap[] = ['from' => $room, 'to' => $target];
+                }
+            }
+
+            foreach ($source['rentals'] as $rental) {
+                foreach ($remap as $pair) {
+                    if ($this->renewalRentalBelongsToRoom($rental, $pair['from'])) {
+                        $to = $pair['to'];
+                        $rental['survey_id'] = $to['survey_id'];
+                        $rental['survey_detail_id'] = $to['survey_detail_id'];
+                        $rental['room_id'] = $to['room_id'];
+                        $rental['master_room_id'] = $to['master_room_id'];
+                        $rental['contract_room_id'] = $to['contract_room_id'];
+                        $rental['room_name'] = $to['room_name'];
+                        $rental['room_type'] = $to['room_type'];
+                        break;
+                    }
+                }
+
+                $rentals->push($rental);
+            }
+        }
+
+        return ['rooms' => $rooms->values(), 'rentals' => $rentals->values()];
+    }
+
+    private function renewalRoomMergeKey(array $room): string
+    {
+        $specs = json_decode((string) ($room['specifications'] ?? ''), true);
+        $floor = $room['room_floor'] ?? (is_array($specs) ? ($specs['floor'] ?? null) : null);
+
+        return implode('|', [
+            (int) ($room['building_id'] ?? 0),
+            $this->normalizeRenewalText((string) $floor) ?? '',
+            $this->normalizeRenewalText($room['room_type'] ?? null) ?? '',
+            $this->normalizeRenewalText($room['room_name'] ?? null) ?? '',
+        ]);
+    }
+
+    private function renewalRentalBelongsToRoom(array $rental, array $room): bool
+    {
+        if ($room['contract_room_id'] && $rental['contract_room_id']) {
+            return (int) $rental['contract_room_id'] === (int) $room['contract_room_id'];
+        }
+
+        if ($room['master_room_id'] && $rental['master_room_id']) {
+            return (int) $rental['master_room_id'] === (int) $room['master_room_id'];
+        }
+
+        $name = $this->normalizeRenewalText($room['room_name'] ?? null);
+
+        return $name !== null && $this->normalizeRenewalText($rental['room_name'] ?? null) === $name;
     }
 
     private function buildRenewalRentalRow(Contract $contract, $rental, $activeUnitOnWalls): array
@@ -921,6 +1000,8 @@ class ContractRenewalController extends Controller
                         'room_type' => $surveyDetail->room_type ?? $unitOnWall?->room?->room_type ?? $room->room->room_type ?? null,
                         'specifications' => $surveyDetail?->specifications ?: $this->masterRoomSpecifications($room->room),
                         'billing_group_id' => $room->billing_group_id,
+                        'building_id' => $room->room->building_id ?? $contract->quotation?->survey?->building_id,
+                        'room_floor' => $room->room->room_floor ?? null,
                         'aroma_product_id' => $quotRoom->aroma_product_id ?? $unitOnWall?->product_id ?? null,
                         'aroma_variant' => $quotRoom->aroma_variant ?? $unitOnWall?->product?->variant ?? null,
                     ];
@@ -982,11 +1063,15 @@ class ContractRenewalController extends Controller
                         ->first();
                 }
 
+                $masterRoom = $resolvedRoomId ? \App\Models\MasterRoom::find($resolvedRoomId) : null;
+
                 return [
                     'room_id' => $surveyDetail->id ?? $resolvedRoomId,
                     'survey_detail_id' => $surveyDetail?->id,
                     'survey_id' => $surveyDetail?->survey_id,
                     'master_room_id' => $resolvedRoomId,
+                    'building_id' => $masterRoom?->building_id ?? $contract->quotation?->survey?->building_id,
+                    'room_floor' => $masterRoom?->room_floor,
                     'contract_room_id' => null,
                     'unit_on_wall_id' => $unitOnWall?->id,
                     'unit_on_wall_status' => $unitOnWall?->status,
@@ -994,9 +1079,7 @@ class ContractRenewalController extends Controller
                     'serial_number' => $unitOnWall?->serial_number,
                     'room_name' => $resolvedRoomName,
                     'room_type' => $surveyDetail?->room_type ?? $resolvedRoomType,
-                    'specifications' => $surveyDetail?->specifications ?: $this->masterRoomSpecifications(
-                        \App\Models\MasterRoom::find($resolvedRoomId)
-                    ),
+                    'specifications' => $surveyDetail?->specifications ?: $this->masterRoomSpecifications($masterRoom),
                     'billing_group_id' => null,
                     'aroma_product_id' => $quotRoom?->aroma_product_id ?? $unitOnWall?->product_id ?? null,
                     'aroma_variant' => $quotRoom?->aroma_variant ?? $unitOnWall?->product?->variant ?? null,
