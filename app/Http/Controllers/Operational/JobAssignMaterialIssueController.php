@@ -4822,6 +4822,11 @@ class JobAssignMaterialIssueController extends Controller
                 $categoryName = $product->productCategory->name ?? '';
                 
                 $isAromaType = $this->isQuotationAromaMaterialSlot($detail, $product, $productTypeName ?: $categoryName ?: $productName);
+
+                // Pak Hengky 12 Des 2026: tanpa aroma SQ, aroma ikut default rental (bukan skor Material List).
+                if ($isAromaType && $detail->masterProduct) {
+                    $product = $detail->masterProduct;
+                }
                 
                 // MOM12: Check if form data has changes for this room+component
                 $formKey = $jaRoom->room_name . '_' . $detail->id;

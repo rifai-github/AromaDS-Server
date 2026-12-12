@@ -12123,6 +12123,12 @@ class JobScheduleController extends Controller
                     $product = $this->resolvePreferredRentalDetailProduct($detail, $rentalProduct, $detail->masterProduct);
                     $isAromaType = $this->isAromaRentalDetail($detail, $product);
 
+                    // Pak Hengky 12 Des 2026: aroma MA = aroma SQ, lalu default rental. Skor Material
+                    // List bisa memilih aroma lain ("ADS 100" cocok ke "Lemon Squash 100 ml").
+                    if ($isAromaType && !$aromaProduct && $detail->masterProduct) {
+                        $product = $detail->masterProduct;
+                    }
+
                     if (!$product && $isAromaType && $aromaProduct) {
                         $product = $aromaProduct;
                         $hasSubstitutedAroma = true;
