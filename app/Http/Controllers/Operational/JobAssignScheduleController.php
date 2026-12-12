@@ -1410,6 +1410,14 @@ class JobAssignScheduleController extends Controller
                         }
                     }
                     
+                    // Pak Hengky 12 Des 2026: slot aroma tanpa aroma SQ & tanpa default rental = kosong
+                    // di MA, bukan produk pertama Material List.
+                    $detailSlotName = strtolower(($detail->productCategory->name ?? '') . ' ' . ($detail->productType->name ?? ''));
+                    if (!$product && !$detail->masterProduct && !($detail->productCategory->is_unit ?? false)
+                        && preg_match('/aroma|fragrance|scent/', $detailSlotName)) {
+                        continue;
+                    }
+
                     // If product still not set after PRIORITY 2, try PRIORITY 3
                     if (!$product) {
                         // PRIORITY 3: If no product in rental_detail, check Material List (allowedProducts)

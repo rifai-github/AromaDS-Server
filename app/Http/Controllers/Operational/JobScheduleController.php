@@ -12124,8 +12124,9 @@ class JobScheduleController extends Controller
                     $isAromaType = $this->isAromaRentalDetail($detail, $product);
 
                     // Pak Hengky 12 Des 2026: aroma MA = aroma SQ, lalu default rental. Skor Material
-                    // List bisa memilih aroma lain ("ADS 100" cocok ke "Lemon Squash 100 ml").
-                    if ($isAromaType && !$aromaProduct && $detail->masterProduct) {
+                    // List bisa memilih aroma lain ("ADS 100" cocok ke "Lemon Squash 100 ml"). Keduanya
+                    // kosong = aroma kosong di MA.
+                    if ($isAromaType && !$aromaProduct) {
                         $product = $detail->masterProduct;
                     }
 

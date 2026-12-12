@@ -1690,7 +1690,8 @@ class JobAssignMaterialIssueController extends Controller
                         $product = $detail->masterProduct;
                         \Log::info("  ✓ Detail '{$productCategoryName}': Menggunakan product dari rental_detail: {$product->name} (ID: {$product->id})");
                     } else {
-                        $product = $this->resolvePreferredRentalDetailProduct($detail, $rental, null);
+                        // Pak Hengky 12 Des 2026: aroma tanpa aroma SQ & default rental = kosong.
+                        $product = $isAromaType ? null : $this->resolvePreferredRentalDetailProduct($detail, $rental, null);
                         if (!$product) {
                             \Log::warning("  Detail '{$productCategoryName}' (ID: {$detail->id}) tidak memiliki product atau Material List. Detail akan di-skip.");
                             continue;
@@ -2033,7 +2034,8 @@ class JobAssignMaterialIssueController extends Controller
                             // Use product from rental_detail
                             $product = $detail->masterProduct;
                         } else {
-                            $product = $this->resolvePreferredRentalDetailProduct($detail, $rental, null);
+                            // Pak Hengky 12 Des 2026: aroma tanpa aroma SQ & default rental = kosong.
+                            $product = $isAromaType ? null : $this->resolvePreferredRentalDetailProduct($detail, $rental, null);
                         }
                     }
                     
@@ -4839,6 +4841,7 @@ class JobAssignMaterialIssueController extends Controller
                 
                 $useFormData = false;
                 $userManuallyChangedProduct = false;
+                $aromaFromSq = false;
                 $formQty = $qty;
                 $formConvert = $detail->convert ?? 1;
                 $formBom = $product->bom_quantity ?? 0;
@@ -4914,6 +4917,7 @@ class JobAssignMaterialIssueController extends Controller
                     if ($customProduct) {
                         $product = $customProduct; // Swap to quotation aroma
                         $hasSubstitutedAroma = true;
+                        $aromaFromSq = true;
                         
                         \Log::info("Using quotation aroma product: {$product->name} for room {$jaRoom->room_name} (Overriding rental default)");
                     } elseif ($quotationProduct) {
@@ -4925,7 +4929,12 @@ class JobAssignMaterialIssueController extends Controller
                         ]);
                     }
                 }
-                
+
+                // Pak Hengky 12 Des 2026: aroma tanpa aroma SQ & tanpa default rental = kosong di MA.
+                if ($isAromaType && !$detail->masterProduct && !$userManuallyChangedProduct && !$aromaFromSq) {
+                    continue;
+                }
+
                 // Use form values if available, otherwise use original
                 $finalQty = $useFormData && $formQty > 0 ? $formQty : $qty;
                 $finalConvert = $useFormData ? $formConvert : ($detail->convert ?? 1);
