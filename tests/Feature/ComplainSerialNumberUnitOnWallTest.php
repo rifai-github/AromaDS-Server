@@ -722,6 +722,53 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(self::ROOM_ID, (int) UnitOnWall::where('serial_number', 'NEW-SN-0009')->value('room_id'));
     }
 
+    public function test_two_rentals_in_one_room_each_record_their_own_unit_serial(): void
+    {
+        // JKT-CSR/26-12/0187 (14 Des 2026): STORE punya rental ADS2500S + L1000 (2 unit). Unit kedua
+        // ditolak "Ruangan ini sudah punya unit dengan SN tercatat" setelah unit pertama dicatat.
+        $job = $this->seedNoMaterialFixture('service');
+        UnitOnWall::query()->delete();
+        SerialNumber::query()->delete();
+        Schema::table('job_advice_rooms', fn (Blueprint $table) => $table->unsignedBigInteger('rental_product_id')->nullable());
+        Schema::create('master_rentals', function (Blueprint $table) {
+            $table->id();
+            $table->string('rental_name')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('rental_details', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('master_rental_id');
+            $table->unsignedBigInteger('master_product_id');
+            $table->softDeletes();
+        });
+        Schema::create('product_categories', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_unit')->nullable();
+        });
+        Schema::table('master_products', fn (Blueprint $table) => $table->unsignedBigInteger('product_category_id')->nullable());
+        DB::table('master_rentals')->insert([['id' => 61, 'rental_name' => 'ADS 2500S'], ['id' => 308, 'rental_name' => 'ADS L1000']]);
+        DB::table('job_advice_rooms')->delete();
+        $first = DB::table('job_advice_rooms')->insertGetId(['job_advice_id' => $job->job_advice_id, 'room_id' => self::ROOM_ID, 'room_name' => 'Ruang Extra', 'rental_product_id' => 61]);
+        $second = DB::table('job_advice_rooms')->insertGetId(['job_advice_id' => $job->job_advice_id, 'room_id' => self::ROOM_ID, 'room_name' => 'Ruang Extra', 'rental_product_id' => 308]);
+
+        $scan = fn (string $serial, int $adviceRoomId) => app(JobController::class)->validateSerialNumber(
+            Request::create("/api/v1/mobile/jobs/{$job->id}/validate-serial-number", 'POST', [
+                'serial_number' => $serial, 'room_name' => 'Ruang Extra', 'room_id' => $adviceRoomId,
+            ]),
+            $job->id
+        );
+
+        $this->assertSame(200, $scan('OLD-2500S', $first)->getStatusCode());
+        $response = $scan('OLD-L1000', $second);
+        $this->assertSame(200, $response->getStatusCode(), json_encode($response->getData(true)));
+        $this->assertSame(308, (int) UnitOnWall::where('serial_number', 'OLD-L1000')->value('rental_id'));
+        $this->assertSame(404, $scan('OLD-OTHER', $second)->getStatusCode(), 'Unit L1000 sudah ber-SN: SN lain ditolak');
+        Schema::dropIfExists('master_rentals');
+        Schema::dropIfExists('rental_details');
+        Schema::dropIfExists('product_categories');
+    }
+
     public function test_service_job_fills_the_serial_of_an_existing_unit_without_serial(): void
     {
         $job = $this->seedNoMaterialFixture('service');

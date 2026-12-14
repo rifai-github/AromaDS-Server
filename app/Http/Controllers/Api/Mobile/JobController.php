@@ -8327,7 +8327,7 @@ class JobController extends Controller
             // SN yang di-scan seperti job service, lalu lanjut sebagai unit on wall biasa.
             if (! $unitOnWall && ! $request->boolean('resolve_only')
                 && ! in_array(strtolower($job->status), ['completed', 'done_job', 'done job'], true)) {
-                $recorded = $this->recordSerialForUnitWithoutSn($job, $serialNumberInput, $selectedRoomName);
+                $recorded = $this->recordSerialForUnitWithoutSn($job, $serialNumberInput, $selectedRoomName, $request->filled('room_id') ? (int) $request->room_id : null);
                 if ($recorded instanceof \Illuminate\Http\JsonResponse) {
                     return $recorded;
                 }
@@ -8572,7 +8572,7 @@ class JobController extends Controller
         // dimulai. Bila ruangan itu sudah punya SN, atau SN-nya sudah terdaftar di tempat lain,
         // validasi tetap berlaku seperti biasa.
         if (! $request->boolean('resolve_only') && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job))) {
-            $recorded = $this->recordSerialForUnitWithoutSn($job, $serialNumberInput, $selectedRoomName);
+            $recorded = $this->recordSerialForUnitWithoutSn($job, $serialNumberInput, $selectedRoomName, $request->filled('room_id') ? (int) $request->room_id : null);
             if ($recorded instanceof \Illuminate\Http\JsonResponse) {
                 return $recorded;
             }
@@ -8686,7 +8686,7 @@ class JobController extends Controller
      * @return \App\Models\UnitOnWall|\Illuminate\Http\JsonResponse|null null = tak bisa dicatat
      *                                                                    (ruangan tak diketahui)
      */
-    private function recordSerialForUnitWithoutSn(JobSchedule $job, string $serialNumberInput, ?string $selectedRoomName)
+    private function recordSerialForUnitWithoutSn(JobSchedule $job, string $serialNumberInput, ?string $selectedRoomName, ?int $adviceRoomId = null)
     {
         $serial = trim($serialNumberInput);
         $jobAdvice = $job->jobAdvice;
@@ -8700,7 +8700,10 @@ class JobController extends Controller
         // PDG-CSR/26-12/0002 (14 Des 2026): JA Catalyst mencakup 5 gedung yang sama-sama punya
         // "LOBBY" - tanpa filter gedung unit Padang tercatat di LOBBY Bintaro.
         $buildingRooms = $jobAdvice->rooms->filter(fn ($room) => (int) $room->contractRoom?->room?->building_id === (int) $job->building_id);
-        $jaRoom = ($buildingRooms->isNotEmpty() ? $buildingRooms : $jobAdvice->rooms)->first(function ($room) use ($roomName, $job) {
+        // JKT-CSR/26-12/0187 (14 Des 2026): STORE punya 2 rental (2 unit) - kartu yang di-scan
+        // (room_id = job_advice_room_id dari APK) menentukan rental/unit mana yang dicatat.
+        $jaRoom = $adviceRoomId ? $jobAdvice->rooms->firstWhere('id', $adviceRoomId) : null;
+        $jaRoom ??= ($buildingRooms->isNotEmpty() ? $buildingRooms : $jobAdvice->rooms)->first(function ($room) use ($roomName, $job) {
             $names = array_filter([
                 $room->room_name,
                 $room->contractRoom?->room?->room_name,
@@ -8734,6 +8737,13 @@ class JobController extends Controller
             ->where('status', 'active')
             ->when($roomId, fn ($query) => $query->where('room_id', $roomId), fn ($query) => $query->whereRaw('LOWER(TRIM(room_name)) = ?', [strtolower((string) $roomName)]))
             ->get();
+        // Ruangan dengan lebih dari satu rental: unit rental lain bukan unit kartu ini.
+        $rentalsInRoom = $jobAdvice->rooms
+            ->filter(fn ($room) => $roomId && (int) ($room->contractRoom?->room_id ?? $room->room_id) === (int) $roomId)
+            ->pluck('rental_product_id')->filter()->unique();
+        if ($rentalsInRoom->count() > 1 && $jaRoom->rental_product_id) {
+            $roomUnits = $roomUnits->filter(fn ($unit) => ! $unit->rental_id || (int) $unit->rental_id === (int) $jaRoom->rental_product_id)->values();
+        }
 
         $withSerial = $roomUnits->first(fn ($unit) => trim((string) $unit->serial_number) !== '' || $unit->serial_number_id);
         if ($withSerial) {
