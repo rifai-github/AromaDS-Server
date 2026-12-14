@@ -99,22 +99,24 @@ class OperationalAreaService
             return self::$serviceBranchByCity[$cityId];
         }
 
-        $branch = Branch::where('city_id', $cityId)
+        // Hengky 14 Des 2026: Operational Area yang dicentang menang atas kota asal branch -
+        // Banda Aceh dicentang MDN tapi dulu jatuh ke TEST PUSAT (kota asalnya Banda Aceh).
+        $branch = OperationalArea::where('city_id', $cityId)
+            ->whereNull('delete_at')
             ->where('is_active', true)
-            ->orderByDesc('has_warehouse')
+            ->whereHas('branch', function ($query) {
+                $query->where('is_active', true);
+            })
+            ->with('branch')
             ->orderBy('id')
-            ->first();
+            ->first()?->branch;
 
         if (!$branch) {
-            $branch = OperationalArea::where('city_id', $cityId)
-                ->whereNull('delete_at')
+            $branch = Branch::where('city_id', $cityId)
                 ->where('is_active', true)
-                ->whereHas('branch', function ($query) {
-                    $query->where('is_active', true);
-                })
-                ->with('branch')
+                ->orderByDesc('has_warehouse')
                 ->orderBy('id')
-                ->first()?->branch;
+                ->first();
         }
 
         self::$serviceBranchByCity[$cityId] = $branch;
