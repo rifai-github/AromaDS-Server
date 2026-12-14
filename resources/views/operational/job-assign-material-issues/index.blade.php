@@ -1066,6 +1066,15 @@
                             }
                             
                             $productType = $item->product && $item->product->productType ? $item->product->productType->name : '-';
+                            // DR 14 Des 2026: Tipe Material = Material Type di Master Rental (kategori rental detail),
+                            // bukan tipe produk - Cleaner tampil "Cleaner", bukan "Refill".
+                            $rentalDetailCategoryNames ??= [];
+                            if ($rentalDetailId && !array_key_exists($rentalDetailId, $rentalDetailCategoryNames)) {
+                                $rentalDetailCategoryNames[$rentalDetailId] = \App\Models\RentalDetail::with('productCategory:id,name')->find($rentalDetailId)?->productCategory?->name;
+                            }
+                            $materialTypeLabel = ($rentalDetailId ? $rentalDetailCategoryNames[$rentalDetailId] : null)
+                                ?? $item->product?->productCategory?->name
+                                ?? $productType;
                             $materialName = $item->product ? $item->product->name : '-';
 
                             $activeRoomFilter = trim((string) request('room_name', ''));
@@ -1084,7 +1093,7 @@
                             }
 
                             $activeProductTypeFilter = trim((string) request('product_type', ''));
-                            if ($activeProductTypeFilter !== '' && stripos($productType, $activeProductTypeFilter) === false) {
+                            if ($activeProductTypeFilter !== '' && stripos($materialTypeLabel . ' ' . $productType, $activeProductTypeFilter) === false) {
                                 continue;
                             }
 
@@ -1629,7 +1638,7 @@
                             </td>
 
                             <!-- 13. Tipe Material -->
-                            <td>{{ $productType }}</td>
+                            <td>{{ $materialTypeLabel }}</td>
                             
                             <!-- 14. Qty BOM / Target -->
                             <td class="text-center bom-qty-display">
@@ -4603,10 +4612,8 @@ function updateMaterial(itemId, selectElement) {
                 stockDisplay.style.color = (data.stock || 0) > 0 ? '#059669' : '#dc2626';
             }
 
-            // 3. Update Product Type display (Column 14 - Tipe Material)
-            const typeCell = row.cells[13]; // 0-indexed column 13
-            if (typeCell && data.product_type) {
-                typeCell.textContent = data.product_type;
+            // 3. Kolom Tipe Material = Material Type rental (tetap); cukup simpan tipe produk barunya.
+            if (data.product_type) {
                 row.setAttribute('data-product-type', data.product_type);
             }
 
