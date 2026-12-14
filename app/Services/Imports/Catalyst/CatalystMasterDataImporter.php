@@ -4944,8 +4944,10 @@ class CatalystMasterDataImporter
             ), 'survey_details', [
                 'survey_id' => $surveyId,
                 'room_name' => $roomName,
-            ], [
+                // 14 Des 2026 (BLP-SQ/26-11/0127): LOUNGE Lt 1 & Lt 2 bernama sama; tanpa room_id
+                // fallback-match menyatukan keduanya ke satu survey_detail, baris SQ-nya saling timpa.
                 'room_id' => $roomId,
+            ], [
                 'room_type' => $this->catalystRoomTypeName($this->cleanString($row['RoomCode'] ?? null)) ?? 'service',
                 'quantity_needed' => 1,
                 'room_area' => max(0, (float) ($row['Panjang'] ?? 0) * (float) ($row['Lebar'] ?? 0)),

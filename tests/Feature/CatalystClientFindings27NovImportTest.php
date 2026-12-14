@@ -972,6 +972,45 @@ class CatalystClientFindings27NovImportTest extends TestCase
         $this->assertSame([2], array_values(array_unique(array_map(fn ($row) => (int) $row->Revisi, $rows))));
     }
 
+    public function test_same_room_name_on_two_floors_stays_two_survey_details(): void
+    {
+        // BLP-SQ/26-11/0127 (14 Des 2026): LOUNGE Lt 1 & Lt 2 dulu menyatu jadi satu survey_detail
+        // (fallback-match survey_id + room_name), baris SQ Lt 1 tertimpa Lt 2 -> "kurang 1 ruangan".
+        $this->createImportMaps();
+        $this->createRoomTables();
+        $this->createQuotationSource();
+        $this->create('surveys', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('building_id')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
+        });
+        $this->create('survey_details', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('survey_id');
+            $table->string('room_name');
+            $table->unsignedBigInteger('room_id')->nullable();
+            $table->string('room_type')->nullable();
+            $table->integer('quantity_needed')->nullable();
+            $table->decimal('room_area', 10, 2)->nullable();
+            $table->text('specifications')->nullable();
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->timestamps();
+        });
+        DB::table('surveys')->insert(['id' => 34918, 'building_id' => 15956, 'customer_id' => 13316]);
+        $this->map('MKTQuotationRental_survey', 'BLP-SQ/26-11/0127||ADS-SMDG0002', 'surveys', 34918);
+        DB::table('MKTQuotationRental')->delete();
+        $row = ['TransNmbr' => 'BLP-SQ/26-11/0127', 'Revisi' => 0, 'Building' => 'ADS-SMDG0002', 'Product' => 'ADS30512300',
+            'QtyTotal' => 2, 'PriceForex' => 1267500, 'RoomCode' => '027', 'Room' => 'LOUNGE'];
+        DB::table('MKTQuotationRental')->insert([$row + ['FloorCode' => '010'], $row + ['FloorCode' => '011']]);
+
+        $this->importer()->call('survey_details');
+
+        $details = DB::table('survey_details')->where('survey_id', 34918)->get();
+        $this->assertCount(2, $details);
+        $this->assertCount(2, $details->pluck('room_id')->unique());
+    }
+
     public function test_valid_contract_is_imported_active_with_catalyst_end_date(): void
     {
         $this->createImportMaps();
