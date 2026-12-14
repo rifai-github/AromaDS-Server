@@ -910,6 +910,8 @@
                         <th data-column="issue_date" data-type="date">Issue Date</th>
                         <th data-column="status">Status</th>
                         <th data-column="reference_no">Reference No</th>
+                        <th data-column="building__name">Building</th>
+                        <th data-column="customer__name">Customer</th>
                         <th data-column="requestedBy__name">Request By</th>
                         <th data-column="issuedBy__name">Diserahkan Oleh</th>
                         <th data-column="receivedBy__name">Diterima Oleh</th>
@@ -940,6 +942,8 @@
                             </span>
                         </td>
                         <td>{{ $issuing->reference_no ?? '-' }}</td>
+                        <td>{{ $issuing->building_names ? str_replace(',', ', ', $issuing->building_names) : '-' }}</td>
+                        <td>{{ $issuing->customer_names ? str_replace(',', ', ', $issuing->customer_names) : '-' }}</td>
                         <td>{{ $issuing->requestedBy?->name ?? 'N/A' }}</td>
                         <td>{{ $issuing->status !== 'pending' ? ($issuing->issuedBy?->name ?? '-') : '-' }}</td>
                         <td>{{ $issuing->receivedBy?->name ?? '-' }}</td>

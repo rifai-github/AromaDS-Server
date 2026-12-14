@@ -95,6 +95,18 @@ class InventoryIssuingController extends Controller
             }
         }, 'warehouse_id');
 
+        // DR 14 Des 2026: kolom Building + Customer - dari job schedule lewat MI (reference_no).
+        $jobsOfIssuing = 'FROM material_issues mi'
+            .' JOIN job_assign_material_issues jami ON jami.material_issue_id = mi.id AND jami.deleted_at IS NULL'
+            .' JOIN job_assign_schedules jas ON jas.id = jami.job_assign_schedule_id'
+            .' JOIN job_schedules js ON js.id = jas.job_schedule_id';
+        $whereIssuing = ' WHERE mi.issue_number = inventory_issuings.reference_no AND mi.deleted_at IS NULL';
+        $buildingSql = "(SELECT GROUP_CONCAT(DISTINCT COALESCE(NULLIF(b.name, ''), b.nama_gedung)) {$jobsOfIssuing} JOIN buildings b ON b.id = js.building_id{$whereIssuing})";
+        $customerSql = "(SELECT GROUP_CONCAT(DISTINCT c.name) {$jobsOfIssuing} JOIN job_advices ja ON ja.id = js.job_advice_id JOIN customers c ON c.id = ja.customer_id{$whereIssuing})";
+        $query->select('inventory_issuings.*')
+            ->selectRaw("{$buildingSql} AS building_names")
+            ->selectRaw("{$customerSql} AS customer_names");
+
         // Filter by branch (Top-level filter)
         if ($request->filled('branch_id')) {
             $query->where('branch_id', $request->branch_id);
@@ -193,9 +205,43 @@ class InventoryIssuingController extends Controller
                     $q->where('name', 'like', '%' . $filters['updatedBy__name'] . '%');
                 });
             }
+
+            if (!empty($filters['building__name'])) {
+                $query->whereRaw("{$buildingSql} LIKE ?", ['%' . $filters['building__name'] . '%']);
+            }
+
+            if (!empty($filters['customer__name'])) {
+                $query->whereRaw("{$customerSql} LIKE ?", ['%' . $filters['customer__name'] . '%']);
+            }
         }
-        
-        $issuings = $query->orderBy('created_at', 'desc')->paginateStd(25);
+
+        // DR 14 Des 2026: sort header kolom dulu diabaikan (selalu created_at desc).
+        $users = fn (string $fk) => "(SELECT u.name FROM users u WHERE u.id = inventory_issuings.{$fk})";
+        $sortable = [
+            'issuing_number' => 'inventory_issuings.issuing_number',
+            'id' => 'inventory_issuings.id',
+            'branch__name' => '(SELECT br.name FROM branches br WHERE br.id = inventory_issuings.branch_id)',
+            'issue_date' => 'inventory_issuings.issue_date',
+            'status' => 'inventory_issuings.status',
+            'reference_no' => 'inventory_issuings.reference_no',
+            'building__name' => $buildingSql,
+            'customer__name' => $customerSql,
+            'requestedBy__name' => $users('requested_by'),
+            'issuedBy__name' => $users('issued_by'),
+            'receivedBy__name' => $users('received_by'),
+            'remarks' => 'inventory_issuings.remarks',
+            'createdBy__name' => $users('created_by'),
+            'created_at' => 'inventory_issuings.created_at',
+            'updatedBy__name' => $users('updated_by'),
+            'updated_at' => 'inventory_issuings.updated_at',
+        ];
+        $sort = (string) $request->input('sort');
+        if (isset($sortable[$sort])) {
+            $direction = strtolower((string) $request->input('direction')) === 'desc' ? 'desc' : 'asc';
+            $query->orderByRaw("{$sortable[$sort]} {$direction}");
+        }
+
+        $issuings = $query->orderBy('inventory_issuings.created_at', 'desc')->paginateStd(25);
         
         // Pass filter values back to view
         $branches = \App\Models\Branch::where('is_active', true)->orderBy('name')->get();
