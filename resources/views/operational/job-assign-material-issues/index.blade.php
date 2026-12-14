@@ -196,9 +196,9 @@
     
     /* Horizontal offsets for sticky columns */
     .responsive-table tr th:nth-child(1), .responsive-table tr td:nth-child(1) { left: 0 !important; min-width: 50px !important; width: 50px !important; text-align: center; }
-    .responsive-table tr th:nth-child(2), .responsive-table tr td:nth-child(2) { left: 50px !important; min-width: 200px !important; width: 200px !important; }
-    .responsive-table tr th:nth-child(3), .responsive-table tr td:nth-child(3) { left: 250px !important; min-width: 250px !important; width: 250px !important; }
-    .responsive-table tr th:nth-child(4), .responsive-table tr td:nth-child(4) { left: 500px !important; min-width: 150px !important; width: 150px !important; }
+    .responsive-table tr th:nth-child(2), .responsive-table tr td:nth-child(2) { left: 50px !important; min-width: 100px !important; width: 100px !important; text-align: center; } /* Action */
+    .responsive-table tr th:nth-child(3), .responsive-table tr td:nth-child(3) { left: 150px !important; min-width: 200px !important; width: 200px !important; } /* Customer */
+    .responsive-table tr th:nth-child(4), .responsive-table tr td:nth-child(4) { left: 350px !important; min-width: 250px !important; width: 250px !important; } /* Gedung */
 
     /* Filter row sticky vertical position */
     .responsive-table thead tr.filter-row th {
@@ -237,8 +237,8 @@
     /* Ensure filter row cells stay sticky when scrolling horizontally */
     .responsive-table thead tr.filter-row th:nth-child(1) { left: 0 !important; }
     .responsive-table thead tr.filter-row th:nth-child(2) { left: 50px !important; }
-    .responsive-table thead tr.filter-row th:nth-child(3) { left: 250px !important; }
-    .responsive-table thead tr.filter-row th:nth-child(4) { left: 500px !important; }
+    .responsive-table thead tr.filter-row th:nth-child(3) { left: 150px !important; }
+    .responsive-table thead tr.filter-row th:nth-child(4) { left: 350px !important; }
 
     /* Filter input styling */
     .responsive-table thead tr.filter-row input,
@@ -255,13 +255,13 @@
         min-width: 200px; 
         max-width: 200px;
     }
-    /* Column 4: Team */
+    /* Column 4: Gedung (kolom beku terakhir) */
     .responsive-table th:nth-child(4), 
     .responsive-table td:nth-child(4) { 
-        left: 450px; 
-        width: 150px; 
-        min-width: 150px; 
-        max-width: 150px;
+        left: 350px; 
+        width: 250px; 
+        min-width: 250px; 
+        max-width: 250px;
         border-right: 2px solid #e5e7eb; /* Visual separator for freeze */
     }
 
@@ -300,23 +300,23 @@
 
     
     /* Column widths for other columns */
-    .responsive-table th:nth-child(5), .responsive-table td:nth-child(5) { width: 150px; min-width: 150px; } /* Job No */
-    .responsive-table th:nth-child(6), .responsive-table td:nth-child(6) { width: 100px; min-width: 100px; } /* Tanggal Job */
-    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 120px; min-width: 120px; } /* Ruangan */
-    .responsive-table th:nth-child(8), .responsive-table td:nth-child(8) { width: 150px; min-width: 150px; } /* Rental */
-    .responsive-table th:nth-child(9), .responsive-table td:nth-child(9) { width: 220px; min-width: 220px; } /* Material */
-    .responsive-table th:nth-child(10), .responsive-table td:nth-child(10) { width: 100px; min-width: 100px; text-align: center; } /* Qty Issue */
-    .responsive-table th:nth-child(11), .responsive-table td:nth-child(11) { width: 150px; min-width: 150px; } /* Warehouse */
-    .responsive-table th:nth-child(12), .responsive-table td:nth-child(12) { width: 120px; min-width: 120px; text-align: center; } /* Warehouse Stock */
-    .responsive-table th:nth-child(13), .responsive-table td:nth-child(13) { width: 150px; min-width: 150px; } /* Tipe Material */
-    .responsive-table th:nth-child(14), .responsive-table td:nth-child(14) { width: 120px; min-width: 120px; text-align: center; } /* Qty BOM */
-    .responsive-table th:nth-child(15), .responsive-table td:nth-child(15) { width: 100px; min-width: 100px; text-align: center; } /* Status */
-    .responsive-table th:nth-child(16), .responsive-table td:nth-child(16) { width: 200px; min-width: 200px; } /* Op. Notes */
-    .responsive-table th:nth-child(17), .responsive-table td:nth-child(17) { width: 120px; min-width: 120px; } /* Created By */
-    .responsive-table th:nth-child(18), .responsive-table td:nth-child(18) { width: 150px; min-width: 150px; } /* Created At */
-    .responsive-table th:nth-child(19), .responsive-table td:nth-child(19) { width: 120px; min-width: 120px; } /* Last Updated By */
-    .responsive-table th:nth-child(20), .responsive-table td:nth-child(20) { width: 150px; min-width: 150px; } /* Last Updated At */
-    .responsive-table th:nth-child(21), .responsive-table td:nth-child(21) { width: 100px; min-width: 100px; text-align: center; } /* Action */
+    .responsive-table th:nth-child(5), .responsive-table td:nth-child(5) { width: 250px; min-width: 250px; } /* Team */
+    .responsive-table th:nth-child(6), .responsive-table td:nth-child(6) { width: 150px; min-width: 150px; } /* Job No */
+    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 100px; min-width: 100px; } /* Tanggal Job */
+    .responsive-table th:nth-child(8), .responsive-table td:nth-child(8) { width: 120px; min-width: 120px; } /* Ruangan */
+    .responsive-table th:nth-child(9), .responsive-table td:nth-child(9) { width: 150px; min-width: 150px; } /* Rental */
+    .responsive-table th:nth-child(10), .responsive-table td:nth-child(10) { width: 220px; min-width: 220px; } /* Material */
+    .responsive-table th:nth-child(11), .responsive-table td:nth-child(11) { width: 100px; min-width: 100px; text-align: center; } /* Qty Issue */
+    .responsive-table th:nth-child(12), .responsive-table td:nth-child(12) { width: 150px; min-width: 150px; } /* Warehouse */
+    .responsive-table th:nth-child(13), .responsive-table td:nth-child(13) { width: 120px; min-width: 120px; text-align: center; } /* Warehouse Stock */
+    .responsive-table th:nth-child(14), .responsive-table td:nth-child(14) { width: 150px; min-width: 150px; } /* Tipe Material */
+    .responsive-table th:nth-child(15), .responsive-table td:nth-child(15) { width: 120px; min-width: 120px; text-align: center; } /* Qty BOM */
+    .responsive-table th:nth-child(16), .responsive-table td:nth-child(16) { width: 100px; min-width: 100px; text-align: center; } /* Status */
+    .responsive-table th:nth-child(17), .responsive-table td:nth-child(17) { width: 200px; min-width: 200px; } /* Op. Notes */
+    .responsive-table th:nth-child(18), .responsive-table td:nth-child(18) { width: 120px; min-width: 120px; } /* Created By */
+    .responsive-table th:nth-child(19), .responsive-table td:nth-child(19) { width: 150px; min-width: 150px; } /* Created At */
+    .responsive-table th:nth-child(20), .responsive-table td:nth-child(20) { width: 120px; min-width: 120px; } /* Last Updated By */
+    .responsive-table th:nth-child(21), .responsive-table td:nth-child(21) { width: 150px; min-width: 150px; } /* Last Updated At */
 
     /* Pagination Specific Styles */
         .pagination-controls {
@@ -942,6 +942,7 @@
                         <th style="width: 50px; min-width: 50px;">
                             <input type="checkbox" id="headerSelectAll" class="w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer" onchange="toggleSelectAll()">
                         </th>
+                        <th style="width: 100px; min-width: 100px;">Action</th>
                         <th data-column="customer_name" style="width: 200px; min-width: 200px;">Customer</th>
                         <th data-column="building_name" style="width: 250px; min-width: 250px;">Gedung</th>
                         <th data-column="team_name" style="width: 250px; min-width: 250px;">Team</th>
@@ -961,11 +962,11 @@
                         <th style="width: 150px; min-width: 150px;">Created At</th>
                         <th style="width: 150px; min-width: 150px;">Last Updated By</th>
                         <th style="width: 150px; min-width: 150px;">Last Updated At</th>
-                        <th style="width: 100px; min-width: 100px;">Action</th>
                     </tr>
                     <!-- Filter Row -->
                     <tr class="filter-row">
                         <th></th>
+                        <th></th> <!-- Action -->
                         <th><input type="text" class="column-filter" name="customer_name" value="{{ request('customer_name') }}" placeholder="Customer"></th>
                         <th><input type="text" class="column-filter" name="building_name" value="{{ request('building_name') }}" placeholder="Gedung"></th>
                         <th>
@@ -1003,7 +1004,6 @@
                         <th></th> <!-- Created At -->
                         <th><input type="text" class="column-filter" name="updated_by_name" value="{{ request('updated_by_name') }}" placeholder="User"></th>
                         <th></th> <!-- Updated At -->
-                        <th></th>
                     </tr>
                 </thead>
                 
@@ -1227,6 +1227,24 @@
                                        data-job-number="{{ $jobSchedule ? $jobSchedule->job_number : '' }}" 
                                        onclick="event.stopPropagation()" 
                                        onchange="handleGroupCheckbox(this)">
+                            </td>
+
+                            <!-- 2. Action (DR 14 Des 2026: dipindah ke kiri Customer) -->
+                            <td class="text-center">
+                                @if($canPrepareMaterial && $canCopyMaterialItem)
+                                <button class="btn-copy px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded text-xs" 
+                                        onclick="copyMaterial({{ $item->id }})" 
+                                        title="Copy Material for Package Conversion">
+                                    📋
+                                </button>
+                                @endif
+                                @if($canPrepareMaterial && $item->is_copied)
+                                <button class="btn-delete px-2 py-1 bg-red-500 hover:bg-red-600 text-white rounded text-xs ml-1" 
+                                        onclick="deleteCopiedMaterial({{ $item->id }})" 
+                                        title="Delete Copied Material">
+                                    🗑️
+                                </button>
+                                @endif
                             </td>
 
                             <!-- 2. Customer -->
@@ -1692,23 +1710,6 @@
                                 @endif
                             </td>
                             
-                            <!-- 21. Action -->
-                            <td class="text-center">
-                                @if($canPrepareMaterial && $canCopyMaterialItem)
-                                <button class="btn-copy px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded text-xs" 
-                                        onclick="copyMaterial({{ $item->id }})" 
-                                        title="Copy Material for Package Conversion">
-                                    📋
-                                </button>
-                                @endif
-                                @if($canPrepareMaterial && $item->is_copied)
-                                <button class="btn-delete px-2 py-1 bg-red-500 hover:bg-red-600 text-white rounded text-xs ml-1" 
-                                        onclick="deleteCopiedMaterial({{ $item->id }})" 
-                                        title="Delete Copied Material">
-                                    🗑️
-                                </button>
-                                @endif
-                            </td>
                         </tr>
                         @endforeach
                     @else
@@ -1717,12 +1718,13 @@
                             <td class="text-center">
                                 <input type="checkbox" class="row-checkbox w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer" value="{{ $issue->id }}" data-job-number="{{ $jobSchedule ? $jobSchedule->job_number : '' }}" onclick="event.stopPropagation()" onchange="handleCheckboxChange(this)">
                             </td>
+                            <td></td>
                             <td>{{ $jobSchedule && $jobSchedule->jobAdvice && $jobSchedule->jobAdvice->customer ? $jobSchedule->jobAdvice->customer->name : '-' }}</td>
                             <td>{{ $jobSchedule && $jobSchedule->building ? $jobSchedule->building->building_name : '-' }}</td>
                             <td style="width: 250px; min-width: 250px;">{{ $team ? $team->team_name : '-' }}</td>
                             <td>{{ $jobSchedule ? $jobSchedule->job_number : '-' }}</td>
                             <td>{{ $jobSchedule && $jobSchedule->schedule_date ? $jobSchedule->schedule_date->format('d M') : '-' }}</td>
-                            <td colspan="15" class="text-center text-gray-500">No materials configured</td>
+                            <td colspan="14" class="text-center text-gray-500">No materials configured</td>
                         </tr>
                     @endif
                     
@@ -4601,8 +4603,8 @@ function updateMaterial(itemId, selectElement) {
                 stockDisplay.style.color = (data.stock || 0) > 0 ? '#059669' : '#dc2626';
             }
 
-            // 3. Update Product Type display (Column 13 - Tipe Material)
-            const typeCell = row.cells[12]; // 0-indexed column 12
+            // 3. Update Product Type display (Column 14 - Tipe Material)
+            const typeCell = row.cells[13]; // 0-indexed column 13
             if (typeCell && data.product_type) {
                 typeCell.textContent = data.product_type;
                 row.setAttribute('data-product-type', data.product_type);
