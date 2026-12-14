@@ -234,7 +234,31 @@ class InventoryRequestController extends Controller
             $query->where('status', $request->status);
         }
 
-        $query->orderBy('created_at', 'desc');
+        // Pak Hengky 14 Des 2026: sort header kolom dulu diabaikan (selalu created_at desc).
+        $users = fn (string $fk) => "(SELECT u.name FROM users u WHERE u.id = inventory_requests.{$fk})";
+        $sortable = [
+            'request_number' => 'inventory_requests.request_number',
+            'branch__name' => '(SELECT b.name FROM branches b WHERE b.id = inventory_requests.branch_id)',
+            'status' => 'inventory_requests.status',
+            'required_date' => 'inventory_requests.required_date',
+            'requestedBy__name' => $users('requested_by'),
+            'approved_at' => 'inventory_requests.approved_at',
+            'approvedBy__name' => $users('approved_by'),
+            'processed_date' => 'inventory_requests.processed_date',
+            'shipped_at' => 'inventory_requests.shipped_at',
+            'shipping_tracking_number' => 'inventory_requests.shipping_tracking_number',
+            'notes' => 'inventory_requests.notes',
+            'createdBy__name' => $users('created_by'),
+            'created_at' => 'inventory_requests.created_at',
+            'updatedBy__name' => $users('updated_by'),
+            'updated_at' => 'inventory_requests.updated_at',
+        ];
+        $sort = (string) $request->input('sort');
+        if (isset($sortable[$sort])) {
+            $direction = strtolower((string) $request->input('direction')) === 'desc' ? 'desc' : 'asc';
+            $query->orderByRaw("{$sortable[$sort]} {$direction}");
+        }
+        $query->orderBy('inventory_requests.created_at', 'desc');
 
         $requests = $query->paginateStd(25);
         

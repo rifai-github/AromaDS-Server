@@ -885,13 +885,7 @@
                     </div>
                 </div>
                 <div class="flex flex-row justify-end items-center gap-2">
-                    @if(auth()->user() && auth()->user()->hasPermission('warehouse.inventory-requests.create'))
-                    <button class="btn btn-secondary shadow-md hover:shadow-lg transition-all duration-200 whitespace-nowrap" onclick="openImportModal()">
-                        <i class="fas fa-file-import"></i>
-                        <span class="hidden md:inline">Import Excel/CSV</span>
-                        <span class="md:hidden">Import</span>
-                    </button>
-                    @endif
+                    {{-- Pak Hengky 14 Des 2026: tombol Import disembunyikan, banyak yang salah import. --}}
                     <button class="btn btn-primary shadow-md hover:shadow-lg transition-all duration-200 whitespace-nowrap" onclick="openCreateModal()">
                         <i class="fas fa-plus me-2"></i>
                         <span>Add New Request</span>
@@ -973,18 +967,18 @@
                             <input type="checkbox" id="headerSelectAll" class="w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer">
                         </th>
                         <th data-column="request_number">Nomor Request</th>
-                        <th data-column="warehouse__branch__name">Cabang</th>
+                        <th data-column="branch__name">Cabang</th>
                         <th data-column="status">Status</th>
                         <th data-column="required_date" data-type="date">Tanggal Keperluan</th>
                         <th data-column="requestedBy__name">Diajukan Oleh</th>
                         <th data-column="approved_at" data-type="date">Disetujui Pada</th>
                         <th data-column="approvedBy__name">Oleh</th>
                         <th data-column="processed_date" data-type="date">Dikeluarkan Pada</th>
-                        <th data-column="issued_by">Oleh</th>
+                        <th data-column="issued_by" data-no-filter data-no-sort>Oleh</th>
                         <th data-column="shipped_at" data-type="date">Dikirim</th>
                         <th data-column="shipping_tracking_number">Nomor Tracking</th>
-                        <th data-column="received_at" data-type="date">Diterima Pada</th>
-                        <th data-column="received_by">Oleh</th>
+                        <th data-column="received_at" data-type="date" data-no-filter data-no-sort>Diterima Pada</th>
+                        <th data-column="received_by" data-no-filter data-no-sort>Oleh</th>
                         <th data-column="notes">Catatan Tambahan</th>
                         <th data-column="createdBy__name">Created By</th>
                         <th data-column="created_at" data-type="date">Created At</th>
