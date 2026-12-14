@@ -1873,7 +1873,7 @@ class JobAssignMaterialIssueController extends Controller
                     if ($item->room_ref_id) {
                         $savedItemsMap[$item->room_name . '_' . $item->room_ref_id . '_' . $componentId] = $item;
                     }
-                    \Log::info("MOM12 EDIT: Mapped saved item with key: {$key}, product: {$item->product->name}");
+                    \Log::info("MOM12 EDIT: Mapped saved item with key: {$key}, product: {$item->product?->name}");
                 }
             }
             \Log::info("MOM12 EDIT: Built saved items map with " . count($savedItemsMap) . " exact, " . count($savedItemsByRoomIndex) . " rooms for fallback");

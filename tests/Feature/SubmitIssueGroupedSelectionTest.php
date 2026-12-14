@@ -386,6 +386,14 @@ class SubmitIssueGroupedSelectionTest extends TestCase
         $this->assertSame(['out_of_stock', 'out_of_stock', 'out_of_stock', 'out_of_stock'], $statuses);
     }
 
+    public function test_material_assign_list_tolerates_blank_aroma_row(): void
+    {
+        // 14 Des 2026 13.34: baris Fragrance kosong (product_id NULL) bikin Menu Material Assign 500
+        // ("Attempt to read property packagingSize on null") di hitungan volume grup.
+        $view = file_get_contents(resource_path('views/operational/job-assign-material-issues/index.blade.php'));
+        $this->assertDoesNotMatchRegularExpression('/\$(it|item)->product->(packagingSize|bom_quantity)/', preg_replace('/if \(\$item->product\) \{.*?\n\s{28}\}/s', '', $view));
+    }
+
     public function test_blank_aroma_row_blocks_submit_issue(): void
     {
         $now = now();

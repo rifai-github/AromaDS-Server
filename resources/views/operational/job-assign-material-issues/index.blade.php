@@ -1161,12 +1161,12 @@
                                         return 0;
                                     }
                                     if ($it->notes && preg_match('/(?:RentalDetailID|ComponentID):\s*' . $rentalDetailId . '/', $it->notes)) {
-                                        $packagingName = optional($it->product->packagingSize)->name;
+                                        $packagingName = optional($it->product?->packagingSize)->name;
                                         if ($packagingName && \App\Http\Controllers\Operational\JobAssignMaterialIssueController::packagingSizeToMl($packagingName) > 0) {
                                             return ($it->quantity ?? 0) * \App\Http\Controllers\Operational\JobAssignMaterialIssueController::packagingSizeToMl($packagingName);
                                         }
 
-                                        return ($it->quantity ?? 0) * (float) ($it->product->bom_quantity ?? 0);
+                                        return ($it->quantity ?? 0) * (float) ($it->product?->bom_quantity ?? 0);
                                     }
                                     return 0;
                                 });
