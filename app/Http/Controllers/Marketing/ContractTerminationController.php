@@ -318,10 +318,11 @@ class ContractTerminationController extends Controller
                 
                 return back()->with('error', $errorMsg);
             }
-            // Generate termination number
+            // Pak Hengky 14 Des 2026: nomor terminate ikut kode kontrak (BDG), bukan cabang
+            // building (SMG); job Remove-nya tetap ikut building.
             $terminationNumber = $this->documentNumberService->generate(
                 'contract_termination',
-                null,
+                $this->contractBranchCode($contract),
                 null,
                 $contract->id
             );
@@ -912,5 +913,19 @@ class ContractTerminationController extends Controller
                 'message' => 'Gagal melakukan unpost: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Kode cabang kontrak: prefix nomor kontrak kalau itu kode cabang (BDG-AG/..), lalu cabang
+     * SQ-nya. Prefix import Catalyst ("ADS-AG/..") bukan cabang -> null = aturan lama (building).
+     */
+    private function contractBranchCode(Contract $contract): ?string
+    {
+        $prefix = preg_match('/^([A-Z]+)-/', (string) $contract->contract_number, $m) ? $m[1] : null;
+        if ($prefix && \App\Models\Branch::where('code', $prefix)->exists()) {
+            return $prefix;
+        }
+
+        return $contract->quotation?->branch?->code;
     }
 }
