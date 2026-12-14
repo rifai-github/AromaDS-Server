@@ -1588,6 +1588,16 @@ class QuotationWizardController extends Controller
                 'existing_contract_id' => 'Contract lama tidak sesuai dengan cabang yang dipilih.',
             ]);
         }
+
+        // Pak Hengky 13 Des 2026: di SQ Renewal yang tidak boleh berubah hanya Customer.
+        $surveyIds = collect((array) $request->get('survey_tags', []))->filter(fn ($id) => is_numeric($id))->map(fn ($id) => (int) $id);
+        if ($contract->customer_id && $surveyIds->isNotEmpty()
+            && \App\Models\Survey::whereIn('id', $surveyIds)->whereNotNull('customer_id')
+                ->where('customer_id', '!=', $contract->customer_id)->exists()) {
+            throw ValidationException::withMessages([
+                'survey_tags' => 'Survey SQ Renewal harus milik customer contract lama.',
+            ]);
+        }
     }
 
     private function surveyTagsValidationRule(Request $request): string

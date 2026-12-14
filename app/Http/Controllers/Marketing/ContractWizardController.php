@@ -355,6 +355,15 @@ class ContractWizardController extends Controller
             $request->merge(['billing_addresses' => []]);
         }
 
+        // Pak Hengky 13 Des 2026: kontrak renewal wajib input ulang Kode PPN (tidak diisi dari customer).
+        if ($isRenewalQuotation && ! filled($request->input('ppn_code'))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kode PPN wajib diisi untuk contract renewal.',
+                'errors' => ['ppn_code' => ['Kode PPN wajib diisi untuk contract renewal.']],
+            ], 422);
+        }
+
         $billingAddresses = $request->input('billing_addresses', []);
         if (!$isRenewalQuotation && (empty($billingAddresses) || !is_array($billingAddresses))) {
             return response()->json([

@@ -1333,7 +1333,8 @@ function populateContractData(quotation) {
     
     // Populate PPN Code from customer tax settings
     const ppnCodeField = document.getElementById('ppnCode');
-    if (ppnCodeField && quotation.customer) {
+    // Pak Hengky 13 Des 2026: contract renewal wajib input ulang Kode PPN.
+    if (ppnCodeField && quotation.customer && String(quotation.quotation_type || '').toLowerCase() !== 'renewal') {
         applyPpnCodeFromCustomer(quotation.customer.ppn_code || quotation.customer.tax_code || '');
     }
     

@@ -2433,6 +2433,12 @@ class ContractController extends Controller
 
     private function getRenewalActivationBlockReason(Contract $contract): ?string
     {
+        // Pak Hengky 13 Des 2026: kontrak renewal tidak membawa Billing Group lama, jadi wajib
+        // diisi ulang (tab Billing Group) sebelum approve.
+        if ($contract->quotation?->quotation_type === 'renewal' && ! $contract->billingGroups()->exists()) {
+            return 'Billing Group contract renewal belum diisi. Tambahkan dulu di tab Billing Group sebelum approve.';
+        }
+
         // Klien 6 Des 2026 (#25): semua kontrak lama SQ renewal (utama + gabungan) diperiksa.
         return app(\App\Services\Operational\RenewalContractLifecycleService::class)
             ->activationBlockReason($contract);
