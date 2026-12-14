@@ -12121,6 +12121,12 @@ class JobScheduleController extends Controller
                         continue;
                     }
 
+                    // Hengky 14 Des 2026 18.34 (JKT-NR/26-12/0001): Complain dengan material hanya keluar
+                    // consumable; komponen Frequency 0x (diffuser/unit permanen) tidak ikut.
+                    if ($jobType === 'complain' && (int) ($detail->service_frequency_multiplier ?? -1) === 0) {
+                        continue;
+                    }
+
                     $product = $this->resolvePreferredRentalDetailProduct($detail, $rentalProduct, $detail->masterProduct);
                     $isAromaType = $this->isAromaRentalDetail($detail, $product);
 
