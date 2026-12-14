@@ -283,8 +283,14 @@
                                         <div class="info-field-value">{{ $jobAdvice->type ?? 'N/A' }}</div>
                                     </div>
                                     <div class="info-field">
-                                        <div class="info-field-label">Reference No (Quotation)</div>
+                                        @php($referenceIsContract = $jobAdvice->contract && $jobAdvice->reference_number === $jobAdvice->contract->contract_number)
+                                        <div class="info-field-label">Reference No ({{ $referenceIsContract ? 'Contract' : 'Quotation' }})</div>
                                         <div class="info-field-value">{{ $jobAdvice->reference_number ?? ($jobAdvice->contract->quotation->quotation_number ?? 'N/A') }}</div>
+                                    </div>
+                                    {{-- Pak Hengky 14 Des 2026: pilihan With Materials ikut tampil di Basic Info. --}}
+                                    <div class="info-field">
+                                        <div class="info-field-label">With Materials</div>
+                                        <div class="info-field-value">{{ $jobAdvice->with_materials ? 'Yes' : 'No' }}</div>
                                     </div>
                                     <div class="info-field">
                                         <div class="info-field-label">Expected Date</div>

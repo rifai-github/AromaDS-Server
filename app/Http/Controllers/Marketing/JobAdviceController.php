@@ -557,7 +557,8 @@ class JobAdviceController extends Controller
                 
                 // Extra and Remove Job Advices are contract-based, so keep the visible reference
                 // pointing at the Contract (CA) rather than the original Quotation (SQ).
-                if (empty($referenceNumber) && ($jaType === 'extra' || str_contains($jaType, 'remove'))) {
+                // Pak Hengky 14 Des 2026: Complain & Change Rental juga diinput dari kontrak.
+                if (empty($referenceNumber) && (in_array($jaType, ['extra', 'complain', 'change_rental'], true) || str_contains($jaType, 'remove'))) {
                     $referenceNumber = $contract->contract_number;
                 }
 

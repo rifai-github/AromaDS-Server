@@ -1531,19 +1531,25 @@ function isExtraWithoutMaterials() {
     return isJobAdviceWithoutMaterials() && normalizeJobAdviceType(getCreateModalJobAdviceType()) === 'extra';
 }
 
+// Pak Hengky 14 Des 2026: Complain cukup pilih ruangan (With Materials Yes/No); semua rental
+// yang terpasang di ruangan ikut otomatis, pengerjaan per ruangan. Rental/Qty/Is Trial disembunyikan.
+function isComplainJobAdvice() {
+    return normalizeJobAdviceType(getCreateModalJobAdviceType()) === 'complain';
+}
+
 window.syncExtraRoomsVisibility = function() {
     const roomsSection = document.getElementById('roomsSection');
     if (!roomsSection) return;
     const withoutMaterials = isJobAdviceWithoutMaterials();
     const isExtra = isExtraWithoutMaterials();
     roomsSection.classList.toggle('ja-rooms-hidden', withoutMaterials && isExtra);
-    roomsSection.classList.toggle('ja-rental-hidden', withoutMaterials && !isExtra);
+    roomsSection.classList.toggle('ja-rental-hidden', isComplainJobAdvice() || (withoutMaterials && !isExtra));
 }
 
 // Rental wajib di server (rooms.*.rental_product_id). Kalau isiannya disembunyikan dan masih
 // kosong (room dengan >1 rental), pakai rental pertama room itu.
 function fillHiddenRoomRentals() {
-    if (!isJobAdviceWithoutMaterials()) return;
+    if (!isJobAdviceWithoutMaterials() && !isComplainJobAdvice()) return;
 
     document.querySelectorAll('#roomsContainer .room-row').forEach(row => {
         const roomSelect = row.querySelector('.room-select');
@@ -2065,6 +2071,8 @@ window.toggleRemoveDate = function() {
                 withMaterialsSelect.value = shouldShowWithMaterials
                     ? (normalizedType === 'complain' ? '1' : withMaterialsSelect.value)
                     : '0';
+                // Tampilan select2 ikut nilai baru (dulu tetap "No" padahal nilainya Yes).
+                refreshSelect2Display(withMaterialsSelect);
             }
         }
 
@@ -3592,6 +3600,25 @@ window.submitForm = function(event, id = null) {
             const isTrial = roomRow.querySelector('[name*="[is_trial]"]')?.value;
             const notes = roomRow.querySelector('[name*="[notes]"]')?.value;
             
+            // Complain: satu baris per rental yang terpasang di ruangan itu.
+            const complainRoom = !id && contractRoomId && isComplainJobAdvice()
+                ? contractRooms.find(r => String(r.id) === String(contractRoomId))
+                : null;
+            const complainRentals = (complainRoom?.rentals || []).filter(rental => rental.master_rental_id);
+            if (complainRentals.length > 0) {
+                complainRentals.forEach(rental => rooms.push({
+                    contract_room_id: contractRoomId,
+                    quotation_room_id: null,
+                    quotation_rental_id: null,
+                    quotation_detail_id: null,
+                    rental_product_id: rental.master_rental_id,
+                    quantity: Math.max(1, parseInt(rental.quantity, 10) || 1),
+                    is_trial: false,
+                    notes: notes || ''
+                }));
+                return;
+            }
+
             if ((contractRoomId || quotationRoomId) && rentalProductId) {
                 rooms.push({
                     contract_room_id: contractRoomId || null,
