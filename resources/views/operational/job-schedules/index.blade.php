@@ -1254,12 +1254,17 @@
                                 $groupedRoomIds = (!$isRoomView && $job->allGroupedRooms && $job->allGroupedRooms->count() > 0)
                                     ? $job->allGroupedRooms->pluck('id')->filter()->values()->implode(',')
                                     : '';
+                                // Hengky 14 Des 2026 19.58: Suspend/DPF di Job View berlaku untuk semua job di baris ini.
+                                $groupedJobIds = (!$isRoomView && $job->allGroupedRooms)
+                                    ? collect([$schedule->id])->merge($job->allGroupedRooms->pluck('job_schedule_id'))->filter()->unique()->implode(',')
+                                    : '';
                             @endphp
                             <input type="checkbox" 
                                 class="row-checkbox w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer {{ $isDisabled ? 'opacity-50 cursor-not-allowed' : '' }}" 
                                 value="{{ $schedule->id }}" 
                                 data-job-id="{{ $job->id }}" 
                                 data-room-ids="{{ $groupedRoomIds }}"
+                                data-job-ids="{{ $groupedJobIds }}"
                                 data-room-name="{{ $isRoomView ? ($schedule->room->room_name ?? 'Unknown Room') : 'All Rooms' }}"
                                 data-current-team="{{ $teamName }}"
                                 data-status="{{ $job->status }}"
@@ -3467,8 +3472,10 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
                 ids = Array.from(document.querySelectorAll('.row-checkbox:checked')).map(cb => cb.value);
             }
         } else {
-             // Job View: all actions use Job IDs
-             const rawIds = Array.from(document.querySelectorAll('.row-checkbox:checked')).map(cb => cb.value);
+             // Job View: all actions use Job IDs. Suspend/DPF mengenai semua job di baris (satu kunjungan).
+             const visitLevelActions = ['suspend', 'unsuspend', 'dpf'];
+             const rawIds = Array.from(document.querySelectorAll('.row-checkbox:checked')).flatMap(cb =>
+                 visitLevelActions.includes(actionType) && cb.dataset.jobIds ? cb.dataset.jobIds.split(',') : [cb.value]);
              ids = [...new Set(rawIds)];
         }
 
