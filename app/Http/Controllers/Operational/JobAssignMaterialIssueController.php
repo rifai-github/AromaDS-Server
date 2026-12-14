@@ -928,10 +928,12 @@ class JobAssignMaterialIssueController extends Controller
             });
         }
 
-        // Filter by product type
+        // Filter by Tipe Material: kolomnya kini menampilkan kategori (Material Type rental),
+        // jadi cocokkan kategori produk juga, bukan cuma tipe produk (Hengky 14 Des 2026).
         if ($request->filled('product_type')) {
-            $query->whereHas('materialIssue.items.product.productType', function($q) use ($request) {
-                $q->where('name', 'like', "%{$request->product_type}%");
+            $query->whereHas('materialIssue.items.product', function($q) use ($request) {
+                $q->whereHas('productType', fn ($t) => $t->where('name', 'like', "%{$request->product_type}%"))
+                    ->orWhereHas('productCategory', fn ($c) => $c->where('name', 'like', "%{$request->product_type}%"));
             });
         }
         
@@ -983,6 +985,26 @@ class JobAssignMaterialIssueController extends Controller
                     ->limit(1),
                 $direction
             );
+        } elseif (in_array($sort, ['customer_name', 'building_name', 'team_name'], true)) {
+            // Header Customer/Gedung/Team dulu jatuh ke sort Job No (Hengky 14 Des 2026).
+            $column = [
+                'customer_name' => 'c.name',
+                'building_name' => "COALESCE(NULLIF(b.nama_gedung, ''), b.name)",
+                'team_name' => 'COALESCE(jt.team_name, mt.team_name)',
+            ][$sort];
+            $query->orderByRaw("(
+                SELECT {$column}
+                FROM job_assign_schedules jas
+                LEFT JOIN job_schedules js ON js.id = jas.job_schedule_id
+                LEFT JOIN job_advices ja ON ja.id = js.job_advice_id
+                LEFT JOIN customers c ON c.id = ja.customer_id
+                LEFT JOIN buildings b ON b.id = js.building_id
+                LEFT JOIN teams jt ON jt.id = jas.team_id
+                LEFT JOIN material_issues mi ON mi.id = job_assign_material_issues.material_issue_id
+                LEFT JOIN teams mt ON mt.id = mi.team_id
+                WHERE jas.id = job_assign_material_issues.job_assign_schedule_id
+                LIMIT 1
+            ) {$direction}");
         } elseif ($sort === 'created_at') {
             $query->orderBy('created_at', $direction);
         } elseif ($sort === 'issue_date') {
