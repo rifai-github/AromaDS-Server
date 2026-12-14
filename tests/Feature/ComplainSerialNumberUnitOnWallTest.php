@@ -701,6 +701,27 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(1, UnitOnWall::count());
     }
 
+    public function test_new_serial_is_recorded_in_the_same_named_room_of_the_job_building(): void
+    {
+        // PDG-CSR/26-12/0002 (14 Des 2026): JA Catalyst 5 gedung, semuanya punya "LOBBY". Unit Padang
+        // dulu tercatat di LOBBY gedung pertama (Bintaro) -> "Pengerjaan Selesai" ditolak "room lain".
+        $job = $this->seedNoMaterialFixture('service');
+        UnitOnWall::query()->delete();
+        SerialNumber::query()->delete();
+        DB::table('job_advice_rooms')->delete();
+        DB::table('master_rooms')->insert(['id' => 99001, 'building_id' => 999, 'room_name' => 'Ruang Extra']);
+        DB::table('contract_rooms')->insert([['id' => 501, 'room_id' => 99001], ['id' => 502, 'room_id' => self::ROOM_ID]]);
+        DB::table('job_advice_rooms')->insert([
+            ['job_advice_id' => $job->job_advice_id, 'contract_room_id' => 501, 'room_name' => 'Ruang Extra'],
+            ['job_advice_id' => $job->job_advice_id, 'contract_room_id' => 502, 'room_name' => 'Ruang Extra'],
+        ]);
+
+        [$status, $payload] = $this->validate($job, 'NEW-SN-0009');
+
+        $this->assertSame(200, $status, json_encode($payload));
+        $this->assertSame(self::ROOM_ID, (int) UnitOnWall::where('serial_number', 'NEW-SN-0009')->value('room_id'));
+    }
+
     public function test_service_job_fills_the_serial_of_an_existing_unit_without_serial(): void
     {
         $job = $this->seedNoMaterialFixture('service');

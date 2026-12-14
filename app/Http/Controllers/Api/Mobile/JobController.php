@@ -8697,7 +8697,10 @@ class JobController extends Controller
 
         $jobAdvice->loadMissing(['rooms.contractRoom.room']);
         $roomName = $selectedRoomName ? trim($selectedRoomName) : null;
-        $jaRoom = $jobAdvice->rooms->first(function ($room) use ($roomName, $job) {
+        // PDG-CSR/26-12/0002 (14 Des 2026): JA Catalyst mencakup 5 gedung yang sama-sama punya
+        // "LOBBY" - tanpa filter gedung unit Padang tercatat di LOBBY Bintaro.
+        $buildingRooms = $jobAdvice->rooms->filter(fn ($room) => (int) $room->contractRoom?->room?->building_id === (int) $job->building_id);
+        $jaRoom = ($buildingRooms->isNotEmpty() ? $buildingRooms : $jobAdvice->rooms)->first(function ($room) use ($roomName, $job) {
             $names = array_filter([
                 $room->room_name,
                 $room->contractRoom?->room?->room_name,
