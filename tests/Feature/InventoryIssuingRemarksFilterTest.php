@@ -146,6 +146,65 @@ class InventoryIssuingRemarksFilterTest extends TestCase
             $table->timestamps();
             $table->softDeletes();
         });
+
+        // Kolom Building/Customer (DR 14 Des 2026): issuing -> MI -> job assign -> job schedule.
+        Schema::create('material_issues', function (Blueprint $table) {
+            $table->id();
+            $table->string('issue_number')->nullable();
+            $table->softDeletes();
+        });
+        Schema::create('job_assign_material_issues', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('material_issue_id');
+            $table->foreignId('job_assign_schedule_id');
+            $table->softDeletes();
+        });
+        Schema::create('job_assign_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('job_schedule_id');
+        });
+        Schema::create('job_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('building_id')->nullable();
+            $table->foreignId('job_advice_id')->nullable();
+        });
+        Schema::create('buildings', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->string('nama_gedung')->nullable();
+        });
+        Schema::create('job_advices', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('customer_id')->nullable();
+        });
+        Schema::create('customers', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+        });
+    }
+
+    public function test_list_shows_building_and_customer_and_sorts_by_header(): void
+    {
+        $user = User::create(['name' => 'Management User', 'email' => 'm@example.test', 'password' => 'x', 'roles' => 'Management Manager']);
+        Auth::login($user);
+        \DB::table('customers')->insert([['id' => 1, 'name' => 'Tomorrow World'], ['id' => 2, 'name' => 'Alfatih']]);
+        \DB::table('buildings')->insert([['id' => 1, 'name' => 'Umara House'], ['id' => 2, 'name' => 'Padang']]);
+        \DB::table('job_advices')->insert([['id' => 1, 'customer_id' => 1], ['id' => 2, 'customer_id' => 2]]);
+        \DB::table('job_schedules')->insert([['id' => 1, 'building_id' => 1, 'job_advice_id' => 1], ['id' => 2, 'building_id' => 2, 'job_advice_id' => 2]]);
+        \DB::table('job_assign_schedules')->insert([['id' => 1, 'job_schedule_id' => 1], ['id' => 2, 'job_schedule_id' => 2]]);
+        \DB::table('material_issues')->insert([['id' => 1, 'issue_number' => 'MI-1'], ['id' => 2, 'issue_number' => 'MI-2']]);
+        \DB::table('job_assign_material_issues')->insert([['material_issue_id' => 1, 'job_assign_schedule_id' => 1], ['material_issue_id' => 2, 'job_assign_schedule_id' => 2]]);
+        InventoryIssuing::create(['issuing_number' => 'WI-A', 'reference_no' => 'MI-1', 'status' => 'pending', 'created_by' => $user->id]);
+        InventoryIssuing::create(['issuing_number' => 'WI-B', 'reference_no' => 'MI-2', 'status' => 'pending', 'created_by' => $user->id]);
+
+        $list = fn (array $query) => app(InventoryIssuingController::class)
+            ->index(Request::create('/warehouse/inventory-issuings', 'GET', $query))->getData()['issuings'];
+
+        $sorted = $list(['sort' => 'customer__name', 'direction' => 'asc']);
+        $this->assertSame(['WI-B', 'WI-A'], $sorted->pluck('issuing_number')->all());
+        $this->assertSame('Padang', $sorted->first()->building_names);
+        $this->assertSame(['WI-A', 'WI-B'], $list(['sort' => 'issuing_number', 'direction' => 'asc'])->pluck('issuing_number')->all());
+        $this->assertSame(['WI-A'], $list(['filter' => ['building__name' => 'umara']])->pluck('issuing_number')->all());
     }
 
     public function test_inventory_issuing_remarks_filter_uses_contains_search(): void
