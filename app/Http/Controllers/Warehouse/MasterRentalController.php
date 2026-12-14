@@ -755,7 +755,9 @@ class MasterRentalController extends Controller
             }
 
             // If multi-select is used but single isn't, use first from multi as primary
-            if (! $masterProductId && ! empty($multiProductIds)) {
+            // (kecuali Fragrance: default dibiarkan kosong, Pak Hengky 12 Des 2026).
+            if (! $masterProductId && ! empty($multiProductIds)
+                && ! RentalDetail::isFragranceScope($request->product_category_id, $request->product_type_id)) {
                 $masterProductId = $multiProductIds[0];
             }
 
@@ -884,7 +886,9 @@ class MasterRentalController extends Controller
             }
 
             // If multi-select is used but single isn't, use first from multi as primary
-            if (! $masterProductId && ! empty($multiProductIds)) {
+            // (kecuali Fragrance: default dibiarkan kosong, Pak Hengky 12 Des 2026).
+            if (! $masterProductId && ! empty($multiProductIds)
+                && ! RentalDetail::isFragranceScope($request->product_category_id, $request->product_type_id)) {
                 $masterProductId = $multiProductIds[0];
             }
 
@@ -1150,17 +1154,24 @@ class MasterRentalController extends Controller
                 && $allScopedProductIds->diff($productIds)->isEmpty();
             $autoExpand = $request->boolean('auto_expand') || $selectedAllScopedProducts;
 
+            // Fragrance: default tidak diisi otomatis; default yang sudah dipilih tetap selama
+            // masih di daftar (Pak Hengky 12 Des 2026).
+            $defaultProductId = $productIds->first();
+            if (RentalDetail::isFragranceScope($detail->product_category_id, $detail->product_type_id)) {
+                $defaultProductId = $productIds->contains((int) $detail->master_product_id) ? (int) $detail->master_product_id : null;
+            }
+
             $detail->update([
-                'item_type' => $productIds->isNotEmpty() ? 'product' : 'product_type',
-                'item_id' => $productIds->first(),
-                'master_product_id' => $productIds->first(),
+                'item_type' => $defaultProductId ? 'product' : 'product_type',
+                'item_id' => $defaultProductId,
+                'master_product_id' => $defaultProductId,
                 'auto_expand' => $autoExpand,
                 'updated_by' => Auth::id(),
             ]);
 
             // Daftar Material = keanggotaan Material List. Penyempitan "komponen yang diijinkan"
             // (modal pensil) untuk produk yang tetap ada dipertahankan (klien 6 Des 2026).
-            $this->materialSelection()->replaceMembership((int) $detail->id, $productIds->all(), $productIds->first());
+            $this->materialSelection()->replaceMembership((int) $detail->id, $productIds->all(), $defaultProductId);
             $detail->unsetRelation('allowedProducts');
 
             DB::commit();

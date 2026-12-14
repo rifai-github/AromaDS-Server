@@ -155,6 +155,18 @@ class RentalDetail extends Model
      */
 
     /**
+     * Pak Hengky 12 Des 2026: produk default baris Fragrance dibiarkan kosong (aroma MA ikut SQ;
+     * kosong kalau SQ kosong). Diffuser, cleaner, dll tetap punya default.
+     */
+    public static function isFragranceScope($productCategoryId, $productTypeId = null): bool
+    {
+        $names = \Illuminate\Support\Facades\DB::table('product_categories')->where('id', $productCategoryId)->value('name')
+            .' '.\Illuminate\Support\Facades\DB::table('product_types')->where('id', $productTypeId)->value('name');
+
+        return str_contains(strtolower($names), 'fragran');
+    }
+
+    /**
      * Inti aturan, dipakai juga oleh pembaca berbasis query builder.
      *
      * @param  array<int, int>  $memberIds  produk Material List (urut sort_order)

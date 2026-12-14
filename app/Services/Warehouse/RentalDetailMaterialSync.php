@@ -185,7 +185,10 @@ class RentalDetailMaterialSync
 
         // Produk utama harus salah satu produk yang diizinkan; dulu tetap menunjuk produk
         // kategori lama setelah kategori baris diganti (FRAGRANCE -> HEPA).
-        if ($productIds->isNotEmpty() && ! $productIds->contains((int) $detail->master_product_id)) {
+        // Default Fragrance yang sengaja kosong tidak diisi lagi (Pak Hengky 12 Des 2026).
+        $keepBlank = ! $detail->master_product_id
+            && RentalDetail::isFragranceScope($detail->product_category_id, $detail->product_type_id);
+        if ($productIds->isNotEmpty() && ! $keepBlank && ! $productIds->contains((int) $detail->master_product_id)) {
             $detail->update([
                 'master_product_id' => $productIds->first(),
                 'item_type' => 'product',
