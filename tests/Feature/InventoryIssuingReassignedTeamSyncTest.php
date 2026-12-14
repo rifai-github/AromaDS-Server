@@ -28,6 +28,8 @@ class InventoryIssuingReassignedTeamSyncTest extends TestCase
             $t->foreignId('job_advice_id')->nullable();
             $t->foreignId('building_id')->nullable();
             $t->foreignId('team_id')->nullable();
+            $t->boolean('material_checked')->default(false);
+            $t->timestamp('material_checked_at')->nullable();
             $t->foreignId('updated_by')->nullable();
             $t->timestamps();
             $t->softDeletes();
@@ -88,5 +90,22 @@ class InventoryIssuingReassignedTeamSyncTest extends TestCase
 
         $this->assertSame(440, (int) DB::table('job_assign_material_issues')->where('id', 156)->value('job_assign_schedule_id'));
         $this->assertNull(DB::table('job_assign_schedules')->where('id', 183)->value('team_id'));
+    }
+
+    /** Hengky 14 Des 2026 16.49 (SMG-CSR/26-12/0008): issuing dibuka ulang, room tetap "Terkunci". */
+    public function test_reopened_issuing_clears_stale_material_checked(): void
+    {
+        DB::table('job_schedules')->insert(['id' => 2, 'job_number' => 'SMG-CSR/26-12/0008', 'type' => 'service', 'status' => 'barang_diambil', 'team_id' => 80, 'material_checked' => true, 'material_checked_at' => now()]);
+        DB::table('job_assign_schedules')->insert(['id' => 647, 'job_schedule_id' => 2, 'team_id' => 80, 'status' => 'assigned']);
+        DB::table('material_issues')->insert(['id' => 6, 'issue_number' => 'SMG-MI/26-12/0008']);
+        DB::table('job_assign_material_issues')->insert(['id' => 157, 'job_assign_schedule_id' => 647, 'material_issue_id' => 6]);
+        DB::table('inventory_issuings')->insert(['id' => 180, 'issuing_number' => 'SMG-WI/26-12/0008', 'reference_no' => 'SMG-MI/26-12/0008', 'team_id' => 80, 'status' => 'processed']);
+
+        app(InventoryIssuingService::class)->syncJobScheduleStatus(InventoryIssuing::findOrFail(180));
+
+        $job = DB::table('job_schedules')->find(2);
+        $this->assertSame('barang_siap_diambil', $job->status);
+        $this->assertSame(0, (int) $job->material_checked);
+        $this->assertNull($job->material_checked_at);
     }
 }

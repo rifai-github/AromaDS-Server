@@ -814,6 +814,13 @@ class InventoryIssuingService
                 'updated_by' => Auth::id() ?? 1,
             ];
 
+            // Hengky 14 Des 2026 16.49 (SMG-CSR/26-12/0008): issuing dibuka ulang -> material harus
+            // diverifikasi teknisi lagi. Flag lama membuat room "Terkunci" di Konfirmasi Assignment.
+            if (in_array($targetStatus, ['barang_dipersiapkan', 'barang_siap_diambil'], true)) {
+                $updateData['material_checked'] = false;
+                $updateData['material_checked_at'] = null;
+            }
+
             if ($issuing->team_id && $relatedJob->team_id !== $issuing->team_id) {
                 $updateData['team_id'] = $issuing->team_id;
             }
