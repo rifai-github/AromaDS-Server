@@ -394,6 +394,14 @@ class SubmitIssueGroupedSelectionTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\$(it|item)->product->(packagingSize|bom_quantity)/', preg_replace('/if \(\$item->product\) \{.*?\n\s{28}\}/s', '', $view));
     }
 
+    public function test_blank_aroma_row_still_gets_copy_material_button(): void
+    {
+        // Hengky 14 Des 2026 18.29: baris Fragrance yang produknya belum dipilih tak punya tombol copy.
+        $view = file_get_contents(resource_path('views/operational/job-assign-material-issues/index.blade.php'));
+        $this->assertStringContainsString('$item->product ? null : $materialTypeLabel,', $view);
+        $this->assertStringNotContainsString('$isCopyablePackageMaterial = $item->product', $view);
+    }
+
     public function test_blank_aroma_row_blocks_submit_issue(): void
     {
         $now = now();

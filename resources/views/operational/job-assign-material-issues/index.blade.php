@@ -1189,13 +1189,15 @@
                                 $item->product?->sku ?? null,
                                 $item->product?->variant_name ?? null,
                                 $item->product?->brand_line ?? null,
+                                // Hengky 14 Des 2026 18.29: baris aroma yang produknya belum dipilih tetap dapat tombol copy.
+                                $item->product ? null : $materialTypeLabel,
                             ])));
                             $isHandSanitizerCopyMaterial = str_contains($copyMaterialHaystack, 'hand sanitizer')
                                 || str_contains($copyMaterialHaystack, 'sanitizer')
                                 || preg_match('/\bhs\s*refill\b/', $copyMaterialHaystack)
                                 || preg_match('/\bhsr[-\s]/', $copyMaterialHaystack)
                                 || preg_match('/\bhsd[-\s]/', $copyMaterialHaystack);
-                            $isCopyablePackageMaterial = $item->product
+                            $isCopyablePackageMaterial = $copyMaterialHaystack !== ''
                                 && !$isHandSanitizerCopyMaterial
                                 && (
                                     str_contains($copyMaterialHaystack, 'aroma')
@@ -3281,7 +3283,7 @@ function executeSubmitIssue(materialIssueIds, forceContinue) {
             
             const jobNumber = row.getAttribute('data-job-number') || '-';
             const jobType = (row.getAttribute('data-job-type') || '').toLowerCase();
-            const roomName = row.querySelector('td:nth-child(7)')?.textContent?.trim() || '-';
+            const roomName = row.querySelector('td:nth-child(8)')?.textContent?.trim() || '-';
             const rentalDetailId = row.getAttribute('data-rental-detail-id') || 'no-id';
             const targetBomQty = parseFloat(row.querySelector('.target-bom-qty')?.value || 0);
             
@@ -3301,11 +3303,11 @@ function executeSubmitIssue(materialIssueIds, forceContinue) {
             
             const lineVolume = qtyIssueKemasan * productBomQty;
             const productType = row.getAttribute('data-product-type') ||
-                row.querySelector('td:nth-child(13)')?.textContent?.trim() ||
+                row.querySelector('td:nth-child(14)')?.textContent?.trim() ||
                 '-';
             const materialName = row.getAttribute('data-material-name') ||
                 row.querySelector('.material-select option:checked')?.textContent?.trim() ||
-                row.querySelector('td:nth-child(9)')?.textContent?.trim() ||
+                row.querySelector('td:nth-child(10)')?.textContent?.trim() ||
                 '-';
             const componentKey = [
                 rentalDetailId,
@@ -4739,7 +4741,7 @@ function refreshMaterialRowStatus(row, data = {}) {
 function bomGroupKey(row) {
     return [
         row.getAttribute('data-job-number') || '',
-        row.getAttribute('data-room-id') || (row.querySelector('td:nth-child(7)')?.textContent?.trim() || ''),
+        row.getAttribute('data-room-id') || (row.querySelector('td:nth-child(8)')?.textContent?.trim() || ''),
         row.getAttribute('data-rental-detail-id') || '',
     ].join('|');
 }
