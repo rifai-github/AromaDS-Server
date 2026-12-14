@@ -283,7 +283,7 @@
                                         <div class="info-field-value">{{ $jobAdvice->type ?? 'N/A' }}</div>
                                     </div>
                                     <div class="info-field">
-                                        @php($referenceIsContract = $jobAdvice->contract && $jobAdvice->reference_number === $jobAdvice->contract->contract_number)
+                                        @php $referenceIsContract = $jobAdvice->contract && $jobAdvice->reference_number === $jobAdvice->contract->contract_number; @endphp
                                         <div class="info-field-label">Reference No ({{ $referenceIsContract ? 'Contract' : 'Quotation' }})</div>
                                         <div class="info-field-value">{{ $jobAdvice->reference_number ?? ($jobAdvice->contract->quotation->quotation_number ?? 'N/A') }}</div>
                                     </div>
