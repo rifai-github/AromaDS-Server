@@ -2693,6 +2693,25 @@ class JobAssignMaterialIssueController extends Controller
                 ->withInput($request->all());
         }
 
+        // Pak Hengky 14 Des 2026: baris aroma tanpa aroma SQ & default rental dibuat kosong;
+        // materialnya wajib dipilih dulu.
+        $blankMaterialErrors = $selectedJobAssignMaterialIssues
+            ->flatMap(fn ($jami) => \App\Models\MaterialIssueItem::where('material_issue_id', $jami->material_issue_id)
+                ->where('job_assign_schedule_id', $jami->job_assign_schedule_id)
+                ->whereNull('product_id')
+                ->pluck('room_name')
+                ->map(fn ($room) => sprintf('%s - %s: material aroma belum dipilih.',
+                    $jami->jobAssignSchedule?->jobSchedule?->job_number ?? '-', $room ?: '-')))
+            ->unique()->values()->all();
+        if (!empty($blankMaterialErrors)) {
+            $message = 'Material aroma belum dipilih. Pilih materialnya dulu sebelum Submit Issue.';
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['status' => 'error', 'message' => $message, 'errors' => $blankMaterialErrors], 422);
+            }
+
+            return back()->with('error', $message)->with('errors', $blankMaterialErrors)->withInput($request->all());
+        }
+
         try {
             DB::beginTransaction();
 
@@ -4930,27 +4949,28 @@ class JobAssignMaterialIssueController extends Controller
                     }
                 }
 
-                // Pak Hengky 12 Des 2026: aroma tanpa aroma SQ & tanpa default rental = kosong di MA.
+                // Pak Hengky 12 & 14 Des 2026: aroma tanpa aroma SQ & tanpa default rental = baris
+                // MA dengan material kosong (wajib dipilih sebelum Submit Issue).
                 if ($isAromaType && !$detail->masterProduct && !$userManuallyChangedProduct && !$aromaFromSq) {
-                    continue;
+                    $product = null;
                 }
 
                 // Use form values if available, otherwise use original
                 $finalQty = $useFormData && $formQty > 0 ? $formQty : $qty;
                 $finalConvert = $useFormData ? $formConvert : ($detail->convert ?? 1);
                 // MOM13: BOM ALWAYS from current product (master product), not from saved values or form input
-                $finalBom = $product->bom_quantity ?? 0;
+                $finalBom = $product?->bom_quantity ?? 0;
                 
                 // Create material issue item
                 $materialIssue->items()->create([
                     'job_assign_schedule_id' => $jobAssignMaterialIssue->job_assign_schedule_id, // MOM34 Fix: Fill assignment ID for mobile sync
-                    'product_id' => $product->id,
+                    'product_id' => $product?->id,
                     'room_name' => $jaRoom->room_name,
                     'quantity' => $finalQty,
                     'convert' => $finalConvert,
                     'bom_quantity' => $finalBom,
-                    'unit_price' => $product->last_unit_price ?? 0,
-                    'total_price' => ($product->last_unit_price ?? 0) * $finalQty,
+                    'unit_price' => $product?->last_unit_price ?? 0,
+                    'total_price' => ($product?->last_unit_price ?? 0) * $finalQty,
                     'notes' => "Room: {$jaRoom->room_name}, Rental: {$rental->rental_name}, ComponentID: {$detail->id}"
                         . ($roomRefId ? \App\Models\MaterialIssueItem::roomRefNote($roomRefId) : ''),
                     'created_by' => auth()->id(),

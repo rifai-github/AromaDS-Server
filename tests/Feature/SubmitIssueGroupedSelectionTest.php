@@ -386,6 +386,39 @@ class SubmitIssueGroupedSelectionTest extends TestCase
         $this->assertSame(['out_of_stock', 'out_of_stock', 'out_of_stock', 'out_of_stock'], $statuses);
     }
 
+    public function test_blank_aroma_row_blocks_submit_issue(): void
+    {
+        $now = now();
+
+        DB::table('job_schedules')->insert([
+            'id' => 5, 'job_number' => 'SMG-CSR/26-12/0010', 'job_advice_id' => 99, 'building_id' => 7,
+            'room_name' => 'Lobby Utama', 'type' => 'service', 'period' => 1, 'status' => 'assign_material',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('job_assign_schedules')->insert([
+            'id' => 25, 'job_schedule_id' => 5, 'status' => 'assigned', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('material_issues')->insert([
+            'id' => 35, 'issue_number' => 'SMG-MI/26-12/0001', 'status' => 'draft', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('material_issue_items')->insert([
+            'material_issue_id' => 35, 'job_assign_schedule_id' => 25, 'product_id' => null, 'room_name' => 'Lobby Utama',
+            'quantity' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('job_assign_material_issues')->insert([
+            'id' => 45, 'job_assign_schedule_id' => 25, 'material_issue_id' => 35, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        $request = Request::create('/operational/job-assign-material-issues/submit-issue', 'POST',
+            ['material_issue_ids' => [45]], [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        $response = app(JobAssignMaterialIssueController::class)->submitIssue($request);
+        $payload = json_decode($response->getContent(), true);
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringContainsString('SMG-CSR/26-12/0010 - Lobby Utama: material aroma belum dipilih', implode("\n", $payload['errors']));
+        $this->assertSame('draft', DB::table('material_issues')->where('id', 35)->value('status'));
+    }
+
     public function test_qty_update_reopens_out_of_stock_material_issue(): void
     {
         $now = now();

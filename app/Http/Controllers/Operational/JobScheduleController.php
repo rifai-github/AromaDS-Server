@@ -11835,7 +11835,8 @@ class JobScheduleController extends Controller
     {
         $base = fn () => \App\Models\MaterialIssueItem::where('material_issue_id', $materialIssueId)
             ->where('job_assign_schedule_id', $jobAssignScheduleId)
-            ->where('product_id', $material['product']->id)
+            // Baris aroma kosong cocok dengan baris yang sama walau materialnya sudah dipilih.
+            ->when($material['product'], fn ($q, $product) => $q->where('product_id', $product->id))
             ->where('room_name', $material['room_name']);
 
         if ($base()->where('notes', $material['notes'])->exists()) {
@@ -12135,6 +12136,26 @@ class JobScheduleController extends Controller
                         $hasSubstitutedAroma = true;
                     }
 
+                    // Pak Hengky 14 Des 2026: slot aroma itu tetap tampil di MA dengan material
+                    // kosong (wajib dipilih sebelum Submit Issue), bukan dibuang.
+                    if (!$product && $isAromaType && !$aromaProduct
+                        && !($isUnitOnly && (int) ($detail->service_frequency_multiplier ?? -1) !== 0)) {
+                        $notesText = "Room: {$jobAdviceRoom->room_name}, Rental: " . ($rentalProduct->rental_name ?? '-') . ", RentalDetailID: {$detail->id}";
+                        $roomRefId = (int) ($jobAdviceRoom->contractRoom?->room_id ?: $jobAdviceRoom->quotationRoom?->room_id ?: 0);
+                        if ($roomRefId > 0) {
+                            $notesText .= \App\Models\MaterialIssueItem::roomRefNote($roomRefId);
+                        }
+                        $allMaterials[] = [
+                            'product' => null,
+                            'quantity' => ($detail->quantity ?? 1) * $rentalQtyMultiplier,
+                            'room_name' => $jobAdviceRoom->room_name,
+                            'notes' => $notesText,
+                            'component_id' => $detail->id,
+                            'bom_quantity' => 0,
+                        ];
+                        continue;
+                    }
+
                     if ($product) {
 
                         // MOM: Unit marker comes from product_categories.is_unit.
@@ -12397,7 +12418,7 @@ class JobScheduleController extends Controller
                     \App\Models\MaterialIssueItem::create([
                         'material_issue_id' => $materialIssue->id,
                         'job_assign_schedule_id' => $jobAssignSchedule->id,
-                        'product_id' => $material['product']->id,
+                        'product_id' => $material['product']?->id,
                         'quantity' => $material['quantity'],
                         'unit_price' => 0,
                         'total_price' => 0,
@@ -12412,7 +12433,7 @@ class JobScheduleController extends Controller
             } catch (\Exception $e) {
                 \Log::error('Failed to create MaterialIssueItem', [
                     'material_issue_id' => $materialIssue->id,
-                    'product_id' => $material['product']->id,
+                    'product_id' => $material['product']?->id,
                     'error' => $e->getMessage()
                 ]);
             }

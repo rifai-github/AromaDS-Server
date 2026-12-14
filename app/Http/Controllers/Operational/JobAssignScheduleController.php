@@ -1415,6 +1415,22 @@ class JobAssignScheduleController extends Controller
                     $detailSlotName = strtolower(($detail->productCategory->name ?? '') . ' ' . ($detail->productType->name ?? ''));
                     if (!$product && !$detail->masterProduct && !($detail->productCategory->is_unit ?? false)
                         && preg_match('/aroma|fragrance|scent/', $detailSlotName)) {
+                        // Pak Hengky 14 Des 2026: baris tetap dibuat dengan material kosong (wajib
+                        // dipilih sebelum Submit Issue), bukan dibuang.
+                        $quantity = $detail->quantity ?? 0;
+                        if ($quantity > 0 && !$needUnits) {
+                            $totalQuantity += $quantity;
+                            $materialIssueItems[] = [
+                                'product_id' => null,
+                                'room_name' => $jaRoom->room_name,
+                                'quantity' => $quantity,
+                                'convert' => 1,
+                                'bom_quantity' => 0,
+                                'unit_price' => 0,
+                                'total_price' => 0,
+                                'notes' => "Room: {$jaRoom->room_name}, Rental: {$rental->rental_name}, Product Type: {$productTypeName}, RentalDetailID: {$detail->id}",
+                            ];
+                        }
                         continue;
                     }
 
@@ -1627,7 +1643,8 @@ class JobAssignScheduleController extends Controller
                     // Idempotency: skip if item with same job_assign_schedule_id, product_id, and room_name exists in this MI
                     $existsInMI = \App\Models\MaterialIssueItem::where('material_issue_id', $materialIssue->id)
                         ->where('job_assign_schedule_id', $jobAssignSchedule->id)
-                        ->where('product_id', $itemData['product_id'])
+                        ->when($itemData['product_id'], fn ($q, $productId) => $q->where('product_id', $productId),
+                            fn ($q) => $q->where('notes', $itemData['notes']))
                         ->where('room_name', $itemData['room_name'])
                         ->exists();
 
