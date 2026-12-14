@@ -2555,6 +2555,7 @@ class JobAssignMaterialIssueController extends Controller
 
             // Then delete the job assign material issue
             $jobAssignMaterialIssue->delete();
+            $this->deleteAssignScheduleWithoutMaterial($jobAssignMaterialIssue->jobAssignSchedule);
 
             if ($jobSchedule) {
                 (new \App\Services\Warehouse\InventoryIssuingService())->syncGroupedJobMaterialLifecycleFromJob($jobSchedule);
@@ -2567,6 +2568,18 @@ class JobAssignMaterialIssueController extends Controller
         } catch (\Exception $e) {
             DB::rollback();
             return back()->with('error', 'Failed to delete job assignment material issue: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Assignment tanpa MA tersisa ikut dihapus, sama seperti Unassign Material di Job Schedule.
+     * Hengky 14 Des 2026 18.42 (JKT-CSR/26-12/0366): assignment lama yang tertinggal ikut
+     * mendapat item saat MA dibuat ulang, jadi baris MA dobel.
+     */
+    private function deleteAssignScheduleWithoutMaterial(?\App\Models\JobAssignSchedule $assign): void
+    {
+        if ($assign && !JobAssignMaterialIssue::where('job_assign_schedule_id', $assign->id)->exists()) {
+            $assign->delete();
         }
     }
 
@@ -2621,6 +2634,7 @@ class JobAssignMaterialIssueController extends Controller
 
                 // Then delete the job assign material issue
                 $jobAssignMaterialIssue->delete();
+                $this->deleteAssignScheduleWithoutMaterial($jobAssignMaterialIssue->jobAssignSchedule);
 
                 if ($jobSchedule) {
                     (new \App\Services\Warehouse\InventoryIssuingService())->syncGroupedJobMaterialLifecycleFromJob($jobSchedule);
