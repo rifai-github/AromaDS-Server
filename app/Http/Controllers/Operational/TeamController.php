@@ -188,6 +188,7 @@ class TeamController extends Controller
             if (!empty($memberIds)) {
                 $team->users()->attach($memberIds);
             }
+            $this->forgetMobileTeamCache($this->teamUserIds($team));
 
             return response()->json([
                 'status' => 'success',
@@ -283,6 +284,7 @@ class TeamController extends Controller
         }
 
         try {
+            $before = $this->teamUserIds($team);
             $team->update([
                 'team_name' => $request->team_name,
                 'branch_office' => $request->branch_office,
@@ -305,6 +307,7 @@ class TeamController extends Controller
             } else {
                 $team->users()->detach();
             }
+            $this->forgetMobileTeamCache(array_merge($before, $this->teamUserIds($team)));
 
             return response()->json([
                 'status' => 'success',
@@ -322,9 +325,11 @@ class TeamController extends Controller
     public function destroy(Team $team)
     {
         try {
+            $before = $this->teamUserIds($team);
             // Detach all users first
             $team->users()->detach();
             $team->delete();
+            $this->forgetMobileTeamCache($before);
             
             return response()->json([
                 'status' => 'success',
@@ -382,6 +387,7 @@ class TeamController extends Controller
 
         try {
             $team->users()->attach($request->user_id);
+            $this->forgetMobileTeamCache([$request->user_id]);
             
             return response()->json([
                 'status' => 'success',
@@ -410,6 +416,7 @@ class TeamController extends Controller
 
         try {
             $team->users()->detach($request->user_id);
+            $this->forgetMobileTeamCache([$request->user_id]);
             
             return response()->json([
                 'status' => 'success',
@@ -440,11 +447,14 @@ class TeamController extends Controller
         try {
             $teams = Team::whereIn('id', $request->ids)->get();
             
+            $before = [];
             foreach ($teams as $team) {
+                $before = array_merge($before, $this->teamUserIds($team));
                 // Detach all users first
                 $team->users()->detach();
                 $team->delete();
             }
+            $this->forgetMobileTeamCache($before);
             
             return response()->json([
                 'status' => 'success',
@@ -457,6 +467,20 @@ class TeamController extends Controller
                 'status' => 'error',
                 'message' => 'Error deleting teams: ' . $e->getMessage()
             ], 500);
+        }
+    }
+
+    private function teamUserIds(Team $team): array
+    {
+        return array_merge($team->users()->pluck('users.id')->all(), [$team->team_head_id]);
+    }
+
+    // APK menyimpan tim user 5 menit (JobController::getUserTeamIds); tanpa ini anggota baru
+    // tidak melihat job timnya sampai cache habis (DR, 14 Des 2026).
+    private function forgetMobileTeamCache(array $userIds): void
+    {
+        foreach (array_unique(array_filter($userIds)) as $userId) {
+            Cache::forget("mobile:user-team-ids:{$userId}:v1");
         }
     }
 }
