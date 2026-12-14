@@ -1296,7 +1296,8 @@
                                             </td>
                                             <td>
                                                 @php
-                                                    $finishTime = $jobScheduleRoom->completed_at ?? $roomJobSchedule?->completed_at;
+                                                    // Hengky 14 Des 2026 19.46: room Cancelled (dipindah ke job outstanding) tidak mewarisi jam BA job.
+                                                    $finishTime = $jobScheduleRoom->completed_at ?? ($jobScheduleRoom->status === 'cancelled' ? null : $roomJobSchedule?->completed_at);
                                                     if ($finishTime) $finishTime = \Carbon\Carbon::parse($finishTime);
 
                                                     // Only a report or a "left/finish" trace says where work actually ended.
@@ -3650,7 +3651,10 @@ function submitDoneJobBa() {
         data: fd,
         processData: false,
         contentType: false,
-        headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
+        // Hengky 14 Des 2026 19.46: tombol sempat tertahan "Menyimpan...". Request dibatasi waktunya
+        // dan tombol dipulihkan sebelum popup, jadi selalu bisa diklik lagi.
+        timeout: 120000,
+        headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'), 'Accept': 'application/json' },
         success: function(data) {
             if (data.status === 'success') {
                 Swal.fire({
@@ -3659,16 +3663,19 @@ function submitDoneJobBa() {
                     html: data.message + (data.data && data.data.ba_number ? '<br><small>No. BA: <b>' + data.data.ba_number + '</b></small>' : ''),
                 }).then(() => window.location.reload());
             } else {
-                Swal.fire('Gagal', data.message || 'Gagal menyimpan BA', 'error');
                 btn.disabled = false;
                 btn.innerHTML = original;
+                Swal.fire('Gagal', data.message || 'Gagal menyimpan BA', 'error');
             }
         },
-        error: function(xhr) {
-            const msg = xhr.responseJSON ? (xhr.responseJSON.message || 'Validasi gagal') : 'Terjadi kesalahan sistem';
-            Swal.fire('Gagal', msg, 'error');
+        error: function(xhr, textStatus) {
             btn.disabled = false;
             btn.innerHTML = original;
+            let msg = xhr.responseJSON ? (xhr.responseJSON.message || 'Validasi gagal') : 'Terjadi kesalahan sistem';
+            if (xhr.status === 413) msg = 'Ukuran foto terlalu besar. Kecilkan foto lalu coba lagi.';
+            if (textStatus === 'timeout') msg = 'Server tidak merespons. Cek koneksi lalu coba lagi.';
+            if (xhr.responseJSON && xhr.responseJSON.errors) msg = Object.values(xhr.responseJSON.errors).flat().join(' ');
+            Swal.fire('Gagal', msg, 'error');
         }
     });
 }
