@@ -170,12 +170,12 @@
 
     /* Column widths for better layout */
     .responsive-table th:nth-child(1), .responsive-table td:nth-child(1) { width: 50px; min-width: 50px; }
-    .responsive-table th:nth-child(2), .responsive-table td:nth-child(2) { width: 120px; min-width: 120px; }
-    .responsive-table th:nth-child(3), .responsive-table td:nth-child(3) { width: 150px; min-width: 150px; }
-    .responsive-table th:nth-child(4), .responsive-table td:nth-child(4) { width: 120px; min-width: 120px; }
-    .responsive-table th:nth-child(5), .responsive-table td:nth-child(5) { width: 150px; min-width: 150px; }
-    .responsive-table th:nth-child(6), .responsive-table td:nth-child(6) { width: 100px; min-width: 100px; }
-    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 200px; min-width: 200px; }
+    .responsive-table th:nth-child(2), .responsive-table td:nth-child(2) { width: 150px; min-width: 150px; }
+    .responsive-table th:nth-child(3), .responsive-table td:nth-child(3) { width: 200px; min-width: 200px; }
+    .responsive-table th:nth-child(4), .responsive-table td:nth-child(4) { width: 200px; min-width: 200px; }
+    .responsive-table th:nth-child(5), .responsive-table td:nth-child(5) { width: 120px; min-width: 120px; }
+    .responsive-table th:nth-child(6), .responsive-table td:nth-child(6) { width: 120px; min-width: 120px; }
+    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 150px; min-width: 150px; }
 
     /* Pagination Specific Styles */
     .pagination-controls {
@@ -905,13 +905,12 @@
                             <input type="checkbox" id="headerSelectAll" class="w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer">
                         </th>
                         <th data-column="issuing_number">Issuing No</th>
-                        <th data-column="id">Kode</th>
+                        <th data-column="customer__name">Customer</th>
+                        <th data-column="building__name">Building</th>
                         <th data-column="branch__name">Cabang</th>
                         <th data-column="issue_date" data-type="date">Issue Date</th>
                         <th data-column="status">Status</th>
                         <th data-column="reference_no">Reference No</th>
-                        <th data-column="building__name">Building</th>
-                        <th data-column="customer__name">Customer</th>
                         <th data-column="requestedBy__name">Request By</th>
                         <th data-column="issuedBy__name">Diserahkan Oleh</th>
                         <th data-column="receivedBy__name">Diterima Oleh</th>
@@ -933,7 +932,8 @@
                             @endif
                         </td>
                         <td>{{ $issuing->issuing_number ?? 'N/A' }}</td>
-                        <td>{{ $issuing->id }}</td>
+                        <td>{{ $issuing->customer_names ? str_replace(',', ', ', $issuing->customer_names) : '-' }}</td>
+                        <td>{{ $issuing->building_names ? str_replace(',', ', ', $issuing->building_names) : '-' }}</td>
                         <td>{{ $issuing->branch_name }}</td>
                         <td>{{ $issuing->issue_date ? $issuing->issue_date->format('d/M/Y') : 'N/A' }}</td>
                         <td>
@@ -942,8 +942,6 @@
                             </span>
                         </td>
                         <td>{{ $issuing->reference_no ?? '-' }}</td>
-                        <td>{{ $issuing->building_names ? str_replace(',', ', ', $issuing->building_names) : '-' }}</td>
-                        <td>{{ $issuing->customer_names ? str_replace(',', ', ', $issuing->customer_names) : '-' }}</td>
                         <td>{{ $issuing->requestedBy?->name ?? 'N/A' }}</td>
                         <td>{{ $issuing->status !== 'pending' ? ($issuing->issuedBy?->name ?? '-') : '-' }}</td>
                         <td>{{ $issuing->receivedBy?->name ?? '-' }}</td>
