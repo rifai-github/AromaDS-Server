@@ -9351,6 +9351,27 @@ class JobScheduleController extends Controller
             return [];
         }
 
+        $installedIds = $this->serialNumberIdsInstalledByInstallJobs($removeJob, $jobAdvice, $renewalSourceContract);
+        if (empty($installedIds)) {
+            return [];
+        }
+
+        // Topan 15 Des 2026 (MARS-RV/26-12/0003, SN a7): unit yang masuk lewat Ganti Unit tidak
+        // pernah lewat job Install, jadi dulu hilang dari daftar Remove dan tidak ikut dilepas.
+        // Unit On Wall aktif milik kontrak job ini (rantai renewal) ikut dihitung.
+        $contractIds = $this->removeJobContractIds($jobAdvice, $renewalSourceContract);
+        $onWallIds = empty($contractIds) ? [] : \App\Models\UnitOnWall::whereIn('contract_id', $contractIds)
+            ->whereIn('status', ['active', 'installed', 'on_wall', 'on wall', 'onwall'])
+            ->whereNotNull('serial_number_id')
+            ->pluck('serial_number_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return array_values(array_unique(array_merge($installedIds, $onWallIds)));
+    }
+
+    private function serialNumberIdsInstalledByInstallJobs(JobSchedule $removeJob, $jobAdvice, ?Contract $renewalSourceContract = null): array
+    {
         try {
             $jobAdviceIds = collect([$jobAdvice->id]);
 
