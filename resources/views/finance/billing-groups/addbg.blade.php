@@ -179,6 +179,7 @@
                                             <td class="text-center">
                                                 <input type="checkbox" name="building_ids[]" value="{{ $building->id }}"
                                                        class="form-check-input building-checkbox"
+                                                       data-address="{{ $building->full_address ?: $building->building_address }}"
                                                        {{ collect(old('building_ids'))->contains($building->id) ? 'checked' : '' }}>
                                             </td>
                                             <td>
@@ -188,7 +189,7 @@
                                                     <div class="small text-muted mt-1">Centang untuk memindahkan gedung ini ke billing group baru.</div>
                                                 @endif
                                             </td>
-                                            <td>{{ $building->address }}</td>
+                                            <td>{{ $building->building_address ?? '-' }}</td>
                                             <td>{{ $building->city->name ?? '-' }}</td>
                                             <td>{{ $building->postal_code ?? '-' }}</td>
                                         </tr>
@@ -428,6 +429,23 @@
 
 @push('scripts')
 <script>
+// Mas Topan 15 Des 2026 13.21: pilih gedung -> Alamat Penagihan terisi alamat gedung (centangan
+// pertama), selama belum diketik manual. Tetap bisa diedit.
+document.addEventListener('DOMContentLoaded', function () {
+    const picAddress = document.getElementById('pic_address');
+    if (!picAddress) return;
+    let manual = picAddress.value.trim() !== '';
+    let autoValue = '';
+    picAddress.addEventListener('input', function () {
+        manual = picAddress.value.trim() !== '' && picAddress.value !== autoValue;
+    });
+    document.addEventListener('change', function (e) {
+        if (!e.target.classList || !e.target.classList.contains('building-checkbox') || manual) return;
+        const first = document.querySelector('.building-checkbox:checked');
+        autoValue = first ? (first.dataset.address || '') : '';
+        picAddress.value = autoValue;
+    });
+});
     // Tax Configuration Dropdown Logic (Exactly matching editbg.blade.php)
     window.handleEditTaxSelection = function() {
         const taxConfigSelect = document.getElementById('tax_configuration_select');
