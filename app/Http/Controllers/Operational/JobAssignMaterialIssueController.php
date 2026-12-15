@@ -1602,18 +1602,25 @@ class JobAssignMaterialIssueController extends Controller
         $assignedRooms = $this->getAssignedJobAdviceRooms($jobAdvice, $jobAssignMaterialIssue->jobAssignSchedule->jobSchedule ?? null);
 
         if (count($rentalProducts) === 0 && $assignedRooms->isNotEmpty()) {
+            $loadedRentals = [];
             foreach ($assignedRooms as $jaRoom) {
                 $rental = $jaRoom->rentalProduct;
                 if (!$rental) continue;
                 
-                // Load rental_details dengan relationships (termasuk packagingSize)
-                $rental->load([
-                    'rentalDetails.productCategory',
-                    'rentalDetails.productType',
-                    'rentalDetails.masterProduct.packagingSize',
-                    'rentalDetails.allowedProducts.productCategory',
-                    'rentalDetails.allowedProducts.productType',
-                ]);
+                // Load rental_details dengan relationships (termasuk packagingSize).
+                // QA 15 Des 2026: sekali per rental, bukan per ruangan (job 130 ruangan kehabisan memori).
+                if (isset($loadedRentals[$rental->id])) {
+                    $rental = $loadedRentals[$rental->id];
+                } else {
+                    $rental->load([
+                        'rentalDetails.productCategory',
+                        'rentalDetails.productType',
+                        'rentalDetails.masterProduct.packagingSize',
+                        'rentalDetails.allowedProducts.productCategory',
+                        'rentalDetails.allowedProducts.productType',
+                    ]);
+                    $loadedRentals[$rental->id] = $rental;
+                }
                 
                 // Get quotation room for aroma/variant
                 // MOM9: Check quotation directly (for job advice from quotation) or through contract
@@ -1919,6 +1926,7 @@ class JobAssignMaterialIssueController extends Controller
             ->all();
 
         if ($assignedRooms->isNotEmpty()) {
+            $loadedRentals = [];
             foreach ($assignedRooms as $jaRoom) {
                 $rental = $jaRoom->rentalProduct;
                 if (!$rental) continue;
@@ -1932,14 +1940,20 @@ class JobAssignMaterialIssueController extends Controller
                     }
                 }
                 
-                // Load rental_details dengan relationships (termasuk packagingSize)
-                $rental->load([
-                    'rentalDetails.productType',
-                    'rentalDetails.productCategory',
-                    'rentalDetails.masterProduct.packagingSize',
-                    'rentalDetails.allowedProducts.productCategory',
-                    'rentalDetails.allowedProducts.productType',
-                ]);
+                // Load rental_details dengan relationships (termasuk packagingSize).
+                // QA 15 Des 2026: sekali per rental, bukan per ruangan (job 130 ruangan kehabisan memori).
+                if (isset($loadedRentals[$rental->id])) {
+                    $rental = $loadedRentals[$rental->id];
+                } else {
+                    $rental->load([
+                        'rentalDetails.productType',
+                        'rentalDetails.productCategory',
+                        'rentalDetails.masterProduct.packagingSize',
+                        'rentalDetails.allowedProducts.productCategory',
+                        'rentalDetails.allowedProducts.productType',
+                    ]);
+                    $loadedRentals[$rental->id] = $rental;
+                }
                 
                 // Get quotation room for aroma/variant
                 // PRIORITY: Aroma dari Quotation lebih tinggi dari Master Rental

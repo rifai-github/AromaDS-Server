@@ -11999,6 +11999,9 @@ class JobScheduleController extends Controller
 
         // Collect all materials first
         $allMaterials = [];
+        // QA 15 Des 2026 (ADS-AG/26-10/0107, 130 ruangan): detail rental dimuat sekali per rental.
+        // Dulu dimuat ulang tiap ruangan (~6 MB per kali, Material List ikut) sampai memori 512 MB habis.
+        $loadedRentals = [];
         
         // Define items to process: either JobScheduleRooms or Fallback Rooms
         $itemsToProcess = $useFallback ? $fallbackRooms : $jobScheduleRooms;
@@ -12055,14 +12058,19 @@ class JobScheduleController extends Controller
 
             // Load rentalDetails (materials/products). Material Issue must mirror
             // these rows exactly; do not append components from quotation/BOM.
-            $rentalProduct->load([
-                'rentalDetails.productCategory',
-                'rentalDetails.productType',
-                'rentalDetails.masterProduct.productCategory',
-                'rentalDetails.masterProduct.productType',
-                'rentalDetails.allowedProducts.productCategory',
-                'rentalDetails.allowedProducts.productType',
-            ]);
+            if (isset($loadedRentals[$rentalProduct->id])) {
+                $rentalProduct = $loadedRentals[$rentalProduct->id];
+            } else {
+                $rentalProduct->load([
+                    'rentalDetails.productCategory',
+                    'rentalDetails.productType',
+                    'rentalDetails.masterProduct.productCategory',
+                    'rentalDetails.masterProduct.productType',
+                    'rentalDetails.allowedProducts.productCategory',
+                    'rentalDetails.allowedProducts.productType',
+                ]);
+                $loadedRentals[$rentalProduct->id] = $rentalProduct;
+            }
             
             // Prepare for aroma substitution
             $jobAdviceRoom->load('contractRoom.contract.quotation.quotationRooms.aromaProduct', 'quotationRoom.aromaProduct');
