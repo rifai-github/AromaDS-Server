@@ -808,14 +808,17 @@ class RenewalMultiContractTest extends TestCase
     {
         $this->contract(1, 'CA-A', 'completed');
         $this->renewal(50, 1, [], 9);
-        $removed = $this->unit(1, 2, 10, 'SN-REMOVED');
-        DB::table('unit_on_walls')->where('id', $removed)->update(['status' => 'removed']);
         $service = app(ContractRenewalRemovalService::class);
         $old = [Contract::findOrFail(1)];
 
-        // Catalyst: tidak ada catatan sama sekali -> RV tetap dibuat (qty yang berkurang).
+        // Catalyst: kontrak tanpa catatan UoW sama sekali -> RV dibuat dari selisih qty.
         $this->assertFalse($this->invokePrivate($service, 'unitOnWallTracked', $old, 1, 10));
-        // Pernah tercatat lalu dilepas -> tidak ada yang dijemput.
+
+        // Mas Topan 15 Des 2026 (MARS-CA/26-11/0001): kontrak ber-UoW -> ruangan tanpa UoW
+        // (Lobby/Meeting yang memang tidak dipasang) tidak dapat RV.
+        $removed = $this->unit(1, 2, 10, 'SN-REMOVED');
+        DB::table('unit_on_walls')->where('id', $removed)->update(['status' => 'removed']);
+        $this->assertTrue($this->invokePrivate($service, 'unitOnWallTracked', $old, 1, 10));
         $this->assertTrue($this->invokePrivate($service, 'unitOnWallTracked', $old, 2, 10));
     }
 

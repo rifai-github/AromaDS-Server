@@ -361,14 +361,17 @@ class ContractRenewalRemovalService
     }
 
     /** Ruangan+rental ini pernah tercatat di Unit On Wall (status apa pun) di rantai kontrak lama. */
+    /**
+     * Mas Topan 15 Des 2026 13.21 (MARS-CA/26-11/0001): kontrak yang unitnya tercatat di Unit On
+     * Wall (ada baris UoW di ruangan mana pun) dianggap "tracked" - ruangan tanpa UoW memang tidak
+     * pernah dipasang, jadi tidak perlu RV. Hanya kontrak tanpa UoW sama sekali (unit Catalyst)
+     * yang RV-nya dibuat dari selisih qty kontrak.
+     */
     private function unitOnWallTracked(array $oldContracts, int $roomId, int $rentalId): bool
     {
         $sourceIds = collect($oldContracts)->map(fn ($contract) => (int) $contract->id)->filter()->unique()->values()->all();
 
-        return UnitOnWall::whereIn('contract_id', Contract::unitOwnershipLineageIds($sourceIds))
-            ->where('room_id', $roomId)
-            ->where('rental_id', $rentalId)
-            ->exists();
+        return UnitOnWall::whereIn('contract_id', Contract::unitOwnershipLineageIds($sourceIds))->exists();
     }
 
     private function marker(Contract $oldContract, array $shortfall): string
