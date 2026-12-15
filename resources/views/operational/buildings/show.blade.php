@@ -651,9 +651,26 @@
         }
     }
 
+    // Pak Hengky 15 Des 2026 12.18: Cancel dulu hanya menutup modal, isian yang diubah tetap
+    // tinggal di form (tampak "tersimpan" saat Edit dibuka lagi dan ikut terkirim saat Update).
+    // Perubahan yang dibatalkan dibuang dengan memuat ulang data dari server.
+    let editFormDirty = false;
+    document.addEventListener('DOMContentLoaded', function () {
+        const form = document.getElementById('editForm');
+        const markDirty = () => { editFormDirty = true; };
+        form.addEventListener('input', markDirty);
+        form.addEventListener('change', markDirty);
+        if (typeof jQuery !== 'undefined') {
+            jQuery(form).on('select2:select select2:unselect', markDirty);
+        }
+    });
+
     function closeEditModal() {
         document.getElementById('editModalOverlay').classList.remove('show');
         document.body.style.overflow = 'auto';
+        if (editFormDirty) {
+            location.reload();
+        }
     }
 
     // Helper to safely reset select2
