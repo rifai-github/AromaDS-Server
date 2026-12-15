@@ -668,12 +668,22 @@ class WarehouseController extends Controller
             ];
         });
         
+        // Topan 15 Des 2026 (SN a1): Current Stock hanya menghitung yang Ready - unit Rusak yang
+        // masih di gudang tidak dihitung (stok 6 = Ready 5 + Rusak 1 tampil 5).
+        $brokenStock = $formattedSerialNumbers
+            ->where('transfer_status', 'in warehouse')
+            ->where('unit_status', 'broken')
+            ->count();
+        $currentStock = max(0, (int) ($warehouseProduct->quantity ?? 0) - $brokenStock);
+
         return view('warehouse.warehouses.detail-stock', compact(
             'warehouse',
             'product',
             'warehouseProduct',
             'formattedMovements',
-            'formattedSerialNumbers'
+            'formattedSerialNumbers',
+            'currentStock',
+            'brokenStock'
         ));
     }
 

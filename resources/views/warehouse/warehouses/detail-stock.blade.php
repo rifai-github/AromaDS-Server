@@ -374,8 +374,11 @@
             <div class="info-item">
                 <div class="info-label">Current Stock</div>
                 <div class="info-value" style="color: #214589; font-size: 20px; font-weight: 600;">
-                    {{ number_format($warehouseProduct->quantity ?? 0, 0, ',', '.') }}
+                    {{ number_format($currentStock ?? ($warehouseProduct->quantity ?? 0), 0, ',', '.') }}
                 </div>
+                @if(($brokenStock ?? 0) > 0)
+                    <div style="font-size: 12px; color: #b91c1c;">Rusak {{ number_format($brokenStock, 0, ',', '.') }} tidak dihitung</div>
+                @endif
             </div>
             <div class="info-item">
                 <div class="info-label">Minimum Stock</div>
