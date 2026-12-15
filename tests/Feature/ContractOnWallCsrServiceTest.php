@@ -278,6 +278,38 @@ class ContractOnWallCsrServiceTest extends TestCase
         ]);
     }
 
+    /** Mas Topan 15 Des 2026: rental Unit Only yang lanjut renewal dapat Job Check sendiri. */
+    public function test_renewal_unit_only_rental_gets_its_own_job_check(): void
+    {
+        $this->seedContractWithOnWallRoom(includeUnitOnlyRental: true);
+        DB::table('unit_on_walls')->delete();
+
+        DB::table('quotations')->insert([
+            'id' => 2, 'quotation_number' => 'JKT-SQ/26-05/0002', 'quotation_type' => 'renewal',
+            'existing_contract_id' => 1, 'survey_id' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('contracts')->insert([
+            'id' => 2, 'contract_number' => 'JKT-CA/26-05/0002', 'customer_id' => 1, 'quotation_id' => 2,
+            'contract_status' => 'active', 'first_service_date' => '2026-05-15', 'start_date' => '2026-05-15',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('contract_rooms')->insert([
+            'id' => 2, 'contract_id' => 2, 'room_id' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach ([[3, 1], [4, 2]] as [$id, $rentalId]) {
+            DB::table('contract_rentals')->insert([
+                'id' => $id, 'contract_id' => 2, 'master_rental_id' => $rentalId, 'room_id' => 1, 'rental_alias' => 'Lanjutan',
+                'quantity' => 1, 'unit_price' => 100, 'total_price' => 100, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $this->assertSame(2, app(ContractOnWallCsrService::class)->createForContract(Contract::findOrFail(2), 7, 'renewal_contract_activated'));
+
+        $jobs = \App\Models\JobSchedule::where('contract_number', 'JKT-CA/26-05/0002')->orderBy('id')->get();
+        $this->assertSame(['Service Pertama (CSR)', 'Job Check'], $jobs->map->display_type->all());
+        $this->assertTrue((bool) $jobs[1]->material_checked);
+    }
+
     /**
      * QA 27 Nov 2026 (Ruang-4, Customer Testing Indo): unit DIS...0016 terikat kontrak
      * BLP-CA/26-11/0004; SQ baru BLP-SQ/26-11/0133 memasang trial di ruangan yang sama dan

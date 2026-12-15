@@ -761,6 +761,49 @@ class RenewalMultiContractTest extends TestCase
         $this->assertSame(1, DB::table('job_advices')->where('contract_id', 9)->count());
     }
 
+    public function test_rental_swap_with_the_same_unit_is_a_continuation_not_remove_and_install(): void
+    {
+        // Mas Topan 15 Des 2026 12.28: unit sama -> cukup service / Job Check.
+        Schema::create('product_categories', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_unit')->default(false);
+        });
+        Schema::create('rental_details', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('master_rental_id');
+            $table->unsignedBigInteger('master_product_id')->nullable();
+            $table->unsignedBigInteger('product_category_id')->nullable();
+            $table->softDeletes();
+        });
+        Schema::table('master_products', fn (Blueprint $table) => $table->unsignedBigInteger('product_category_id')->nullable());
+        DB::table('product_categories')->insert([['id' => 1, 'is_unit' => true], ['id' => 2, 'is_unit' => false]]);
+        DB::table('master_products')->insert([
+            ['id' => 566, 'product_category_id' => 1], ['id' => 605, 'product_category_id' => 1], ['id' => 561, 'product_category_id' => 2],
+        ]);
+        DB::table('master_rentals')->insert(['id' => 13, 'rental_name' => 'Paket W600 lain', 'rental_type' => 'unit_refill']);
+        foreach ([[10, 605], [12, 566], [13, 566], [10, 561], [13, 561]] as [$rentalId, $productId]) {
+            DB::table('rental_details')->insert(['master_rental_id' => $rentalId, 'master_product_id' => $productId]);
+        }
+
+        $this->contract(1, 'CA-A', 'completed');
+        $new = $this->renewal(50, 1, [], 9);
+        $this->rental(1, 1, 12, 1);   // Lobby: W600 paket lama
+        $this->rental(9, 1, 13, 1);   // Lobby: paket baru, unit W600 sama -> lanjut
+        $this->rental(1, 2, 12, 1);   // Toilet: W600
+        $this->rental(9, 2, 10, 1);   // Toilet: C100 -> unit beda -> RV + IR
+
+        $removal = app(ContractRenewalRemovalService::class);
+        $old = [Contract::findOrFail(1)];
+
+        $this->assertSame([['room_id' => 2, 'rental_id' => 10, 'quantity' => 1]], $removal->resolveAdditions($new, $old));
+        $shortfalls = $this->invokePrivate($removal, 'resolveShortfalls', $new, $old);
+        $this->assertSame([[2, 12]], array_map(fn ($s) => [$s['room_id'], $s['rental_id']], $shortfalls));
+        $this->assertSame(1, $removal->previousQuantities($new, $old)['1:13']);
+
+        Schema::dropIfExists('rental_details');
+        Schema::dropIfExists('product_categories');
+    }
+
     public function test_drop_without_any_unit_on_wall_row_is_untracked(): void
     {
         $this->contract(1, 'CA-A', 'completed');

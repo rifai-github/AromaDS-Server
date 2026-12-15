@@ -168,6 +168,7 @@ class ContractRenewalRemovalService
         }
 
         $new = $this->committedQuantities($newContract->id);
+        $old = $this->pairSameUnitSwaps($old, $new);
 
         $shortfalls = [];
 
@@ -204,15 +205,7 @@ class ContractRenewalRemovalService
      */
     public function resolveAdditions(Contract $newContract, iterable $oldContracts): array
     {
-        $old = [];
-        foreach ($oldContracts as $oldContract) {
-            if ((int) $oldContract->id === (int) $newContract->id) {
-                continue;
-            }
-            foreach ($this->committedQuantities($oldContract->id) as $key => $qty) {
-                $old[$key] = ($old[$key] ?? 0) + $qty;
-            }
-        }
+        $old = $this->previousQuantities($newContract, $oldContracts);
 
         $additions = [];
         foreach ($this->committedQuantities($newContract->id) as $key => $newQty) {
@@ -225,6 +218,96 @@ class ContractRenewalRemovalService
 
         return $additions;
     }
+
+    /**
+     * Qty kontrak lama per "roomId:rentalId" (semua sumber dijumlah), sesudah ganti rental
+     * dengan unit yang sama dipindah ke rental barunya (pairSameUnitSwaps).
+     *
+     * @param  iterable<Contract>  $oldContracts
+     */
+    public function previousQuantities(Contract $newContract, iterable $oldContracts): array
+    {
+        $old = [];
+        foreach ($oldContracts as $oldContract) {
+            if ((int) $oldContract->id === (int) $newContract->id) {
+                continue;
+            }
+            foreach ($this->committedQuantities($oldContract->id) as $key => $qty) {
+                $old[$key] = ($old[$key] ?? 0) + $qty;
+            }
+        }
+
+        return $this->pairSameUnitSwaps($old, $this->committedQuantities($newContract->id));
+    }
+
+    /**
+     * Mas Topan 15 Des 2026 12.28: renewal yang mengganti rental di ruangan yang sama tetapi
+     * unitnya sama (produk unit di BOM rental sama) bukan cabut + pasang, cukup lanjut
+     * service / Job Check. Qty lama rental A dipindah ke rental B sebanyak yang berpasangan,
+     * sehingga tidak muncul sebagai pengurangan (RV) maupun tambahan (IR).
+     */
+    private function pairSameUnitSwaps(array $old, array $new): array
+    {
+        $byRoom = [];
+        foreach (array_unique(array_merge(array_keys($old), array_keys($new))) as $key) {
+            [$roomId, $rentalId] = array_map('intval', explode(':', $key));
+            $byRoom[$roomId][] = $rentalId;
+        }
+
+        foreach ($byRoom as $roomId => $rentalIds) {
+            foreach ($rentalIds as $fromRental) {
+                foreach ($rentalIds as $toRental) {
+                    $fromKey = "{$roomId}:{$fromRental}";
+                    $toKey = "{$roomId}:{$toRental}";
+                    $drop = ($old[$fromKey] ?? 0) - ($new[$fromKey] ?? 0);
+                    $add = ($new[$toKey] ?? 0) - ($old[$toKey] ?? 0);
+
+                    if ($fromRental === $toRental || $drop <= 0 || $add <= 0) {
+                        continue;
+                    }
+
+                    $unit = $this->unitSignature($fromRental);
+                    if ($unit === '' || $unit !== $this->unitSignature($toRental)) {
+                        continue;
+                    }
+
+                    $moved = min($drop, $add);
+                    $old[$fromKey] -= $moved;
+                    $old[$toKey] = ($old[$toKey] ?? 0) + $moved;
+                }
+            }
+        }
+
+        return $old;
+    }
+
+    /** Produk unit (kategori is_unit) di BOM rental, mis. "566" untuk W600. Kosong = tak diketahui. */
+    private function unitSignature(int $rentalId): string
+    {
+        $this->unitSignatureTables ??= \Illuminate\Support\Facades\Schema::hasTable('rental_details')
+            && \Illuminate\Support\Facades\Schema::hasTable('product_categories');
+
+        if (! $this->unitSignatureTables) {
+            return '';
+        }
+
+        return $this->unitSignatures[$rentalId] ??= DB::table('rental_details as d')
+            ->leftJoin('master_products as p', 'p.id', '=', 'd.master_product_id')
+            ->join('product_categories as c', 'c.id', '=', DB::raw('COALESCE(d.product_category_id, p.product_category_id)'))
+            ->where('d.master_rental_id', $rentalId)
+            ->whereNull('d.deleted_at')
+            ->where('c.is_unit', true)
+            ->whereNotNull('d.master_product_id')
+            ->orderBy('d.master_product_id')
+            ->pluck('d.master_product_id')
+            ->unique()
+            ->implode(',');
+    }
+
+    /** @var array<int, string> */
+    private array $unitSignatures = [];
+
+    private ?bool $unitSignatureTables = null;
 
     /**
      * Units the contract committed to, keyed "roomId:rentalId". Rows without a room cannot be

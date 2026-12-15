@@ -63,11 +63,14 @@ class ContractOnWallCsrService
             $jobAdvice = $this->createJobAdvice($contract, $serviceDate, $userId, $trigger);
             $createdCount = 0;
 
-            foreach ($eligibleRoomGroups as $roomGroup) {
-                $serviceRoomGroup = $this->serviceEligibleRoomGroup($roomGroup);
-                if ($serviceRoomGroup === null) {
-                    continue;
-                }
+            $isRenewal = $contract->quotation?->quotation_type === 'renewal' && $contract->quotation?->existing_contract_id;
+            $firstScheduleGroups = $eligibleRoomGroups->flatMap(fn ($roomGroup) => array_filter([
+                $this->serviceEligibleRoomGroup($roomGroup),
+                // Mas Topan 15 Des 2026: rental Unit Only yang lanjut renewal -> Job Check pertama.
+                $isRenewal ? $this->unitOnlyCheckRoomGroup($roomGroup) : null,
+            ]));
+
+            foreach ($firstScheduleGroups as $serviceRoomGroup) {
 
                 $jobAdviceRooms = $this->createJobAdviceRooms($jobAdvice, $serviceRoomGroup, $userId);
 
@@ -194,18 +197,9 @@ class ContractOnWallCsrService
             return [];
         }
 
-        $removal = app(ContractRenewalRemovalService::class);
-        $quantities = [];
-        foreach ($contract->renewalSourceContracts() as $oldContract) {
-            if ((int) $oldContract->id === (int) $contract->id) {
-                continue;
-            }
-            foreach ($removal->committedQuantities($oldContract->id) as $key => $qty) {
-                $quantities[$key] = ($quantities[$key] ?? 0) + $qty;
-            }
-        }
-
-        return $quantities;
+        // Termasuk ganti rental dengan unit yang sama (dihitung lanjut, bukan cabut + pasang).
+        return app(ContractRenewalRemovalService::class)
+            ->previousQuantities($contract, $contract->renewalSourceContracts());
     }
 
     private function serviceEligibleRoomGroup(array $roomGroup): ?array
@@ -219,6 +213,21 @@ class ContractOnWallCsrService
         }
 
         $roomGroup['rentals'] = $serviceRentals;
+
+        return $roomGroup;
+    }
+
+    private function unitOnlyCheckRoomGroup(array $roomGroup): ?array
+    {
+        $unitOnlyRentals = $roomGroup['rentals']
+            ->reject(fn ($contractRental) => $this->contractRentalHasService($contractRental))
+            ->values();
+
+        if ($unitOnlyRentals->isEmpty()) {
+            return null;
+        }
+
+        $roomGroup['rentals'] = $unitOnlyRentals;
 
         return $roomGroup;
     }
