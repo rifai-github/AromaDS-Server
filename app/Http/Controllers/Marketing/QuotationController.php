@@ -653,6 +653,9 @@ class QuotationController extends Controller
                 'internal_notes' => $cancellationNote,
                 'updated_by' => Auth::id(),
             ]);
+            // DR 15 Des 2026 (SBY-SQ/26-11/0778): revisi yang di-Cancel saat Waiting for Approval
+            // meninggalkan revisi sebelumnya berstatus Revised tanpa versi aktif. Sama seperti hapus.
+            $quotation->releaseLatestRevisionAfterCancel();
 
             app(QuotationApprovalRecorder::class)->markRejected($quotation, Auth::id(), $request->reason);
 
