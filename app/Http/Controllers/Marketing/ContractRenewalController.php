@@ -736,6 +736,13 @@ class ContractRenewalController extends Controller
         $keptByMaster = [];
         $rentals = collect();
 
+        // Topan 15 Des 2026 (MARS-CA/26-11/0001 + 26-12/0001): ruangan gabungan memakai survey
+        // kontrak TERBARU, bukan kontrak yang kebetulan dipilih duluan - dulu Office 26-12 tidak
+        // tercentang di step 3 dan rental W600-nya pindah ke Office survey lama.
+        $sources = collect($sources)->sortByDesc(
+            fn ($source) => (int) (($source['contract'] ?? null)?->id ?? collect($source['rooms'])->max('source_contract_id'))
+        )->values();
+
         foreach ($sources as $source) {
             $seenInSource = [];
             $remap = [];

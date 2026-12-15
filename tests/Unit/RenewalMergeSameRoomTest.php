@@ -49,14 +49,15 @@ class RenewalMergeSameRoomTest extends TestCase
              'rentals' => [$this->rental(2, 1, 400, 601, 'office ', 21), $this->rental(2, 3, 100, 601, 'office ', 21), $this->rental(2, 9, 50, 603, 'Lobby', 23)]],
         ]);
 
-        // Office sekali, dua Toilet kontrak 1 tetap terpisah, Toilet kontrak 2 menyatu ke Toilet pertama, Lobby baru.
-        $this->assertSame([101, 102, 103, 203], $merged['rooms']->pluck('survey_detail_id')->all());
+        // Topan 15 Des: kontrak terbaru (2) menang. Office sekali (survey kontrak 2), Toilet pertama
+        // kontrak 1 menyatu ke Toilet kontrak 2, Toilet kedua kontrak 1 tetap terpisah, Lobby.
+        $this->assertSame([201, 202, 203, 103], $merged['rooms']->pluck('survey_detail_id')->all());
 
-        $office = $merged['rentals']->where('contract_room_id', 11);
+        $office = $merged['rentals']->where('contract_room_id', 21);
         $this->assertCount(4, $office);
         $this->assertSame(1500, $office->sum('rental_price'));
-        $this->assertSame(['CT-1', 'CT-1', 'CT-2', 'CT-2'], $office->pluck('source_contract_number')->values()->all());
-        $this->assertTrue($office->where('source_contract_id', 2)->every(fn ($r) => $r['survey_id'] === 10 && $r['survey_detail_id'] === 101 && $r['master_room_id'] === 501));
+        $this->assertSame(['CT-2', 'CT-2', 'CT-1', 'CT-1'], $office->pluck('source_contract_number')->values()->all());
+        $this->assertTrue($office->where('source_contract_id', 1)->every(fn ($r) => $r['survey_id'] === 20 && $r['survey_detail_id'] === 201 && $r['master_room_id'] === 601));
 
         $this->assertSame(23, $merged['rentals']->firstWhere('rental_id', 9)['contract_room_id']);
     }
