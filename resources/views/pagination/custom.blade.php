@@ -1,6 +1,6 @@
 @php
-    // Allowed per-page options (max 100)
-    $perPageOptions = [25, 50, 100];
+    // Allowed per-page options (max 500 - Hengky 15 Des 2026)
+    $perPageOptions = [25, 50, 100, 500];
     $currentPerPage = (int) $paginator->perPage();
     if (!in_array($currentPerPage, $perPageOptions, true)) {
         // include the current value so the selector still reflects reality

@@ -54,14 +54,14 @@ class AppServiceProvider extends ServiceProvider
         Paginator::defaultSimpleView('pagination.custom');
 
         // Standardized pagination size resolver:
-        // reads ?per_page (allowed 25/50/100, max 100), falls back to $default (25),
-        // and keeps per_page in generated links so the selection persists.
+        // reads ?per_page (allowed 25/50/100/500, max 500 - Hengky 15 Des 2026), falls back to
+        // $default (25), and keeps per_page in generated links so the selection persists.
         $resolvePerPage = function (int $default = 25): int {
-            $allowed = [25, 50, 100];
+            $allowed = [25, 50, 100, 500];
             $requested = (int) request()->input('per_page', 0);
             if ($requested > 0) {
-                if ($requested > 100) {
-                    $requested = 100;
+                if ($requested > 500) {
+                    $requested = 500;
                 }
                 return in_array($requested, $allowed, true) ? $requested : $default;
             }

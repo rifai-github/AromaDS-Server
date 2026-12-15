@@ -1005,6 +1005,9 @@
                         
                         <!-- 7. Nomor Contract -->
                         <th data-column="contract_number">Nomor Contract</th>
+
+                        <!-- 7b. Tanggal Berakhir Kontrak (Hengky 15 Des 2026) -->
+                        <th>Contract End</th>
                         
                         <!-- 8. Building Name -->
                         <th data-column="building.nama_gedung">Building Name</th>
@@ -1088,6 +1091,7 @@
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="jobAssignSchedules__team__team_name" placeholder="Team..." value="{{ request('filter.jobAssignSchedules__team__team_name') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="company_name" placeholder="Customer..." value="{{ request('filter.company_name') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="contract_number" placeholder="Contract..." value="{{ request('filter.contract_number') }}"></th>
+                        <th></th> <!-- Contract End -->
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="building__nama_gedung" placeholder="Building..." value="{{ request('filter.building__nama_gedung') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="building__city__name" placeholder="Branch..." value="{{ request('filter.building__city__name') ?? request('filter.building__district__name') }}"></th>
                         <th><input type="text" class="column-filter w-full px-2 py-1 text-[11px] border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none" data-column="period" placeholder="Period..." value="{{ request('filter.period') }}"></th>
@@ -1357,6 +1361,7 @@
                         
                         <!-- 7. Nomor Contract -->
                         <td>{{ $contractDisplayNumber }}</td>
+                        <td>{{ ($isInstallFreeJob ? null : $job->jobAdvice?->contract?->end_date?->format('d/M/Y')) ?? '-' }}</td>
                         
                         <!-- 8. Building Name -->
                         <td>{{ $job->building?->building_name ?? '-' }}</td>
@@ -1436,7 +1441,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="{{ ($viewMode ?? 'job') === 'room' ? 27 : 25 }}" class="p-8 text-center">
+                        <td colspan="{{ ($viewMode ?? 'job') === 'room' ? 28 : 26 }}" class="p-8 text-center">
                             <p class="text-lg text-gray-600">No job schedules found</p>
                         </td>
                     </tr>
