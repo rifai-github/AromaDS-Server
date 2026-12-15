@@ -1451,7 +1451,11 @@ class InventoryReceivingController extends Controller
 
             $serialNumber = trim($request->serial_number);
 
-            if ($source = $this->inventoryRequestSourceWarehouse($inventoryReceiving)) {
+            // Mas Topan 15 Des 2026: gudang pusat unlimited, SN dicatat saat receiving di cabang.
+            // SN yang memang sudah tercatat Ready di gudang pusat tetap dipindah (bukan dibuat dobel).
+            $source = $this->inventoryRequestSourceWarehouse($inventoryReceiving);
+            if ($source && \App\Models\SerialNumber::where('serial_number', $serialNumber)
+                ->where('warehouse_id', $source->id)->where('status', 'ready')->exists()) {
                 return $this->scanSerialFromInventoryRequestSource($request, $inventoryReceiving, $source);
             }
 

@@ -188,8 +188,8 @@
 
                     <!-- Branch -->
                     <div class="form-group">
-                        <label class="form-label required">Branch</label>
-                        <select name="branch_id" class="form-select" required>
+                        <label class="form-label required">Branch <small class="text-muted">(kosongkan untuk Gudang Pusat)</small></label>
+                        <select name="branch_id" class="form-select">
                             <option value="">Select Branch</option>
                             @foreach($branches as $branch)
                                 <option value="{{ $branch->id }}" 

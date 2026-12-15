@@ -480,18 +480,18 @@ class InventoryReceivingScanSerialAutoResolveTest extends TestCase
     }
 
     /**
-     * QA 7 Des 2026 (MARS-IRC/26-12/0010): SN asal-asalan diterima di receiving dari Inventory
-     * Request dan jadi SN baru. Barangnya dikirim dari gudang pusat, jadi SN-nya harus SN pusat.
+     * Mas Topan 15 Des 2026 (menggantikan QA 7 Des): gudang pusat unlimited dan tidak menyimpan SN,
+     * jadi SN yang tidak ada di gudang pusat dicatat baru di cabang saat receiving.
      */
-    public function test_inventory_request_receiving_refuses_a_serial_that_is_not_in_the_source_warehouse(): void
+    public function test_inventory_request_receiving_records_a_serial_that_is_not_in_the_source_warehouse(): void
     {
         $this->seedInventoryRequestFromSource();
         $this->seedItem(100, quantity: 1);
 
-        $payload = $this->scan(['serial_number' => 'NGASAL123', 'master_product_id' => 100], 422);
+        $payload = $this->scan(['serial_number' => 'BARU123', 'master_product_id' => 100]);
 
-        $this->assertStringContainsString('tidak ada di stok', $payload['message']);
-        $this->assertDatabaseCount('serial_numbers', 0);
+        $this->assertSame('success', $payload['status'], $payload['message'] ?? '');
+        $this->assertDatabaseHas('serial_numbers', ['serial_number' => 'BARU123', 'inventory_receiving_id' => 1, 'warehouse_id' => 5]);
     }
 
     public function test_inventory_request_receiving_moves_the_source_serial_instead_of_creating_one(): void

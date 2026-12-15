@@ -142,7 +142,7 @@
                             {{-- Catatan klien #3: Complete Issue dari Processing (gudang sudah di-assign); approved lama + gudang ikut. --}}
                             @if($requestData->isReadyToIssue())
                             <div class="mt-2 d-flex align-items-center justify-content-center" style="gap: 8px; flex-wrap: wrap;">
-                                {{-- Tim 6 Des 2026: stok Gudang Asal (gudang pusat) berkurang saat Complete Issue. --}}
+                                {{-- Mas Topan 15 Des 2026: gudang pusat unlimited, Complete Issue hanya mencatat barang keluar. --}}
                                 @if(!empty($sourceWarehouseBlockedMessage))
                                 {{-- QA 7 Des 2026: Gudang Pusat tidak bisa meminta barang ke dirinya sendiri. --}}
                                 <div style="font-size: 0.8rem; color: #fde68a; max-width: 520px; text-align: center;">
@@ -723,14 +723,14 @@ function updateBulkActionUI() {
 }
 
 async function confirmActionWithAutoFill(url, actionName, autoFillMessage) {
-    // Tim 6 Des 2026: Complete Issue mengurangi stok Gudang Asal, jadi gudangnya wajib dipilih.
+    // Complete Issue mencatat barang keluar dari Gudang Asal, jadi gudangnya wajib dipilih.
     const sourceSelect = document.getElementById('sourceWarehouseSelect');
     const sourceWarehouseId = (actionName === 'Complete Issue' && sourceSelect) ? sourceSelect.value : '';
     if (actionName === 'Complete Issue' && sourceSelect && !sourceWarehouseId) {
         if (typeof showErrorDialog === 'function') {
             showErrorDialog(sourceSelect.options.length <= 1
                 ? 'Belum ada Gudang Pusat yang aktif. Tandai gudang Logistik HO sebagai Gudang Pusat di Master Warehouse dulu.'
-                : 'Pilih Gudang Asal (Gudang Pusat) yang stoknya akan dikurangi.', 'Gudang Asal belum dipilih');
+                : 'Pilih Gudang Asal (Gudang Pusat) dulu.', 'Gudang Asal belum dipilih');
         }
         sourceSelect.focus();
         return;

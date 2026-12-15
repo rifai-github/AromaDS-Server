@@ -259,8 +259,9 @@ class InventoryRequestProcessingStatusTest extends TestCase
         $request->refresh();
         $this->assertSame('issued', $request->status, session('error') ?? '');
         $this->assertSame(self::HO, (int) $request->source_warehouse_id);
-        $this->assertSame(7.0, $this->stock(self::HO, 1));
-        $this->assertSame(3.0, $this->stock(self::HO, 2));
+        // Mas Topan 15 Des 2026: stok pusat unlimited, Complete Issue hanya mencatat movement.
+        $this->assertSame(10.0, $this->stock(self::HO, 1));
+        $this->assertSame(5.0, $this->stock(self::HO, 2));
         $this->assertSame(2, DB::table('inventory_movements')->count());
     }
 
@@ -299,7 +300,7 @@ class InventoryRequestProcessingStatusTest extends TestCase
         $this->controller()->completeIssue(Request::create('/', 'POST'), $request);
 
         $this->assertSame('issued', $request->fresh()->status, session('error') ?? '');
-        $this->assertSame(8.0, $this->stock(self::HO, 1));
+        $this->assertSame(10.0, $this->stock(self::HO, 1));
     }
 
     public function test_backfill_command_is_dry_run_by_default_and_idempotent(): void

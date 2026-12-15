@@ -146,7 +146,8 @@ class WarehouseController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:100',
-            'branch_id' => 'required|exists:branches,id',
+            // Mas Topan 15 Des 2026: gudang pusat tidak memakai cabang.
+            'branch_id' => [\Illuminate\Validation\Rule::requiredIf(! filter_var($request->is_center, FILTER_VALIDATE_BOOLEAN)), 'nullable', 'exists:branches,id'],
             'warehouse_type_id' => 'required|exists:warehouse_types,id',
             'is_default' => 'nullable|boolean',
             'warehouse_code' => 'nullable|string|max:50|unique:warehouses,warehouse_code',
@@ -158,7 +159,7 @@ class WarehouseController extends Controller
         ]);
 
         $isActive = filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN);
-        $isDefault = $this->resolveRequestedDefault($request, $isActive, $request->branch_id);
+        $isDefault = $request->branch_id ? $this->resolveRequestedDefault($request, $isActive, $request->branch_id) : false;
 
         if ($isDefault && ! $isActive) {
             $validator->after(function ($validator) {
@@ -180,7 +181,7 @@ class WarehouseController extends Controller
             $warehouse = Warehouse::create([
                 'warehouse_code' => $warehouseCode,
                 'name' => $request->name,
-                'branch_id' => $request->branch_id,
+                'branch_id' => $request->branch_id ?: null,
                 'warehouse_type_id' => $request->warehouse_type_id,
                 'address' => $request->address,
                 'phone' => $request->phone,
@@ -302,7 +303,8 @@ class WarehouseController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:100',
-            'branch_id' => 'required|exists:branches,id',
+            // Mas Topan 15 Des 2026: gudang pusat tidak memakai cabang.
+            'branch_id' => [\Illuminate\Validation\Rule::requiredIf(! filter_var($request->is_center, FILTER_VALIDATE_BOOLEAN)), 'nullable', 'exists:branches,id'],
             'warehouse_type_id' => 'required|exists:warehouse_types,id',
             'is_default' => 'nullable|boolean',
             'warehouse_code' => 'nullable|string|max:50|unique:warehouses,warehouse_code,' . $warehouse->id,
@@ -330,7 +332,7 @@ class WarehouseController extends Controller
         $isActive = filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN);
         $isCenter = filter_var($request->is_center, FILTER_VALIDATE_BOOLEAN);
 
-        $isDefault = $this->resolveRequestedDefault($request, $isActive, $request->branch_id, $warehouse);
+        $isDefault = $request->branch_id ? $this->resolveRequestedDefault($request, $isActive, $request->branch_id, $warehouse) : false;
 
         $defaultError = $isDefault && ! $isActive
             ? 'Warehouse nonaktif tidak bisa menjadi Gudang Default.'
@@ -365,7 +367,7 @@ class WarehouseController extends Controller
             $warehouse->update([
                 'warehouse_code' => $warehouseCode,
                 'name' => $request->name,
-                'branch_id' => $request->branch_id,
+                'branch_id' => $request->branch_id ?: null,
                 'warehouse_type_id' => $request->warehouse_type_id,
                 'address' => $request->address,
                 'phone' => $request->phone,

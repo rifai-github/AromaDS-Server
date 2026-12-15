@@ -1092,8 +1092,8 @@ function openCreateModal() {
                                 <input type="text" name="name" class="form-input" placeholder="Enter warehouse name" required>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Branch *</label>
-                                <select name="branch_id" class="form-input" required>
+                                <label class="form-label">Branch * <small class="text-muted">(kosongkan untuk Gudang Pusat)</small></label>
+                                <select name="branch_id" class="form-input">
                                     <option value="">Select Branch</option>
                                     ${branches.map(branch => `<option value="${branch.id}">${branch.name}</option>`).join('')}
                                 </select>
@@ -1400,8 +1400,8 @@ function openEditModal(id) {
                                 <input type="text" name="name" class="form-input" value="${warehouse.name || ''}" placeholder="Enter warehouse name" required>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Branch *</label>
-                                <select name="branch_id" class="form-input" required>
+                                <label class="form-label">Branch * <small class="text-muted">(kosongkan untuk Gudang Pusat)</small></label>
+                                <select name="branch_id" class="form-input">
                                     <option value="">Select Branch</option>
                                     ${branches.map(branch => `<option value="${branch.id}" ${branch.id == warehouse.branch_id ? 'selected' : ''}>${branch.name}</option>`).join('')}
                                 </select>

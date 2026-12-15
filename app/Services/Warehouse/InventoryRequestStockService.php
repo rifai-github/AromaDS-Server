@@ -12,9 +12,10 @@ use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 /**
- * Tim 6 Des 2026: stok gudang pusat (Logistik HO) berkurang saat Complete Issue di Inventory
- * Request, yaitu saat kolom Issued terisi. Stok gudang penerima tetap bertambah saat Inventory
- * Receiving di-complete (kolom Received). Dulu stok gudang pusat tidak pernah berkurang sama sekali.
+ * Mas Topan 15 Des 2026 (menggantikan aturan Tim 6 Des): gudang pusat = "gudang dewa", stoknya
+ * unlimited dan stok aslinya ada di Accurate. Complete Issue di Inventory Request hanya
+ * mendokumentasikan barang keluar (Stock Movement), tanpa cek dan tanpa potong stok pusat.
+ * Stok gudang penerima tetap bertambah saat Inventory Receiving di-complete (kolom Received).
  */
 class InventoryRequestStockService
 {
@@ -26,8 +27,8 @@ class InventoryRequestStockService
     }
 
     /**
-     * Gudang pusat aktif yang boleh jadi gudang asal. Gudang pusat yang cabangnya sudah dihapus
-     * tidak ikut, begitu juga gudang penerima request itu sendiri.
+     * Gudang pusat aktif yang boleh jadi gudang asal, selain gudang penerima request itu sendiri.
+     * Gudang pusat tidak memakai cabang (Mas Topan 15 Des 2026), jadi cabangnya tidak disaring.
      */
     public function eligibleSourceWarehouses(InventoryRequest $inventoryRequest): Collection
     {
@@ -35,9 +36,6 @@ class InventoryRequestStockService
             ->where('is_center', true)
             ->where('is_active', true)
             ->when($inventoryRequest->warehouse_id, fn ($q) => $q->where('id', '!=', $inventoryRequest->warehouse_id))
-            ->where(function ($q) {
-                $q->whereNull('branch_id')->orWhereHas('branch');
-            })
             ->orderBy('name')
             ->get();
     }
@@ -90,17 +88,16 @@ class InventoryRequestStockService
     }
 
     /**
-     * Kurangi stok gudang asal sebesar Qty Issued tiap item dan catat Stock Movement keluar.
-     * Seluruhnya ditolak bila ada satu item yang stoknya tidak cukup.
+     * Catat Stock Movement keluar dari gudang asal sebesar Qty Issued tiap item (dokumentasi).
+     * Stok gudang pusat unlimited: tidak dicek dan tidak dikurangi.
      *
-     * @return array<int, array{product: string, issued: float, before: float, after: float}>
+     * @return array<int, array{product: string, issued: float}>
      */
     public function issueFromSource(InventoryRequest $inventoryRequest, Warehouse $source): array
     {
         $inventoryRequest->loadMissing(['items.product', 'warehouse']);
 
         $rows = [];
-        $shortages = [];
 
         foreach ($inventoryRequest->items as $item) {
             $issued = (float) ($item->issued_qty ?? 0);
@@ -108,25 +105,8 @@ class InventoryRequestStockService
                 continue;
             }
 
-            $stock = WarehouseProduct::where('warehouse_id', $source->id)
-                ->where('master_product_id', $item->master_product_id)
-                ->lockForUpdate()
-                ->first();
-
-            $available = (float) ($stock?->quantity ?? 0);
             $productName = $item->product?->name ?? 'Produk #'.$item->master_product_id;
-
-            if (! $stock || $available < $issued) {
-                $shortages[] = "{$productName} (butuh ".$this->formatQty($issued).', tersedia '.$this->formatQty($available).')';
-
-                continue;
-            }
-
-            $rows[] = compact('item', 'stock', 'issued', 'available', 'productName');
-        }
-
-        if ($shortages) {
-            throw new RuntimeException("Stok {$source->name} tidak cukup: ".implode('; ', $shortages).'.');
+            $rows[] = compact('item', 'issued', 'productName');
         }
 
         $requestNumber = $inventoryRequest->request_number ?: 'IRQ-'.$inventoryRequest->id;
@@ -134,8 +114,6 @@ class InventoryRequestStockService
         $result = [];
 
         foreach ($rows as $row) {
-            $row['stock']->decrement('quantity', $row['issued'], ['updated_by' => Auth::id() ?? 1]);
-
             InventoryMovement::create([
                 'warehouse_id' => $source->id,
                 'master_product_id' => $row['item']->master_product_id,
@@ -153,8 +131,6 @@ class InventoryRequestStockService
             $result[] = [
                 'product' => $row['productName'],
                 'issued' => $row['issued'],
-                'before' => $row['available'],
-                'after' => $row['available'] - $row['issued'],
             ];
         }
 

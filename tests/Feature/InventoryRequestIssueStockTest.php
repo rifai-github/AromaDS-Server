@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Tim 6 Des 2026: stok gudang pusat (Logistik HO) berkurang saat Complete Issue di Inventory
- * Request (kolom Issued), bukan saat kolom Received terisi dari Inventory Receiving.
+ * Mas Topan 15 Des 2026 (menggantikan aturan Tim 6 Des): gudang pusat unlimited dan tanpa cabang.
+ * Complete Issue hanya mencatat barang keluar (Stock Movement), stok pusat tidak dicek/dipotong.
  */
 class InventoryRequestIssueStockTest extends TestCase
 {
@@ -116,7 +116,7 @@ class InventoryRequestIssueStockTest extends TestCase
         ]);
         DB::table('warehouses')->insert([
             ['id' => self::HO, 'name' => 'Gudang TEST PUSAT', 'branch_id' => 1, 'is_center' => true, 'is_active' => true],
-            ['id' => self::OLD_HO, 'name' => 'Gudang BSD-PUSAT', 'branch_id' => 2, 'is_center' => true, 'is_active' => true],
+            ['id' => self::OLD_HO, 'name' => 'Gudang BSD-PUSAT', 'branch_id' => 2, 'is_center' => true, 'is_active' => false],
             ['id' => self::BRANCH_WH, 'name' => 'Warehouse Mars', 'branch_id' => 3, 'is_center' => false, 'is_active' => true],
         ]);
         DB::table('master_products')->insert([
@@ -170,7 +170,7 @@ class InventoryRequestIssueStockTest extends TestCase
         return app(InventoryRequestController::class)->completeIssue(Request::create('/', 'POST', $input), $inventoryRequest);
     }
 
-    public function test_complete_issue_decreases_head_office_stock_and_not_the_branch(): void
+    public function test_complete_issue_records_movement_without_touching_head_office_stock(): void
     {
         DB::table('warehouse_products')->insert([
             ['warehouse_id' => self::HO, 'master_product_id' => 1, 'quantity' => 10],
@@ -183,8 +183,8 @@ class InventoryRequestIssueStockTest extends TestCase
 
         $this->assertSame('issued', $request->fresh()->status, session('error') ?? '');
         $this->assertSame(self::HO, (int) $request->fresh()->source_warehouse_id, 'Satu-satunya gudang pusat aktif dipakai otomatis');
-        $this->assertSame(7.0, $this->stock(self::HO, 1));
-        $this->assertSame(3.0, $this->stock(self::HO, 2));
+        $this->assertSame(10.0, $this->stock(self::HO, 1), 'Stok pusat unlimited: tidak dipotong');
+        $this->assertSame(5.0, $this->stock(self::HO, 2));
         $this->assertNull($this->stock(self::BRANCH_WH, 1), 'Gudang penerima baru bertambah saat Receiving complete');
 
         $movements = DB::table('inventory_movements')->orderBy('master_product_id')->get();
@@ -193,29 +193,24 @@ class InventoryRequestIssueStockTest extends TestCase
         $this->assertSame(-3, (int) $movements[0]->quantity);
         $this->assertSame('inventory_request', $movements[0]->reference_type);
         $this->assertSame('MARS-IRQ/26-12/0011', $movements[0]->reference_no);
-        $this->assertStringContainsString('dikurangi', session('success'));
+        $this->assertStringContainsString('tercatat', session('success'));
     }
 
-    public function test_insufficient_head_office_stock_blocks_complete_issue_without_partial_changes(): void
+    public function test_head_office_without_any_stock_still_completes_issue(): void
     {
-        DB::table('warehouse_products')->insert([
-            ['warehouse_id' => self::HO, 'master_product_id' => 1, 'quantity' => 10],
-            ['warehouse_id' => self::HO, 'master_product_id' => 2, 'quantity' => 1],
-        ]);
         $request = $this->makeApprovedRequest([1 => [3, 3], 2 => [2, 2]]);
 
         $this->completeIssue($request);
 
-        $this->assertSame('approved', $request->fresh()->status);
-        $this->assertStringContainsString('Baterai AA (butuh 2, tersedia 1)', session('error'));
-        $this->assertSame(10.0, $this->stock(self::HO, 1), 'Item lain tidak ikut berkurang');
-        $this->assertSame(0, DB::table('inventory_movements')->count());
+        $this->assertSame('issued', $request->fresh()->status, session('error') ?? '');
+        $this->assertNull($this->stock(self::HO, 1));
+        $this->assertSame(2, DB::table('inventory_movements')->count());
     }
 
     public function test_source_must_be_an_active_center_warehouse_and_is_required_when_ambiguous(): void
     {
-        // Gudang pusat kedua yang cabangnya masih aktif membuat pilihan wajib.
-        DB::table('branches')->where('id', 2)->update(['deleted_at' => null]);
+        // Gudang pusat kedua yang aktif membuat pilihan wajib.
+        DB::table('warehouses')->where('id', self::OLD_HO)->update(['is_active' => true]);
         DB::table('warehouse_products')->insert([
             ['warehouse_id' => self::OLD_HO, 'master_product_id' => 1, 'quantity' => 4],
         ]);
@@ -231,16 +226,18 @@ class InventoryRequestIssueStockTest extends TestCase
 
         $this->completeIssue($request, ['source_warehouse_id' => self::OLD_HO]);
         $this->assertSame('issued', $request->fresh()->status);
-        $this->assertSame(2.0, $this->stock(self::OLD_HO, 1));
+        $this->assertSame(self::OLD_HO, (int) $request->fresh()->source_warehouse_id);
+        $this->assertSame(4.0, $this->stock(self::OLD_HO, 1));
     }
 
-    public function test_center_warehouse_of_deleted_branch_is_not_offered(): void
+    public function test_center_warehouse_without_branch_is_offered(): void
     {
+        DB::table('warehouses')->where('id', self::OLD_HO)->update(['is_active' => true, 'branch_id' => null]);
         $request = $this->makeApprovedRequest([1 => [1, 1]]);
         $ids = app(\App\Services\Warehouse\InventoryRequestStockService::class)
             ->eligibleSourceWarehouses($request)->pluck('id')->all();
 
-        $this->assertSame([self::HO], $ids);
+        $this->assertSame([self::OLD_HO, self::HO], $ids);
     }
     /**
      * QA 7 Des 2026 (PSTEST-IRQ/26-12/0001): request untuk Gudang Pusat sendiri tidak punya Gudang

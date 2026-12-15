@@ -1000,7 +1000,7 @@ class InventoryRequestController extends Controller
         try {
             DB::beginTransaction();
 
-            // Tim 6 Des 2026: stok gudang pusat berkurang di sini (kolom Issued), bukan saat Received.
+            // Mas Topan 15 Des 2026: gudang pusat unlimited - Complete Issue hanya mencatat barang keluar.
             $sourceWarehouse = $tracksSourceWarehouse
                 ? $stockService->resolveSourceWarehouse($inventoryRequest, $request->input('source_warehouse_id'))
                 : null;
@@ -1044,7 +1044,7 @@ class InventoryRequestController extends Controller
             $stockMessage = '';
             if ($sourceWarehouse) {
                 $issuedRows = $stockService->issueFromSource($inventoryRequest->fresh(['items.product', 'warehouse']), $sourceWarehouse);
-                $stockMessage = ' Stok '.$sourceWarehouse->name.' sudah dikurangi untuk '.count($issuedRows).' item.';
+                $stockMessage = ' Barang keluar dari '.$sourceWarehouse->name.' tercatat untuk '.count($issuedRows).' item.';
             }
 
             $inventoryRequest->update([
