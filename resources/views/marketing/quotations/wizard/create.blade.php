@@ -1842,6 +1842,7 @@ function clearQuotationWizardData() {
         'quotation_step2_data',
         'quotation_step3_data',
         'quotation_step4_data',
+        'quotation_step4_parked',
         'quotation_step5_data',
         'quotation_step6_data',
         'quotation_survey_selections',
@@ -1860,6 +1861,7 @@ function clearRenewalContractScopedWizardData() {
     [
         'quotation_step3_data',
         'quotation_step4_data',
+        'quotation_step4_parked',
         'quotation_room_selections',
         'quotation_rental_configurations'
     ].forEach(key => localStorage.removeItem(key));
@@ -2160,6 +2162,7 @@ function initializeFromExistingQuotation(data) {
     
     // Save to both keys used by Step 4 logic
     localStorage.setItem('quotation_step4_data', JSON.stringify(rentalConfigs));
+    localStorage.removeItem('quotation_step4_parked');
     
     // Create summary configs for the second key (used for summary view)
     const summaryConfigs = rentalConfigs.map(c => ({
@@ -2963,6 +2966,48 @@ $(document).ready(function() {
         }
     }
     
+    // Tim 15 Des 2026 (SQ renewal MARS-CA/26-11/0001): ruangan yang di-uncheck di Step 3 lalu
+    // dicentang lagi kehilangan konfigurasi rental kontrak lamanya, karena Step 4 hanya menyimpan
+    // kartu yang tampil. Konfigurasi ruangan yang tidak tampil diparkir dan dipulihkan saat ruangan
+    // itu tampil lagi (cocok persis: contract room id, atau survey + room id).
+    function findRenderedRentalButton(config) {
+        const contractRoomId = config.contractRoomId || config.contract_room_id || null;
+        if (contractRoomId) {
+            const byContractRoom = $(`.add-rental-btn[data-contract-room-id="${contractRoomId}"]`).first();
+            if (byContractRoom.length) return byContractRoom;
+        }
+        return $(`.add-rental-btn[data-survey-id="${config.surveyId}"][data-room-id="${config.roomId}"]`).first();
+    }
+
+    function parkHiddenStep4Configs(keptConfigs) {
+        let previous = [];
+        let parked = [];
+        try { previous = JSON.parse(localStorage.getItem('quotation_step4_data') || '[]') || []; } catch (e) {}
+        try { parked = JSON.parse(localStorage.getItem('quotation_step4_parked') || '[]') || []; } catch (e) {}
+        const keptIds = new Set(keptConfigs.map(c => String(c.uniqueId)));
+        const seen = new Set();
+        const nextParked = parked.concat(previous).filter(c => {
+            const id = String(c && c.uniqueId || '');
+            if (!id || keptIds.has(id) || seen.has(id) || findRenderedRentalButton(c).length) return false;
+            seen.add(id);
+            return true;
+        });
+        localStorage.setItem('quotation_step4_parked', JSON.stringify(nextParked));
+    }
+
+    function unparkVisibleStep4Configs(rentalConfigs) {
+        let parked = [];
+        try { parked = JSON.parse(localStorage.getItem('quotation_step4_parked') || '[]') || []; } catch (e) {}
+        if (!parked.length) return rentalConfigs;
+        const ids = new Set(rentalConfigs.map(c => String(c.uniqueId)));
+        const back = parked.filter(c => !ids.has(String(c.uniqueId)) && findRenderedRentalButton(c).length);
+        if (!back.length) return rentalConfigs;
+        const backIds = new Set(back.map(c => String(c.uniqueId)));
+        localStorage.setItem('quotation_step4_parked', JSON.stringify(parked.filter(c => !backIds.has(String(c.uniqueId)))));
+        console.log('Step 4: memulihkan konfigurasi rental ruangan yang dicentang lagi:', back.length);
+        return rentalConfigs.concat(back);
+    }
+
     function saveStep4Data() {
         // QA 25 Nov 2026: menyimpan saat restore step 4 belum selesai menulis harga kosong.
         if (window.isRestoringData || window.isPopulatingData || Date.now() < (window.step4RestoreBusyUntil || 0)) {
@@ -3008,6 +3053,7 @@ $(document).ready(function() {
                 formData: formData
             });
         });
+        parkHiddenStep4Configs(rentalConfigs);
         localStorage.setItem('quotation_step4_data', JSON.stringify(rentalConfigs));
         // Also save to a separate key for summary access
         const summaryConfigs = rentalConfigs.map(c => ({
@@ -5508,13 +5554,13 @@ $(document).ready(function() {
             localStorage.setItem('quotation_step4_data', savedData);
         }
 
-        if (!savedData) {
+        if (!savedData && !localStorage.getItem('quotation_step4_parked')) {
             console.log('No step4_data found in localStorage');
             return;
         }
         
         try {
-            const rentalConfigs = JSON.parse(savedData);
+            const rentalConfigs = unparkVisibleStep4Configs(JSON.parse(savedData || '[]') || []);
             console.log('Found rental configurations to restore:', rentalConfigs.length, rentalConfigs);
             
             if (rentalConfigs.length === 0) {
@@ -6901,6 +6947,7 @@ $(document).ready(function() {
                         
                         // Set globals for Step 4 to pick up
                         localStorage.setItem('quotation_step4_data', JSON.stringify(step4Data));
+                        localStorage.removeItem('quotation_step4_parked');
                         localStorage.setItem('quotation_rental_configurations', JSON.stringify(step4Data));
 
                         console.log('Step 4 Data Prepared:', step4Data.length, 'items');
