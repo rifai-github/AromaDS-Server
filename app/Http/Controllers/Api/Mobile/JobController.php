@@ -4127,7 +4127,12 @@ class JobController extends Controller
         }
 
         if ($this->isServiceLikeJob($job)) {
-            return $this->wallUnitsForServiceRoom($job, $room, $masterRoom, $roomName)->count();
+            $wallCount = $this->wallUnitsForServiceRoom($job, $room, $masterRoom, $roomName)->count();
+            // Hengky 15 Des 2026: ruangan qty 4 yang unitnya belum tercatat semua cuma minta 1 scan.
+            // Slot = qty rental, supaya tiap unit di-scan (SN baru dicatat recordSerialForUnitWithoutSn).
+            $qty = $this->jobAdviceRoomRequiresUnit($room) ? $this->jobAdviceRoomUnitQuantity($room) : 0;
+
+            return max($wallCount, $qty > 1 ? $qty : 0);
         }
 
         if (!$this->jobAdviceRoomRequiresUnit($room)) {
@@ -4152,6 +4157,22 @@ class JobController extends Controller
         return (int) array_sum(
             $this->effectiveUnitRequirementByCategory($requiredQtyByCategoryId, $itemsByCategoryId)
         );
+    }
+
+    /** Jumlah unit rental ini di ruangan ini menurut JA (semua baris JA ruangan + rental yang sama). */
+    private function jobAdviceRoomUnitQuantity(\App\Models\JobAdviceRoom $jaRoom): int
+    {
+        $roomId = $jaRoom->contractRoom?->room_id ?? $jaRoom->room_id;
+        $siblings = $roomId
+            ? \App\Models\JobAdviceRoom::where('job_advice_id', $jaRoom->job_advice_id)->get()
+                ->filter(fn ($row) => (int) ($row->contractRoom?->room_id ?? $row->room_id) === (int) $roomId
+                    && (int) $row->rental_product_id === (int) $jaRoom->rental_product_id)
+            : collect();
+        if ($siblings->isEmpty()) {
+            $siblings = collect([$jaRoom]);
+        }
+
+        return max(1, (int) round($siblings->sum(fn ($row) => (float) $row->operational_quantity)));
     }
 
     /**
@@ -8747,8 +8768,10 @@ class JobController extends Controller
             $roomUnits = $roomUnits->filter(fn ($unit) => ! $unit->rental_id || (int) $unit->rental_id === (int) $jaRoom->rental_product_id)->values();
         }
 
-        $withSerial = $roomUnits->first(fn ($unit) => trim((string) $unit->serial_number) !== '' || $unit->serial_number_id);
-        if ($withSerial) {
+        $hasSerial = fn ($unit) => trim((string) $unit->serial_number) !== '' || $unit->serial_number_id;
+        $withSerial = $roomUnits->first($hasSerial);
+        // Hengky 15 Des 2026: ruangan qty 4 boleh mencatat sampai 4 SN, bukan berhenti di SN pertama.
+        if ($withSerial && $roomUnits->filter($hasSerial)->count() >= $this->jobAdviceRoomUnitQuantity($jaRoom)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Ruangan ini sudah punya unit dengan SN tercatat ('.($withSerial->serial_number ?: $withSerial->serialNumber?->serial_number).'). Scan SN unit tersebut.',
@@ -8756,7 +8779,7 @@ class JobController extends Controller
         }
 
         $note = 'SN dicatat dari input teknisi job '.($job->job_number ?: '#'.$job->id).' (unit belum punya SN di sistem)';
-        $unit = $roomUnits->first();
+        $unit = $roomUnits->first(fn ($unit) => ! $hasSerial($unit));
         if ($unit) {
             $unit->update([
                 'serial_number' => $serial,

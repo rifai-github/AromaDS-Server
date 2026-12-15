@@ -682,6 +682,24 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(1, UnitOnWall::count());
     }
 
+    public function test_room_with_rental_qty_three_records_three_serials(): void
+    {
+        // Hengky 15 Des 2026: ruangan qty 4 di APK cuma bisa scan 1 SN.
+        $job = $this->seedNoMaterialFixture('service');
+        UnitOnWall::query()->delete();
+        SerialNumber::query()->delete();
+        Schema::table('job_advice_rooms', fn (Blueprint $table) => $table->integer('quantity')->nullable());
+        DB::table('job_advice_rooms')->update(['quantity' => 3]);
+
+        foreach (['QTY-SN-1', 'QTY-SN-2', 'QTY-SN-3'] as $serial) {
+            [$status, $payload] = $this->validate($job, $serial);
+            $this->assertSame(200, $status, $serial.' '.json_encode($payload));
+        }
+        [$status] = $this->validate($job, 'QTY-SN-4');
+        $this->assertSame(404, $status, 'Qty 3 sudah penuh: SN ke-4 ditolak');
+        $this->assertSame(3, UnitOnWall::count());
+    }
+
     public function test_remove_job_records_the_serial_of_a_unit_that_was_never_on_the_wall(): void
     {
         // Hengky 11 Des 2026: Job Remove kontrak Catalyst (unit lama tanpa Unit On Wall).
