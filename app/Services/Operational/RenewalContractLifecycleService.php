@@ -23,6 +23,11 @@ use Illuminate\Support\Facades\Log;
  *       kontrak baru untuk ruangan yang unitnya tetap terpasang (ContractOnWallCsrService).
  *   Bila JA renewal di-approve sebelum kontraknya aktif, job otomatis itu dibuat saat kontrak
  *   aktif (supaya RV tidak ikut ter-cancel oleh pembatalan job kontrak lama).
+ *
+ * Pak Hengky 15 Des 2026 12.04: tidak perlu lagi JA renewal manual. Saat kontrak renewal aktif,
+ * semuanya otomatis & langsung approved: rental berkurang -> JA Remove + RV, rental bertambah ->
+ * JA Install khusus tambahannya (IR), rental tetap -> CSR pertama. Selisih dihitung dari rental
+ * kontrak lama vs kontrak renewal (unit Catalyst tidak tercatat di Unit On Wall).
  */
 class RenewalContractLifecycleService
 {
@@ -123,10 +128,10 @@ class RenewalContractLifecycleService
             ]);
         }
 
-        // JA renewal yang sudah approved sebelum kontrak aktif: job otomatisnya dibuat sekarang.
+        // Pak Hengky 15 Des 2026: job otomatis renewal dibuat langsung saat kontrak aktif.
         // Tidak boleh menggagalkan aktivasi kontrak: error dicatat lalu lanjut.
         try {
-            if ($this->hasApprovedRenewalJobAdvice($contract)) {
+            if ($this->isRenewalContract($contract)) {
                 $result['auto_jobs'] = $this->createAutoJobs($contract, 'renewal_contract_activated');
             }
         } catch (\Throwable $e) {
@@ -170,13 +175,19 @@ class RenewalContractLifecycleService
      */
     public function createAutoJobs(Contract $contract, string $trigger): array
     {
-        $result = ['remove_jobs' => 0, 'first_csr' => 0];
+        $result = ['remove_jobs' => 0, 'install_job_advice' => null, 'first_csr' => 0];
 
         try {
             $result['remove_jobs'] = app(ContractRenewalRemovalService::class)
                 ->handleRenewal($contract, $this->sourceContracts($contract)->all());
         } catch (\Throwable $e) {
             Log::error("Renewal {$contract->contract_number}: failed to raise Remove jobs for dropped rooms/quantities: ".$e->getMessage());
+        }
+
+        try {
+            $result['install_job_advice'] = $this->createAdditionInstall($contract)?->job_advice_number;
+        } catch (\Throwable $e) {
+            Log::error("Renewal {$contract->contract_number}: failed to create Install Job Advice for added rentals: ".$e->getMessage());
         }
 
         try {
@@ -196,13 +207,31 @@ class RenewalContractLifecycleService
         return $result;
     }
 
-    private function hasApprovedRenewalJobAdvice(Contract $contract): bool
+    /**
+     * JA Install (langsung approved) hanya untuk qty/rental yang ditambah renewal. Dilewati bila
+     * kontrak ini sudah punya JA Install yang tidak batal (manual atau otomatis), agar IR tidak dobel.
+     */
+    public function createAdditionInstall(Contract $contract): ?JobAdvice
     {
-        return JobAdvice::query()
+        $hasInstallJobAdvice = JobAdvice::query()
             ->where('contract_id', $contract->id)
-            ->whereRaw('LOWER(TRIM(status)) = ?', ['approved'])
-            ->get(['id', 'type', 'status', 'notes'])
-            ->contains(fn (JobAdvice $jobAdvice) => $this->isTriggerJobAdvice($jobAdvice));
+            ->whereRaw('LOWER(TRIM(type)) = ?', ['install'])
+            ->whereRaw('LOWER(TRIM(COALESCE(status, ?))) NOT IN (?, ?)', ['', 'cancelled', 'rejected'])
+            ->exists();
+
+        if ($hasInstallJobAdvice) {
+            return null;
+        }
+
+        $additions = app(ContractRenewalRemovalService::class)
+            ->resolveAdditions($contract, $this->sourceContracts($contract)->all());
+
+        if ($additions === []) {
+            return null;
+        }
+
+        return app(\App\Http\Controllers\Marketing\JobAdviceController::class)
+            ->createApprovedRenewalAdditionInstall($contract, $additions);
     }
 
     private function isTriggerJobAdvice(JobAdvice $jobAdvice): bool

@@ -1780,6 +1780,71 @@ class JobAdviceController extends Controller
             ->first();
     }
 
+    /** Penanda JA Install otomatis untuk tambahan rental SQ renewal (Pak Hengky 15 Des 2026). */
+    public const RENEWAL_ADDITION_MARKER = '[renewal-addition]';
+
+    /**
+     * Pak Hengky 15 Des 2026 12.04: rental/qty yang ditambah SQ renewal otomatis dibuatkan JA
+     * Install yang langsung approved, berisi tambahannya saja, lalu Job Schedule (IR) dibuat.
+     *
+     * @param  array<int, array{room_id: int, rental_id: int, quantity: int}>  $additions
+     */
+    public function createApprovedRenewalAdditionInstall(Contract $contract, array $additions): ?JobAdvice
+    {
+        $contract->loadMissing(['customer', 'quotation', 'contractRooms']);
+
+        $rooms = collect($additions)
+            ->map(function (array $addition) use ($contract) {
+                $contractRoom = $contract->contractRooms->firstWhere('room_id', $addition['room_id']);
+
+                return $contractRoom ? [
+                    'contract_room_id' => $contractRoom->id,
+                    'rental_product_id' => $addition['rental_id'],
+                    'quantity' => $addition['quantity'],
+                    'qty_free' => 0,
+                ] : null;
+            })
+            ->filter()
+            ->values();
+
+        if ($rooms->isEmpty()) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($contract, $rooms) {
+            $actorId = Auth::id() ?? $contract->approved_by ?? $contract->created_by;
+            $installDate = $contract->install_date ?? $contract->start_date ?? now();
+
+            $jobAdvice = JobAdvice::create([
+                'job_advice_number' => (new DocumentNumberService())->generate('job_advice', null, null, $contract->id, null, null, null),
+                'contract_id' => $contract->id,
+                'customer_id' => $contract->customer_id,
+                'company_name' => $contract->customer?->name,
+                'type' => 'Install',
+                'reference_number' => $contract->quotation?->quotation_number ?? $contract->contract_number,
+                'request_by' => $actorId,
+                'expected_date' => \Carbon\Carbon::parse($installDate)->toDateString(),
+                'status' => 'approved',
+                'approved_by' => $actorId,
+                'date_approval' => now(),
+                'with_invoicing' => false,
+                'with_materials' => false,
+                'notes' => 'Renewal: tambahan rental dari SQ renewal, dibuat & di-approve otomatis. '.self::RENEWAL_ADDITION_MARKER,
+                'submitted_by' => $actorId,
+                'created_by' => $actorId,
+                'updated_by' => $actorId,
+            ]);
+
+            foreach ($rooms as $roomData) {
+                $this->createJobAdviceRoom($jobAdvice, $roomData);
+            }
+
+            $this->createJobSchedulesFromJobAdvice($jobAdvice->refresh());
+
+            return $jobAdvice;
+        });
+    }
+
     /**
      * Klien 6 Des 2026: job otomatis renewal (RV untuk pengurangan, CSR pertama untuk ruangan
      * yang unitnya tetap terpasang) dibuat saat JA renewal di-approve. Dijalankan sesudah
@@ -2610,7 +2675,10 @@ class JobAdviceController extends Controller
                                     // create another IR for the same physical room. It should continue with first CSR.
                                     // This rule must NOT apply to Install Free itself: an Install Free JA should
                                     // always generate IF and let material assignment follow the selected rental.
-                                    if (!$isInstallFree && $roomAlreadyOnWall) {
+                                    // JA tambahan renewal sudah berisi selisihnya saja: unit lama di ruangan
+                                    // ini bukan penutup rental tambahan.
+                                    if (!$isInstallFree && $roomAlreadyOnWall
+                                        && !str_contains((string) $jobAdvice->notes, self::RENEWAL_ADDITION_MARKER)) {
                                         // Klien 6 Des 2026 (#25): dulu SEMUA rental di ruangan ini dilewati
                                         // (installRooms dikosongkan) begitu ada satu unit terpasang, sehingga
                                         // rental baru / tambahan qty di ruangan yang sama (mis. SQ renewal)

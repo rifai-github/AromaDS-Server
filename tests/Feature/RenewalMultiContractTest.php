@@ -709,15 +709,87 @@ class RenewalMultiContractTest extends TestCase
         ], $calls->getArrayCopy());
     }
 
-    public function test_activation_without_an_approved_renewal_ja_creates_no_auto_jobs(): void
+    public function test_activation_creates_auto_jobs_without_a_manual_renewal_ja(): void
     {
+        // Pak Hengky 15 Des 2026 12.04: tidak menunggu JA renewal manual lagi.
         $calls = $this->recordAutoJobServices();
         $this->contract(1, 'CA-A');
         $new = $this->renewal(50, 1, [], 9);
 
         app(RenewalContractLifecycleService::class)->completeSourceContracts($new);
 
-        $this->assertCount(0, $calls);
+        $this->assertSame([
+            ['rv', 9, [1]],
+            ['csr', 9, 'renewal_contract_activated'],
+        ], $calls->getArrayCopy());
+    }
+
+    public function test_additions_are_the_increase_per_room_and_rental(): void
+    {
+        $this->contract(1, 'CA-A', 'completed');
+        $new = $this->renewal(50, 1, [], 9);
+        $this->rental(1, 1, 10, 1);
+        $this->rental(1, 2, 10, 1);
+        $this->rental(9, 1, 10, 2);   // Lobby 1 -> 2: tambah 1
+        $this->rental(9, 2, 10, 1);   // Toilet tetap
+        $this->rental(9, 3, 12, 1);   // Pantry: rental baru
+
+        $additions = app(ContractRenewalRemovalService::class)->resolveAdditions($new, [Contract::findOrFail(1)]);
+
+        $this->assertSame([
+            ['room_id' => 1, 'rental_id' => 10, 'quantity' => 1],
+            ['room_id' => 3, 'rental_id' => 12, 'quantity' => 1],
+        ], $additions);
+    }
+
+    public function test_addition_install_is_skipped_without_additions_or_when_an_install_ja_exists(): void
+    {
+        $this->contract(1, 'CA-A', 'completed');
+        $new = $this->renewal(50, 1, [], 9);
+        $this->rental(1, 1, 10, 1);
+        $this->rental(9, 1, 10, 1);
+        $service = app(RenewalContractLifecycleService::class);
+
+        $this->assertNull($service->createAdditionInstall($new));
+
+        $this->rental(9, 3, 12, 1);
+        DB::table('job_advices')->insert([
+            'contract_id' => 9, 'type' => 'Install', 'status' => 'approved', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->assertNull($service->createAdditionInstall($new));
+        $this->assertSame(1, DB::table('job_advices')->where('contract_id', 9)->count());
+    }
+
+    public function test_drop_without_any_unit_on_wall_row_is_untracked(): void
+    {
+        $this->contract(1, 'CA-A', 'completed');
+        $this->renewal(50, 1, [], 9);
+        $removed = $this->unit(1, 2, 10, 'SN-REMOVED');
+        DB::table('unit_on_walls')->where('id', $removed)->update(['status' => 'removed']);
+        $service = app(ContractRenewalRemovalService::class);
+        $old = [Contract::findOrFail(1)];
+
+        // Catalyst: tidak ada catatan sama sekali -> RV tetap dibuat (qty yang berkurang).
+        $this->assertFalse($this->invokePrivate($service, 'unitOnWallTracked', $old, 1, 10));
+        // Pernah tercatat lalu dilepas -> tidak ada yang dijemput.
+        $this->assertTrue($this->invokePrivate($service, 'unitOnWallTracked', $old, 2, 10));
+    }
+
+    public function test_renewal_csr_carries_over_rentals_of_the_old_contract(): void
+    {
+        $this->contract(1, 'CA-A', 'completed');
+        $this->contract(2, 'CA-B', 'completed');
+        $new = $this->renewal(50, 1, [2], 9);
+        $this->rental(1, 1, 10, 1);
+        $this->rental(2, 1, 10, 1);
+        $this->rental(2, 2, 11, 1);
+        $this->rental(9, 1, 10, 2);
+
+        $carried = $this->invokePrivate(app(ContractOnWallCsrService::class), 'renewalCarriedOverQuantities', $new);
+
+        $this->assertSame(['1:10' => 2, '2:11' => 1], $carried);
+        $this->assertSame([], $this->invokePrivate(app(ContractOnWallCsrService::class), 'renewalCarriedOverQuantities', Contract::findOrFail(1)));
     }
 
     // ------------------------------------------------------------------ RV: reductions, lineage

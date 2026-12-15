@@ -37,6 +37,11 @@ use Illuminate\Support\Facades\Log;
  * bukan lagi saat kontrak aktif. Kalau JA renewal sudah approved sebelum kontrak aktif, RV dibuat
  * saat kontrak aktif. Renewal gabungan menjumlah qty semua kontrak sumber (handleRenewal()).
  *
+ * Pak Hengky 15 Des 2026 12.04: pengurangan rental SQ renewal wajib otomatis jadi JA Remove.
+ * Unit Catalyst tidak pernah tercatat di Unit On Wall, jadi bila ruangan+rental itu sama sekali
+ * tidak punya catatan Unit On Wall, RV tetap dibuat sebanyak qty yang berkurang (tanpa SN;
+ * teknisi scan di lokasi). Bila ada catatan tetapi unitnya sudah tidak aktif, tetap tanpa RV.
+ *
  * The Job Advice is created against the NEW contract on purpose. The units belong to the old
  * one, and JobScheduleController::resolveRenewalSourceContractForJobAdvice() walks the
  * renewal quotation back to it, so both contracts end up in scope when
@@ -93,8 +98,10 @@ class ContractRenewalRemovalService
 
             try {
                 $units = $this->unitsToRemove($oldContracts->all(), $shortfall['room_id'], $shortfall['rental_id'], $shortfall['drop']);
+                $untracked = $units->isEmpty()
+                    && ! $this->unitOnWallTracked($oldContracts->all(), $shortfall['room_id'], $shortfall['rental_id']);
 
-                if ($units->isEmpty()) {
+                if ($units->isEmpty() && ! $untracked) {
                     Log::info(sprintf(
                         'Renewal %s: room %d rental %d dropped %d unit(s) but none are on the wall - nothing to remove.',
                         $newContract->contract_number,
@@ -116,7 +123,7 @@ class ContractRenewalRemovalService
                     return $created;
                 }
 
-                if ($this->createRemoveJob($newContract, $oldContract, $jobAdvice, $shortfall, $units)) {
+                if ($this->createRemoveJob($newContract, $oldContract, $jobAdvice, $shortfall, $units, $untracked ? $shortfall['drop'] : $units->count())) {
                     $created++;
                 }
             } catch (\Throwable $e) {
@@ -190,22 +197,55 @@ class ContractRenewalRemovalService
     }
 
     /**
+     * Pak Hengky 15 Des 2026: yang ditambah renewal (qty baru - qty lama > 0) per ruangan+rental.
+     *
+     * @param  iterable<Contract>  $oldContracts
+     * @return array<int, array{room_id: int, rental_id: int, quantity: int}>
+     */
+    public function resolveAdditions(Contract $newContract, iterable $oldContracts): array
+    {
+        $old = [];
+        foreach ($oldContracts as $oldContract) {
+            if ((int) $oldContract->id === (int) $newContract->id) {
+                continue;
+            }
+            foreach ($this->committedQuantities($oldContract->id) as $key => $qty) {
+                $old[$key] = ($old[$key] ?? 0) + $qty;
+            }
+        }
+
+        $additions = [];
+        foreach ($this->committedQuantities($newContract->id) as $key => $newQty) {
+            $added = $newQty - ($old[$key] ?? 0);
+            if ($added > 0) {
+                [$roomId, $rentalId] = array_map('intval', explode(':', $key));
+                $additions[] = ['room_id' => $roomId, 'rental_id' => $rentalId, 'quantity' => $added];
+            }
+        }
+
+        return $additions;
+    }
+
+    /**
      * Units the contract committed to, keyed "roomId:rentalId". Rows without a room cannot be
      * matched to anything on a wall, so they are skipped rather than guessed at.
      */
-    private function committedQuantities(int $contractId): array
+    public function committedQuantities(int $contractId): array
     {
         $quantities = [];
 
         ContractRental::where('contract_id', $contractId)
-            ->get(['room_id', 'master_rental_id', 'quantity'])
+            ->get()
             ->each(function ($rental) use (&$quantities) {
                 if (! $rental->room_id || ! $rental->master_rental_id) {
                     return;
                 }
 
+                // Unit fisik = qty bayar + Qty Free (rental yang seluruhnya free juga terpasang).
                 $key = ((int) $rental->room_id) . ':' . ((int) $rental->master_rental_id);
-                $quantities[$key] = ($quantities[$key] ?? 0) + max(0, (int) $rental->quantity);
+                $quantities[$key] = ($quantities[$key] ?? 0)
+                    + max(0, (int) $rental->quantity)
+                    + max(0, (int) ceil((float) ($rental->qty_free ?? 0)));
             });
 
         return $quantities;
@@ -235,6 +275,17 @@ class ContractRenewalRemovalService
             ->orderBy('id')
             ->limit($limit)
             ->get();
+    }
+
+    /** Ruangan+rental ini pernah tercatat di Unit On Wall (status apa pun) di rantai kontrak lama. */
+    private function unitOnWallTracked(array $oldContracts, int $roomId, int $rentalId): bool
+    {
+        $sourceIds = collect($oldContracts)->map(fn ($contract) => (int) $contract->id)->filter()->unique()->values()->all();
+
+        return UnitOnWall::whereIn('contract_id', Contract::unitOwnershipLineageIds($sourceIds))
+            ->where('room_id', $roomId)
+            ->where('rental_id', $rentalId)
+            ->exists();
     }
 
     private function marker(Contract $oldContract, array $shortfall): string
@@ -290,7 +341,8 @@ class ContractRenewalRemovalService
         Contract $oldContract,
         JobAdvice $jobAdvice,
         array $shortfall,
-        $units
+        $units,
+        int $quantity
     ): bool {
         $room = MasterRoom::find($shortfall['room_id']);
         $rental = MasterRental::find($shortfall['rental_id']);
@@ -315,7 +367,7 @@ class ContractRenewalRemovalService
         $contractRoom = $oldContract->contractRooms()->where('room_id', $room->id)->first();
 
         return DB::transaction(function () use (
-            $newContract, $oldContract, $jobAdvice, $shortfall, $units, $room, $rental, $scheduleDate, $contractRoom
+            $newContract, $oldContract, $jobAdvice, $shortfall, $units, $quantity, $room, $rental, $scheduleDate, $contractRoom
         ) {
             $jobNumber = $this->documentNumberService->generate(
                 'remove',
@@ -348,7 +400,7 @@ class ContractRenewalRemovalService
                 'internal_notes' => sprintf(
                     'Auto-created Remove job: renewal %s tidak melanjutkan %d unit "%s" di %s (kontrak lama %s). SN: %s. %s',
                     $newContract->contract_number,
-                    $units->count(),
+                    $quantity,
                     $rental->rental_name,
                     $room->room_name,
                     $oldContract->contract_number,
@@ -365,7 +417,7 @@ class ContractRenewalRemovalService
                 'rental_product_id' => $rental->id,
                 'room_name' => $room->room_name,
                 'rental_name' => $rental->rental_name,
-                'quantity' => $units->count(),
+                'quantity' => $quantity,
                 'qty_free' => 0,
                 'status' => JobAdviceRoom::STATUS_SCHEDULED,
                 // All three pointers name this Remove job. A NULL pointer means "belongs to
@@ -389,7 +441,7 @@ class ContractRenewalRemovalService
                 'updated_by' => $this->actorId(),
             ]);
 
-            Log::info("Renewal {$newContract->contract_number}: Remove job {$jobNumber} raised for {$units->count()} unit(s) in {$room->room_name}.");
+            Log::info("Renewal {$newContract->contract_number}: Remove job {$jobNumber} raised for {$quantity} unit(s) in {$room->room_name}.");
 
             return true;
         });

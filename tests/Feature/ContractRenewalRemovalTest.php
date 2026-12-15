@@ -312,6 +312,9 @@ class ContractRenewalRemovalTest extends TestCase
         $new = $this->contract('SBY-CA/26-09/0014');
 
         $this->rental($old, $this->roomA, 4, 2);
+        // Pak Hengky 15 Des 2026: tanpa catatan Unit On Wall sama sekali (Catalyst) RV tetap dibuat;
+        // di sini unitnya pernah tercatat lalu sudah kembali, jadi tetap tanpa job.
+        $this->unit($old, $this->roomA, 4, 'SN-BACK', '2026-01-01')->update(['status' => 'removed']);
 
         $before = JobSchedule::count() + JobAdvice::count();
 

@@ -243,6 +243,42 @@ class ContractOnWallCsrServiceTest extends TestCase
     }
 
     /**
+     * Pak Hengky 15 Des 2026 12.04: kontrak lama Catalyst tidak punya Unit On Wall; rental yang
+     * dilanjutkan renewal tetap dapat CSR pertama, rental baru di ruangan lain tidak (itu IR).
+     */
+    public function test_renewal_first_csr_covers_carried_over_rental_without_unit_on_wall(): void
+    {
+        $this->seedContractWithOnWallRoom();
+        DB::table('unit_on_walls')->delete();
+
+        DB::table('quotations')->insert([
+            'id' => 2, 'quotation_number' => 'JKT-SQ/26-05/0002', 'quotation_type' => 'renewal',
+            'existing_contract_id' => 1, 'survey_id' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('contracts')->insert([
+            'id' => 2, 'contract_number' => 'JKT-CA/26-05/0002', 'customer_id' => 1, 'quotation_id' => 2,
+            'contract_status' => 'active', 'first_service_date' => '2026-05-15', 'start_date' => '2026-05-15',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('contract_rooms')->insert([
+            'id' => 2, 'contract_id' => 2, 'room_id' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('contract_rentals')->insert([
+            'id' => 3, 'contract_id' => 2, 'master_rental_id' => 1, 'room_id' => 1, 'rental_alias' => 'Lanjutan',
+            'quantity' => 1, 'unit_price' => 100, 'total_price' => 100, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->assertSame(0, app(ContractOnWallCsrService::class)->createForContract(Contract::findOrFail(1), 7, 'renewal_contract_activated'));
+        $this->assertSame(1, app(ContractOnWallCsrService::class)->createForContract(Contract::findOrFail(2), 7, 'renewal_contract_activated'));
+        $this->assertDatabaseHas('job_schedules', [
+            'contract_number' => 'JKT-CA/26-05/0002', 'type' => 'service_first', 'room_id' => 1,
+        ]);
+        $this->assertDatabaseHas('job_advice_rooms', [
+            'contract_rental_id' => 3, 'existing_unit_on_wall_id' => null,
+        ]);
+    }
+
+    /**
      * QA 27 Nov 2026 (Ruang-4, Customer Testing Indo): unit DIS...0016 terikat kontrak
      * BLP-CA/26-11/0004; SQ baru BLP-SQ/26-11/0133 memasang trial di ruangan yang sama dan
      * menjadi kontrak BLP-CA/26-11/0006. Unit yang terikat kontrak lain bukan "unit masih di

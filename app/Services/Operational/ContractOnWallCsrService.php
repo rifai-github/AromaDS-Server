@@ -124,10 +124,11 @@ class ContractOnWallCsrService
         // bukan "unit masih di lokasi" walau ada unit lain di ruangan itu (mis. trial SQ lain).
         $trialRemovedRoomIds = app(InstallFreeContractRoomScope::class)
             ->trialRemovedRoomIds($contract->quotation?->quotation_number);
+        $carriedOver = $this->renewalCarriedOverQuantities($contract);
 
         return $contract->contractRooms
             ->filter(fn ($contractRoom) => $contractRoom->room !== null)
-            ->map(function ($contractRoom) use ($contract, $trialRemovedRoomIds) {
+            ->map(function ($contractRoom) use ($contract, $trialRemovedRoomIds, $carriedOver) {
                 if ($contractRoom->room_id && $trialRemovedRoomIds->contains((int) $contractRoom->room_id)) {
                     Log::info('Skipping on-wall CSR creation because the trial unit of this room was already removed.', [
                         'contract_id' => $contract->id,
@@ -139,7 +140,11 @@ class ContractOnWallCsrService
                 }
 
                 $unitOnWall = $this->activeUnitOnWallForContractRoom($contract, $contractRoom);
-                if (! $unitOnWall || $this->activeServiceScheduleExists($contract, $contractRoom)) {
+                // Pak Hengky 15 Des 2026: rental renewal yang sudah ada di kontrak lama tetap
+                // dilayani walau unitnya (Catalyst) tidak tercatat di Unit On Wall.
+                $carriedOverInRoom = collect($carriedOver)
+                    ->filter(fn ($qty, $key) => $qty > 0 && str_starts_with($key, ((int) $contractRoom->room_id).':'));
+                if ((! $unitOnWall && $carriedOverInRoom->isEmpty()) || $this->activeServiceScheduleExists($contract, $contractRoom)) {
                     return null;
                 }
 
@@ -151,6 +156,12 @@ class ContractOnWallCsrService
                     $roomName = $contractRoom->room?->room_name;
                     $rentals = $contract->contractRentals
                         ->filter(fn ($rental) => $roomName && trim((string) $rental->rental_alias) === trim((string) $roomName))
+                        ->values();
+                }
+
+                if (! $unitOnWall) {
+                    $rentals = $rentals
+                        ->filter(fn ($rental) => $carriedOverInRoom->has(((int) $contractRoom->room_id).':'.((int) $rental->master_rental_id)))
                         ->values();
                 }
 
@@ -172,6 +183,29 @@ class ContractOnWallCsrService
             })
             ->filter()
             ->values();
+    }
+
+    /**
+     * Qty per "roomId:rentalId" yang sudah ada di kontrak lama SQ renewal (kosong untuk kontrak biasa).
+     */
+    private function renewalCarriedOverQuantities(Contract $contract): array
+    {
+        if ($contract->quotation?->quotation_type !== 'renewal' || ! $contract->quotation?->existing_contract_id) {
+            return [];
+        }
+
+        $removal = app(ContractRenewalRemovalService::class);
+        $quantities = [];
+        foreach ($contract->renewalSourceContracts() as $oldContract) {
+            if ((int) $oldContract->id === (int) $contract->id) {
+                continue;
+            }
+            foreach ($removal->committedQuantities($oldContract->id) as $key => $qty) {
+                $quantities[$key] = ($quantities[$key] ?? 0) + $qty;
+            }
+        }
+
+        return $quantities;
     }
 
     private function serviceEligibleRoomGroup(array $roomGroup): ?array
@@ -526,8 +560,8 @@ class ContractOnWallCsrService
                 'rental_has_service' => true,
                 'status' => JobAdviceRoom::STATUS_PENDING,
                 'unit_already_installed' => true,
-                'existing_unit_on_wall_id' => $unitOnWall->id,
-                'notes' => 'Auto CSR: unit already active on wall.',
+                'existing_unit_on_wall_id' => $unitOnWall?->id,
+                'notes' => $unitOnWall ? 'Auto CSR: unit already active on wall.' : 'Auto CSR: rental lanjutan renewal (unit belum tercatat di Unit On Wall).',
                 'created_by' => $userId,
                 'updated_by' => $userId,
             ];
