@@ -1955,7 +1955,7 @@ class JobController extends Controller
                 }
                 
                 $unitOnWalls = $unitOnWallQuery
-                    ->with(['product.productType', 'serialNumber'])
+                    ->with(['product.productType', 'product.productCategory', 'serialNumber'])
                     ->get();
 
                 // A room can legitimately hold more than one active unit at once — a Ganti
@@ -1982,7 +1982,9 @@ class JobController extends Controller
                 foreach ($unitOnWalls as $unit) {
                     if ($unit->product) {
                         // Only show unit products (is_unit = true), not liquids/cleaners
-                        if ($unit->product->productType && $unit->product->productType->is_unit) {
+                        // Mas Topan 15 Des 2026 (MARS-RV/26-12/0003): ADS Diffuser 005S tak punya
+                        // Product Type, jadi unitnya hilang dari job Remove. Kategori unit ikut dihitung.
+                        if ($unit->product->productType?->is_unit || $unit->product->productCategory?->is_unit) {
                             // Get serial number
                             $serialNumber = '';
                             if ($unit->serialNumber) {
