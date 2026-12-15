@@ -649,6 +649,8 @@ class WarehouseController extends Controller
             } else {
                 $unitStatus = match (true) {
                     in_array($snStatus, ['broken', 'damaged'], true) => 'broken',
+                    // Topan 15 Des 2026 (SN a1): status Ready + kondisi Rusak (Check SN) tampil Broken, bukan Ready.
+                    $sn->effective_condition_status === \App\Models\SerialNumber::CONDITION_DAMAGED => 'broken',
                     in_array($snStatus, ['on_service', 'maintenance', 'in_repair'], true) => 'on service',
                     $snStatus === 'in_use' => 'in use',
                     in_array($snStatus, ['ready', 'available', 'in_stock'], true) => 'ready',
