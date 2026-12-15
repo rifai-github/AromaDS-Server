@@ -55,6 +55,24 @@ class ServiceBranchPrefersOperationalAreaTest extends TestCase
         $this->assertSame('MDN', OperationalAreaService::resolveServiceBranchForCity(499)?->code);
     }
 
+    /** Hengky 15 Des 2026 (PDG-CSR/26-12/0012): gedung di Solok bercabang PADANG, Solok dicentang PEKANBARU. */
+    public function test_building_branch_wins_over_the_ticked_operational_area(): void
+    {
+        DB::table('branches')->insert([
+            ['id' => 37, 'code' => 'PDG', 'name' => 'PADANG', 'city_id' => 514, 'is_active' => true],
+            ['id' => 38, 'code' => 'PKU', 'name' => 'PEKANBARU', 'city_id' => 600, 'is_active' => true],
+        ]);
+        DB::table('operational_areas')->insert(['branch_id' => 38, 'city_id' => 508]);
+
+        $building = new \App\Models\Building(['city_id' => 508]);
+        $building->setRelation('branch', \App\Models\Branch::find(37));
+        $this->assertSame('PDG', OperationalAreaService::resolveServiceBranchForBuilding($building)?->code);
+
+        $withoutBranch = new \App\Models\Building(['city_id' => 508]);
+        $withoutBranch->setRelation('branch', null);
+        $this->assertSame('PKU', OperationalAreaService::resolveServiceBranchForBuilding($withoutBranch)?->code, 'Tanpa cabang: kota/area jadi cadangan');
+    }
+
     public function test_home_city_is_still_the_fallback_when_nobody_ticks_it(): void
     {
         DB::table('branches')->insert(['id' => 44, 'code' => 'PSTEST', 'city_id' => 499]);

@@ -69,21 +69,17 @@ class OperationalAreaService
             return null;
         }
 
-        $branch = self::resolveServiceBranchForCity($building->city_id);
-
-        if ($branch) {
-            return $branch;
-        }
-
-        $fallbackBranch = $building->relationLoaded('branch')
+        // Hengky 15 Des 2026 (PDG-CSR/26-12/0012): Branch Service ikut cabang di Master Building
+        // sepenuhnya. Kota/Operational Area hanya cadangan bila gedung belum punya cabang aktif.
+        $buildingBranch = $building->relationLoaded('branch')
             ? $building->branch
             : $building->branch()->first();
 
-        if ($fallbackBranch && !$fallbackBranch->is_active) {
-            return null;
+        if ($buildingBranch && $buildingBranch->is_active) {
+            return $buildingBranch;
         }
 
-        return $fallbackBranch;
+        return self::resolveServiceBranchForCity($building->city_id);
     }
 
     /**
