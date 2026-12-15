@@ -3361,6 +3361,7 @@ class JobController extends Controller
         $files = $request->file($requestKey);
         $files = is_array($files) ? $files : [$files];
 
+        $storedPaths = [];
         foreach ($files as $photo) {
             if (!$photo || !$photo->isValid()) {
                 continue;
@@ -3370,15 +3371,38 @@ class JobController extends Controller
             if (!$photo->move($uploadPath, $filename)) {
                 throw new \RuntimeException("Gagal menyimpan foto {$photoType}.");
             }
+            $storedPaths[] = 'job-verifications/' . $filename;
+        }
 
-            $this->syncJobPhotoRecord(
-                $jobSchedule->id,
-                $photoType,
-                'job-verifications/' . $filename,
-                $description,
-                $jobScheduleRoom->id,
-                $jobScheduleUnitId
-            );
+        if ($storedPaths === []) {
+            return;
+        }
+
+        // Tim 15 Des 2026: APK kini bisa kirim beberapa foto per tipe. Foto pertama memakai upsert
+        // lama (retry tetap menimpa, bukan menumpuk); kiriman ini lalu menggantikan foto tambahan
+        // sebelumnya untuk ruangan/unit yang sama dan menyimpan sisanya sebagai baris baru.
+        $this->syncJobPhotoRecord($jobSchedule->id, $photoType, $storedPaths[0], $description, $jobScheduleRoom->id, $jobScheduleUnitId);
+        $keptId = \App\Models\JobPhoto::where('job_schedule_id', $jobSchedule->id)
+            ->where('photo_type', $photoType)
+            ->where('job_schedule_room_id', $jobScheduleRoom->id)
+            ->where('photo_path', $storedPaths[0])
+            ->value('id');
+        \App\Models\JobPhoto::where('job_schedule_id', $jobSchedule->id)
+            ->where('photo_type', $photoType)
+            ->where('job_schedule_room_id', $jobScheduleRoom->id)
+            ->when($jobScheduleUnitId, fn ($query) => $query->where('job_schedule_unit_id', $jobScheduleUnitId), fn ($query) => $query->whereNull('job_schedule_unit_id'))
+            ->where('id', '!=', $keptId)
+            ->delete();
+        foreach (array_slice($storedPaths, 1) as $path) {
+            \App\Models\JobPhoto::create([
+                'job_schedule_id' => $jobSchedule->id,
+                'job_schedule_room_id' => $jobScheduleRoom->id,
+                'job_schedule_unit_id' => $jobScheduleUnitId,
+                'photo_path' => $path,
+                'photo_type' => $photoType,
+                'description' => $description,
+                'uploaded_by' => Auth::id(),
+            ]);
         }
     }
 

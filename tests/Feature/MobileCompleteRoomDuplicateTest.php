@@ -815,6 +815,38 @@ class MobileCompleteRoomDuplicateTest extends TestCase
         $this->assertSame('Customer minta aroma lebih lembut', $room->rental_notes);
     }
 
+    public function test_several_before_photos_in_one_upload_are_all_kept_and_a_duplicate_call_does_not_stack(): void
+    {
+        // Tim 15 Des 2026: APK bisa upload beberapa foto sekaligus, tampil di tab PHOTOS.
+        DB::table('job_advices')->insert(['id' => 72, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_advice_rooms')->insert([
+            'id' => 86, 'job_advice_id' => 72, 'room_name' => 'Room 104', 'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('job_schedules')->insert([
+            'id' => 16, 'job_advice_id' => 72, 'job_number' => 'BDG-IR/26-06/0010', 'type' => 'install',
+            'status' => 'barang_diambil', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('job_schedule_rooms')->insert([
+            'id' => 96, 'job_schedule_id' => 16, 'job_advice_room_id' => 86, 'room_name' => 'Room 104',
+            'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->seedMaterialReadyForJob(16, 26);
+
+        $upload = fn (int $beforeCount) => app(JobController::class)->completeRoom(Request::create('/api/v1/mobile/rooms/86/complete', 'POST', [
+            'job_schedule_id' => 16,
+        ], [], [
+            'before_photos' => array_map(fn ($i) => UploadedFile::fake()->image("before-{$i}.jpg"), range(1, $beforeCount)),
+            'after_photos' => [UploadedFile::fake()->image('after.jpg')],
+        ]), 86);
+
+        $this->assertSame(200, $upload(3)->getStatusCode());
+        $this->assertSame(3, DB::table('job_photos')->where('job_schedule_id', 16)->where('photo_type', 'Before Work')->count());
+        $this->assertSame(1, DB::table('job_photos')->where('job_schedule_id', 16)->where('photo_type', 'After Work')->count());
+
+        $upload(2);
+        $this->assertSame(3, DB::table('job_photos')->where('job_schedule_id', 16)->where('photo_type', 'Before Work')->count(), 'Kirim dobel tidak menumpuk');
+    }
+
     /**
      * UAT 24 Nov 2026: menu Serial Number & Unit On Wall baru terisi setelah seluruh job
      * selesai. Room yang complete kini langsung diproses ke Unit On Wall.

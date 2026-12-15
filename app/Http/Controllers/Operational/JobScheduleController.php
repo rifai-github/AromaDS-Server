@@ -3270,11 +3270,17 @@ class JobScheduleController extends Controller
                 $photo->job_schedule_unit_id ?: '0',
             ]);
 
+            // Tim 15 Des 2026: APK bisa kirim beberapa foto Before/After sekaligus - semua foto
+            // kiriman terakhir tampil. shortcut: "satu kiriman" = <= 2 menit dari foto terbaru;
+            // retry lebih cepat dari itu ikut tampil (completeRoom sudah menghapus set lama).
+            $createdAt = $photo->created_at ? \Carbon\Carbon::parse($photo->created_at) : null;
             if (isset($latestSnapshotKeys[$snapshotKey])) {
-                return false;
+                $latest = $latestSnapshotKeys[$snapshotKey];
+
+                return $latest instanceof \Carbon\Carbon && $createdAt && $latest->diffInSeconds($createdAt, true) <= 120;
             }
 
-            $latestSnapshotKeys[$snapshotKey] = true;
+            $latestSnapshotKeys[$snapshotKey] = $createdAt ?: true;
 
             return true;
         })->values();
