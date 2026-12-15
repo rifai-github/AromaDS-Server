@@ -97,6 +97,19 @@ class ContractTermination extends Model
         return $this->belongsTo(User::class, 'updated_by');
     }
 
+    /**
+     * Pak Hengky 15 Des 2026 (BDG-AG/25-12/0012): satu kontrak hanya boleh punya satu
+     * Contract Terminate yang masih berlaku; yang Rejected/Cancelled tidak dihitung.
+     */
+    public static function openForContract(int $contractId): ?self
+    {
+        return static::query()
+            ->where('contract_id', $contractId)
+            ->whereNotIn('status', [self::STATUS_REJECTED, self::STATUS_CANCELLED])
+            ->orderBy('id')
+            ->first();
+    }
+
     // Scopes
     public function scopeByStatus($query, $status)
     {

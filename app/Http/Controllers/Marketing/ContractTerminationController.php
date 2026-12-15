@@ -257,6 +257,9 @@ class ContractTerminationController extends Controller
             ->whereHas('jobSchedules', function($q) {
                 $q->whereNotNull('ba_date');
             })
+            ->whereDoesntHave('terminations', function ($q) {
+                $q->whereNotIn('status', [ContractTermination::STATUS_REJECTED, ContractTermination::STATUS_CANCELLED]);
+            })
             ->orderBy('contract_number')
             ->get();
 
@@ -300,7 +303,19 @@ class ContractTerminationController extends Controller
         try {
             DB::beginTransaction();
 
-            $contract = Contract::findOrFail($request->contract_id);
+            $contract = Contract::lockForUpdate()->findOrFail($request->contract_id);
+
+            $existingTermination = ContractTermination::openForContract($contract->id);
+            if ($existingTermination) {
+                DB::rollBack();
+                $errorMsg = "Contract {$contract->contract_number} sudah punya Contract Terminate {$existingTermination->termination_number} ({$existingTermination->status_text}). Satu kontrak hanya boleh 1 Contract Terminate.";
+
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['status' => 'error', 'message' => $errorMsg], 422);
+                }
+
+                return back()->with('error', $errorMsg);
+            }
 
             // MOM14: Validation for unfinished jobs before creating Contract Termination.
             // Future service/check schedules may be intentionally stopped by this termination.
