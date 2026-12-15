@@ -481,12 +481,26 @@ class InventoryReceivingController extends Controller
             $updateData['condition_status'] = $conditionStatus;
         }
 
-        $updatedCount = \App\Models\SerialNumber::where('inventory_receiving_id', $inventoryReceiving->id)
+        $releasableIds = \App\Models\SerialNumber::where('inventory_receiving_id', $inventoryReceiving->id)
             ->whereIn('status', ['pending', 'on_hand', 'on_hand_remove', 'in_use'])
             ->whereDoesntHave('unitOnWalls', function ($query) use ($activeUnitStatuses) {
                 $query->whereIn('status', $activeUnitStatuses);
             })
-            ->update($updateData);
+            ->pluck('id');
+
+        // QA 15 Des 2026 (SN a1, MARS-IRC/26-12/0007): unit yang sudah ditandai Rusak
+        // (mis. saat Ganti Unit) tidak boleh berubah jadi Bekas/Baru hanya karena diterima gudang.
+        $damagedIds = $conditionStatus && $conditionStatus !== SerialNumber::CONDITION_DAMAGED
+            ? \App\Models\SerialNumber::whereIn('id', $releasableIds)
+                ->where('condition_status', SerialNumber::CONDITION_DAMAGED)
+                ->pluck('id')
+            : collect();
+
+        $updatedCount = \App\Models\SerialNumber::whereIn('id', $releasableIds->diff($damagedIds))->update($updateData);
+        if ($damagedIds->isNotEmpty()) {
+            unset($updateData['condition_status']);
+            $updatedCount += \App\Models\SerialNumber::whereIn('id', $damagedIds)->update($updateData);
+        }
 
         $skippedActiveCount = \App\Models\SerialNumber::where('inventory_receiving_id', $inventoryReceiving->id)
             ->whereHas('unitOnWalls', function ($query) use ($activeUnitStatuses) {

@@ -715,6 +715,28 @@ class InventoryReceivingReturnedSerialStatusTest extends TestCase
         ]);
     }
 
+    public function test_finalize_remove_receiving_keeps_damaged_condition_from_swap(): void
+    {
+        $this->seedJakartaConditionWarehouses();
+        $receiving = $this->seedReceivingWithSerial(status: 'pending', referenceNo: 'JKT-CSR/26-06/0001');
+        $receiving->update([
+            'receiving_number' => 'JKT-IRC/26-06/0005',
+            'notes' => 'Auto-return dari Remove Job JKT-CSR/26-06/0001 (Unit remove menunggu penerimaan gudang).',
+        ]);
+        DB::table('serial_numbers')->where('id', 200)->update([
+            'condition_status' => SerialNumber::CONDITION_DAMAGED,
+        ]);
+
+        app(InventoryReceivingController::class)->finalize($receiving->fresh());
+
+        $this->assertDatabaseHas('serial_numbers', [
+            'id' => 200,
+            'status' => 'ready',
+            'warehouse_id' => 5,
+            'condition_status' => SerialNumber::CONDITION_DAMAGED,
+        ]);
+    }
+
     public function test_repair_remove_receiving_no_longer_moves_to_used_warehouse_for_single_branch_flow(): void
     {
         $this->seedJakartaConditionWarehouses();
