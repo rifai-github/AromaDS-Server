@@ -18,7 +18,7 @@ class QuotationCancelledRevisionReleaseTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['quotations', 'quotation_details', 'quotation_rooms', 'quotation_surveys', 'surveys'] as $table) {
+        foreach (['contracts', 'quotations', 'quotation_details', 'quotation_rooms', 'quotation_surveys', 'surveys'] as $table) {
             Schema::dropIfExists($table);
         }
         Schema::create('quotations', function (Blueprint $t) {
@@ -27,12 +27,19 @@ class QuotationCancelledRevisionReleaseTest extends TestCase
             $t->integer('revision_number')->default(0);
             $t->boolean('is_latest_revision')->default(true);
             $t->string('status')->nullable();
+            $t->text('internal_notes')->nullable();
             $t->unsignedBigInteger('approved_by')->nullable();
             $t->dateTime('date_approved')->nullable();
             $t->unsignedBigInteger('updated_by')->nullable();
             $t->timestamps();
             $t->softDeletes();
             $t->unique(['quotation_number', 'revision_number']);
+        });
+        Schema::create('contracts', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('quotation_id')->nullable();
+            $t->timestamps();
+            $t->softDeletes();
         });
         Schema::create('quotation_details', function (Blueprint $t) {
             $t->id();
@@ -130,5 +137,32 @@ class QuotationCancelledRevisionReleaseTest extends TestCase
         $q->releaseLatestRevisionAfterCancel();
 
         $this->assertTrue((bool) DB::table('quotations')->where('id', 29182)->value('is_latest_revision'));
+    }
+
+    /** DR 15 Des 2026 14.17: Cancel revisi terbaru -> semua revisi ikut Cancelled, bertanda [CANCELLED. */
+    public function test_cancel_takes_every_revision_down_with_it(): void
+    {
+        DB::table('quotations')->where('id', 29182)->update(['status' => 'waiting_for_approval']);
+        DB::table('quotations')->where('id', 29181)->update(['status' => 'revised', 'internal_notes' => 'catatan lama']);
+        DB::table('quotations')->insert(['id' => 1, 'quotation_number' => 'X/1', 'revision_number' => 0, 'status' => 'approved', 'is_latest_revision' => true]);
+
+        Quotation::findOrFail(29182)->cancelWithAllRevisions("[CANCELLED 16/12/2026 10:00 by DR]\nRevisi Nama Sales", 7);
+
+        $this->assertSame(['cancelled', 'cancelled', 'cancelled'], DB::table('quotations')->where('quotation_number', 'BLP-SQ/26-11/0003')->orderBy('id')->pluck('status')->all());
+        $this->assertSame('approved', DB::table('quotations')->where('id', 1)->value('status'));
+        $notes = DB::table('quotations')->where('id', 29181)->value('internal_notes');
+        $this->assertStringStartsWith('[CANCELLED 16/12/2026 10:00 by DR] Ikut batal bersama revisi 2.', $notes);
+        $this->assertStringContainsString('catatan lama', $notes);
+    }
+
+    public function test_cancel_leaves_a_revision_that_already_has_a_contract_alone(): void
+    {
+        DB::table('quotations')->where('id', 29182)->update(['status' => 'waiting_for_approval']);
+        DB::table('contracts')->insert(['quotation_id' => 29180]);
+
+        Quotation::findOrFail(29182)->cancelWithAllRevisions('[CANCELLED x]', 7);
+
+        $this->assertSame('approved', DB::table('quotations')->where('id', 29180)->value('status'));
+        $this->assertSame('cancelled', DB::table('quotations')->where('id', 29181)->value('status'));
     }
 }

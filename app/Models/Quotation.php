@@ -506,6 +506,26 @@ class Quotation extends Model
         ], fn ($value) => $value !== null));
     }
 
+    /**
+     * DR 15 Des 2026: Cancel SQ membatalkan satu paket - semua revisinya ikut Cancelled dan tetap
+     * tampil di list (catatan "[CANCELLED" jadi penandanya). Delete tetap lewat releaseLatestRevisionAfterCancel().
+     */
+    public function cancelWithAllRevisions(string $cancellationNote, ?int $userId): void
+    {
+        $this->update(['status' => 'cancelled', 'internal_notes' => $cancellationNote, 'updated_by' => $userId]);
+
+        static::where('quotation_number', $this->quotation_number)
+            ->where('id', '!=', $this->id)
+            ->where(fn ($status) => $status->whereNull('status')->orWhereNotIn('status', ['cancelled', 'contract']))
+            ->whereDoesntHave('contracts')
+            ->get()
+            ->each(fn (self $revision) => $revision->update([
+                'status' => 'cancelled',
+                'internal_notes' => trim(strtok($cancellationNote, "\n")." Ikut batal bersama revisi {$this->revision_number}.\n".($revision->internal_notes ?? '')),
+                'updated_by' => $userId,
+            ]));
+    }
+
     // Accessors
     public function getStatusTextAttribute()
     {

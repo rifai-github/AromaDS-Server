@@ -114,7 +114,9 @@ class QuotationController extends Controller
         
         $isActive = $filters['is_active'];
         if ($isActive == '1' || $isActive == 'true' || $isActive === true) {
-            $query->where('status', '!=', 'cancelled');
+            // DR 15 Des 2026: SQ yang di-Cancel (tombol Cancel menulis "[CANCELLED") tetap tampil; yang di-Delete tidak.
+            $query->where(fn ($active) => $active->where('status', '!=', 'cancelled')
+                ->orWhere('internal_notes', 'like', '[CANCELLED %'));
         } elseif ($isActive == '0' || $isActive == 'false' || $isActive === false) {
             $query->where('status', 'cancelled');
         }
@@ -648,14 +650,8 @@ class QuotationController extends Controller
             // Store cancellation reason in internal_notes with prefix
             $cancellationNote = "[CANCELLED " . now()->format('d/m/Y H:i') . " by " . Auth::user()->name . "]\n" . $request->reason;
 
-            $quotation->update([
-                'status' => 'cancelled',
-                'internal_notes' => $cancellationNote,
-                'updated_by' => Auth::id(),
-            ]);
-            // DR 15 Des 2026 (SBY-SQ/26-11/0778): revisi yang di-Cancel saat Waiting for Approval
-            // meninggalkan revisi sebelumnya berstatus Revised tanpa versi aktif. Sama seperti hapus.
-            $quotation->releaseLatestRevisionAfterCancel();
+            // DR 15 Des 2026 14.17: Cancel = semua revisi ikut Cancelled dan tetap tampil di list.
+            $quotation->cancelWithAllRevisions($cancellationNote, Auth::id());
 
             app(QuotationApprovalRecorder::class)->markRejected($quotation, Auth::id(), $request->reason);
 
