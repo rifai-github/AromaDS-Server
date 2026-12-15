@@ -66,6 +66,21 @@ class MaterialIssueRentalQtyMultiplierTest extends TestCase
         $this->assertSame(1, $this->resolve($map, 'Lobby', 57));
     }
 
+    /** Topan 15 Des 2026 (SMD-CSR/26-12/0009): dua LOBBY beda lantai, rental sama, qty 2 dan 1. */
+    public function test_same_named_rooms_keep_their_own_quantity_by_room_id(): void
+    {
+        $lobbyA = $this->adviceRoom('LOBBY', 302, $this->contractRental(2, 0), 41868);
+        $lobbyB = $this->adviceRoom('LOBBY', 302, $this->contractRental(1, 0), 41869);
+        $jobSchedule = new JobSchedule;
+        $jobSchedule->setRelation('jobScheduleRooms', new Collection([$this->scheduleRoom($lobbyA), $this->scheduleRoom($lobbyB)]));
+
+        $map = $this->buildMap($jobSchedule);
+
+        $this->assertSame(2, $this->resolve($map, 'LOBBY', 302, 41868));
+        $this->assertSame(1, $this->resolve($map, 'LOBBY', 302, 41869));
+        $this->assertSame(2, $this->resolve($map, 'LOBBY', 302), 'Baris lama tanpa RoomID tetap pakai kunci nama');
+    }
+
     public function test_unknown_room_resolves_to_one(): void
     {
         $this->assertSame(1, $this->resolve([], 'Not In Map', 999));
@@ -80,13 +95,9 @@ class MaterialIssueRentalQtyMultiplierTest extends TestCase
         return $method->invoke($controller, $jobSchedule);
     }
 
-    private function resolve(array $map, string $roomName, int $masterRentalId): int
+    private function resolve(array $map, string $roomName, int $masterRentalId, ?int $roomRefId = null): int
     {
-        $controller = new JobAssignMaterialIssueController;
-        $method = (new ReflectionClass($controller))->getMethod('resolveRentalQtyMultiplier');
-        $method->setAccessible(true);
-
-        return $method->invoke($controller, $map, $roomName, $masterRentalId);
+        return JobAssignMaterialIssueController::lookupRentalQtyMultiplier($map, $roomName, $masterRentalId, $roomRefId);
     }
 
     private function contractRental(int $quantity, int $qtyFree): ContractRental
@@ -102,6 +113,16 @@ class MaterialIssueRentalQtyMultiplierTest extends TestCase
         int $masterRentalId,
         ?ContractRental $contractRental
     ): JobSchedule {
+        $jobSchedule = new JobSchedule;
+        $jobSchedule->setRelation('jobScheduleRooms', new Collection([
+            $this->scheduleRoom($this->adviceRoom($roomName, $masterRentalId, $contractRental)),
+        ]));
+
+        return $jobSchedule;
+    }
+
+    private function adviceRoom(string $roomName, int $masterRentalId, ?ContractRental $contractRental, ?int $roomRefId = null): JobAdviceRoom
+    {
         $adviceRoom = new JobAdviceRoom([
             'room_name' => $roomName,
             'quantity' => 0,
@@ -114,14 +135,18 @@ class MaterialIssueRentalQtyMultiplierTest extends TestCase
         $adviceRoom->setRelation('contractRental', $contractRental);
         $adviceRoom->setRelation('quotationRental', null);
         $adviceRoom->setRelation('quotationDetail', null);
+        $adviceRoom->setRelation('contractRoom', $roomRefId ? new \App\Models\ContractRoom(['room_id' => $roomRefId]) : null);
+        $adviceRoom->setRelation('quotationRoom', null);
 
-        $scheduleRoom = new JobScheduleRoom(['room_name' => $roomName]);
+        return $adviceRoom;
+    }
+
+    private function scheduleRoom(JobAdviceRoom $adviceRoom): JobScheduleRoom
+    {
+        $scheduleRoom = new JobScheduleRoom(['room_name' => $adviceRoom->room_name]);
         $scheduleRoom->setRelation('jobAdviceRooms', new Collection([$adviceRoom]));
         $scheduleRoom->setRelation('jobAdviceRoom', $adviceRoom);
 
-        $jobSchedule = new JobSchedule;
-        $jobSchedule->setRelation('jobScheduleRooms', new Collection([$scheduleRoom]));
-
-        return $jobSchedule;
+        return $scheduleRoom;
     }
 }

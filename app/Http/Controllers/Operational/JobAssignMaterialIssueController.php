@@ -285,7 +285,8 @@ class JobAssignMaterialIssueController extends Controller
             $rentalQtyMultiplier = $this->resolveRentalQtyMultiplier(
                 $rentalQtyMap,
                 $item->room_name,
-                $rentalDetail->master_rental_id ?? null
+                $rentalDetail->master_rental_id ?? null,
+                $this->extractRoomIdFromMaterialIssueItem($item)
             );
 
             $targetBomQty = (float) ($rentalDetail->bom_rental_qty ?? 0) * $rentalQtyMultiplier;
@@ -366,8 +367,10 @@ class JobAssignMaterialIssueController extends Controller
         }
 
         $jobSchedule->loadMissing([
-            'jobScheduleRooms.jobAdviceRoom',
-            'jobScheduleRooms.jobAdviceRooms',
+            'jobScheduleRooms.jobAdviceRoom.contractRoom',
+            'jobScheduleRooms.jobAdviceRoom.quotationRoom',
+            'jobScheduleRooms.jobAdviceRooms.contractRoom',
+            'jobScheduleRooms.jobAdviceRooms.quotationRoom',
         ]);
 
         $map = [];
@@ -375,13 +378,14 @@ class JobAssignMaterialIssueController extends Controller
             if (!$jaRoom || !$jaRoom->rental_product_id) {
                 return;
             }
-            $key = $this->rentalQtyMapKey($jaRoom->room_name, $jaRoom->rental_product_id);
             // Floor at 1 to stay in sync with autoCreateMaterialIssue(): a legacy contract row
             // with qty 0 still gets material, so its BOM target must not collapse to 0 either
             // (a 0 target silently skips the Submit-to-Issue BOM validation entirely).
             $qty = max(1, (int) round((float) ($jaRoom->operational_quantity ?? 1)));
             // Keep the largest qty seen for the key (defensive against duplicate advice rows).
-            $map[$key] = max($map[$key] ?? 1, $qty);
+            foreach ($this->rentalQtyMapKeys($jaRoom->room_name, $jaRoom->rental_product_id, $this->jobAdviceRoomRefId($jaRoom)) as $key) {
+                $map[$key] = max($map[$key] ?? 1, $qty);
+            }
         };
 
         foreach ($jobSchedule->jobScheduleRooms as $scheduleRoom) {
@@ -394,18 +398,34 @@ class JobAssignMaterialIssueController extends Controller
         return $map;
     }
 
-    private function rentalQtyMapKey($roomName, $masterRentalId): string
+    /**
+     * Topan 15 Des 2026 (SMD-CSR/26-12/0009): dua "LOBBY" beda lantai dengan rental sama dulu
+     * berbagi satu qty, jadi target lobby qty 1 ikut qty 2. Kunci per RoomID, nama = cadangan.
+     */
+    public static function rentalQtyMapKeys($roomName, $masterRentalId, ?int $roomRefId, string $prefix = ''): array
     {
-        return strtolower(trim((string) $roomName)) . '|' . (int) $masterRentalId;
+        $keys = [$prefix . strtolower(trim((string) $roomName)) . '|' . (int) $masterRentalId];
+        if ($roomRefId) {
+            $keys[] = $prefix . '#' . $roomRefId . '|' . (int) $masterRentalId;
+        }
+
+        return $keys;
     }
 
-    private function resolveRentalQtyMultiplier(array $rentalQtyMap, $roomName, $masterRentalId): int
+    public static function lookupRentalQtyMultiplier(array $rentalQtyMap, $roomName, $masterRentalId, ?int $roomRefId, string $prefix = ''): int
     {
         if (empty($rentalQtyMap) || !$masterRentalId) {
             return 1;
         }
 
-        return $rentalQtyMap[$this->rentalQtyMapKey($roomName, $masterRentalId)] ?? 1;
+        $keys = self::rentalQtyMapKeys($roomName, $masterRentalId, $roomRefId, $prefix);
+
+        return (int) ($rentalQtyMap[end($keys)] ?? $rentalQtyMap[$keys[0]] ?? 1);
+    }
+
+    private function resolveRentalQtyMultiplier(array $rentalQtyMap, $roomName, $masterRentalId, ?int $roomRefId = null): int
+    {
+        return self::lookupRentalQtyMultiplier($rentalQtyMap, $roomName, $masterRentalId, $roomRefId);
     }
 
     private function extractRoomIdFromMaterialIssueItem($item): ?int
@@ -823,7 +843,7 @@ class JobAssignMaterialIssueController extends Controller
             'jobAssignSchedule.jobSchedule:id,job_number,type,job_advice_id,building_id,schedule_date',
             'jobAssignSchedule.jobSchedule.jobAdvice:id,customer_id,contract_id,quotation_id',
             'jobAssignSchedule.jobSchedule.jobAdvice.customer:id,name',
-            'jobAssignSchedule.jobSchedule.jobAdvice.contract:id,quotation_id,notes_operation',
+            'jobAssignSchedule.jobSchedule.jobAdvice.contract:id,quotation_id,contract_number,notes_operation',
             'jobAssignSchedule.jobSchedule.building:id,nama_gedung,name,city_id,branch_id',
             'jobAssignSchedule.jobSchedule.building.city:id,name,province_id',
             'jobAssignSchedule.jobSchedule.building.city.branches:id,name,city_id,province_id',
@@ -1067,6 +1087,10 @@ class JobAssignMaterialIssueController extends Controller
         });
 
         $indexLookups = $this->buildIndexLookups($materialIssues);
+        // Topan 15 Des 2026: kolom Lantai (ruangan senama beda lantai), dari RoomID di catatan baris.
+        $roomRefIds = $materialIssues->getCollection()->pluck('materialIssue.items')->flatten(1)->filter()
+            ->map(fn ($item) => $item->room_ref_id)->filter()->unique()->values();
+        $indexLookups['roomFloorById'] = $roomRefIds->isEmpty() ? [] : \App\Models\MasterRoom::whereIn('id', $roomRefIds)->pluck('room_floor', 'id')->all();
         $indexLookups['emptyQuotationAromaItemIds'] = app(\App\Services\Operational\QuotationAromaGapService::class)
             ->emptyAromaItemIds($materialIssues);
         $user = Auth::user();
@@ -3694,6 +3718,10 @@ class JobAssignMaterialIssueController extends Controller
             'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRoom.contractRental',
             'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRoom.quotationRental',
             'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRoom.quotationDetail',
+            'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRoom.contractRoom',
+            'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRoom.quotationRoom',
+            'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRooms.contractRoom',
+            'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRooms.quotationRoom',
             'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRooms.contractRental',
             'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRooms.quotationRental',
             'jobAssignSchedule.jobSchedule.jobScheduleRooms.jobAdviceRooms.quotationDetail',
@@ -3711,12 +3739,11 @@ class JobAssignMaterialIssueController extends Controller
                 if (!$jaRoom || !$jaRoom->rental_product_id) {
                     return;
                 }
-                $key = $jobAssignScheduleId . '|'
-                    . strtolower(trim((string) $jaRoom->room_name)) . '|'
-                    . (int) $jaRoom->rental_product_id;
                 // Floor at 1 — see buildRentalQuantityMultiplierMap().
                 $qty = max(1, (int) round((float) ($jaRoom->operational_quantity ?? 1)));
-                $map[$key] = max($map[$key] ?? 1, $qty);
+                foreach (self::rentalQtyMapKeys($jaRoom->room_name, $jaRoom->rental_product_id, $this->jobAdviceRoomRefId($jaRoom), $jobAssignScheduleId . '|') as $key) {
+                    $map[$key] = max($map[$key] ?? 1, $qty);
+                }
             };
 
             foreach ($jobSchedule->jobScheduleRooms as $scheduleRoom) {

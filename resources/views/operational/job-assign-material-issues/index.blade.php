@@ -302,21 +302,23 @@
     /* Column widths for other columns */
     .responsive-table th:nth-child(5), .responsive-table td:nth-child(5) { width: 250px; min-width: 250px; } /* Team */
     .responsive-table th:nth-child(6), .responsive-table td:nth-child(6) { width: 150px; min-width: 150px; } /* Job No */
-    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 100px; min-width: 100px; } /* Tanggal Job */
-    .responsive-table th:nth-child(8), .responsive-table td:nth-child(8) { width: 120px; min-width: 120px; } /* Ruangan */
-    .responsive-table th:nth-child(9), .responsive-table td:nth-child(9) { width: 150px; min-width: 150px; } /* Rental */
-    .responsive-table th:nth-child(10), .responsive-table td:nth-child(10) { width: 220px; min-width: 220px; } /* Material */
-    .responsive-table th:nth-child(11), .responsive-table td:nth-child(11) { width: 100px; min-width: 100px; text-align: center; } /* Qty Issue */
-    .responsive-table th:nth-child(12), .responsive-table td:nth-child(12) { width: 150px; min-width: 150px; } /* Warehouse */
-    .responsive-table th:nth-child(13), .responsive-table td:nth-child(13) { width: 120px; min-width: 120px; text-align: center; } /* Warehouse Stock */
-    .responsive-table th:nth-child(14), .responsive-table td:nth-child(14) { width: 150px; min-width: 150px; } /* Tipe Material */
-    .responsive-table th:nth-child(15), .responsive-table td:nth-child(15) { width: 120px; min-width: 120px; text-align: center; } /* Qty BOM */
-    .responsive-table th:nth-child(16), .responsive-table td:nth-child(16) { width: 100px; min-width: 100px; text-align: center; } /* Status */
-    .responsive-table th:nth-child(17), .responsive-table td:nth-child(17) { width: 200px; min-width: 200px; } /* Op. Notes */
-    .responsive-table th:nth-child(18), .responsive-table td:nth-child(18) { width: 120px; min-width: 120px; } /* Created By */
-    .responsive-table th:nth-child(19), .responsive-table td:nth-child(19) { width: 150px; min-width: 150px; } /* Created At */
-    .responsive-table th:nth-child(20), .responsive-table td:nth-child(20) { width: 120px; min-width: 120px; } /* Last Updated By */
-    .responsive-table th:nth-child(21), .responsive-table td:nth-child(21) { width: 150px; min-width: 150px; } /* Last Updated At */
+    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 150px; min-width: 150px; } /* Contract No */
+    .responsive-table th:nth-child(8), .responsive-table td:nth-child(8) { width: 100px; min-width: 100px; } /* Tanggal Job */
+    .responsive-table th:nth-child(9), .responsive-table td:nth-child(9) { width: 120px; min-width: 120px; } /* Ruangan */
+    .responsive-table th:nth-child(10), .responsive-table td:nth-child(10) { width: 100px; min-width: 100px; } /* Lantai */
+    .responsive-table th:nth-child(11), .responsive-table td:nth-child(11) { width: 150px; min-width: 150px; } /* Rental */
+    .responsive-table th:nth-child(12), .responsive-table td:nth-child(12) { width: 220px; min-width: 220px; } /* Material */
+    .responsive-table th:nth-child(13), .responsive-table td:nth-child(13) { width: 100px; min-width: 100px; text-align: center; } /* Qty Issue */
+    .responsive-table th:nth-child(14), .responsive-table td:nth-child(14) { width: 150px; min-width: 150px; } /* Warehouse */
+    .responsive-table th:nth-child(15), .responsive-table td:nth-child(15) { width: 120px; min-width: 120px; text-align: center; } /* Warehouse Stock */
+    .responsive-table th:nth-child(16), .responsive-table td:nth-child(16) { width: 150px; min-width: 150px; } /* Tipe Material */
+    .responsive-table th:nth-child(17), .responsive-table td:nth-child(17) { width: 120px; min-width: 120px; text-align: center; } /* Qty BOM */
+    .responsive-table th:nth-child(18), .responsive-table td:nth-child(18) { width: 100px; min-width: 100px; text-align: center; } /* Status */
+    .responsive-table th:nth-child(19), .responsive-table td:nth-child(19) { width: 200px; min-width: 200px; } /* Op. Notes */
+    .responsive-table th:nth-child(20), .responsive-table td:nth-child(20) { width: 120px; min-width: 120px; } /* Created By */
+    .responsive-table th:nth-child(21), .responsive-table td:nth-child(21) { width: 150px; min-width: 150px; } /* Created At */
+    .responsive-table th:nth-child(22), .responsive-table td:nth-child(22) { width: 120px; min-width: 120px; } /* Last Updated By */
+    .responsive-table th:nth-child(23), .responsive-table td:nth-child(23) { width: 150px; min-width: 150px; } /* Last Updated At */
 
     /* Pagination Specific Styles */
         .pagination-controls {
@@ -947,8 +949,10 @@
                         <th data-column="building_name" style="width: 250px; min-width: 250px;">Gedung</th>
                         <th data-column="team_name" style="width: 250px; min-width: 250px;">Team</th>
                         <th data-column="job_number" style="width: 150px; min-width: 150px;">Job No</th>
+                        <th style="width: 150px; min-width: 150px;">Contract No</th>
                         <th data-column="issue_date" data-type="date" style="width: 120px; min-width: 120px;">Tanggal Job</th>
                         <th style="width: 150px; min-width: 150px;">Ruangan</th>
+                        <th style="width: 100px; min-width: 100px;">Lantai</th>
                         <th style="width: 150px; min-width: 150px;">Rental</th>
                         <th style="width: 200px; min-width: 200px;">Material</th>
                         <th style="width: 150px; min-width: 150px;">Qty Issue (kemasan)</th>
@@ -978,8 +982,10 @@
                             </select>
                         </th>
                         <th><input type="text" class="column-filter" name="job_number" value="{{ request('job_number') }}" placeholder="Job No"></th>
+                        <th></th> <!-- Contract No -->
                         <th><input type="date" class="column-filter" name="issue_date" value="{{ request('issue_date') }}"></th>
                         <th><input type="text" class="column-filter" name="room_name" value="{{ request('room_name') }}" placeholder="Room"></th>
+                        <th></th> <!-- Lantai -->
                         <th><input type="text" class="column-filter" name="rental_name" value="{{ request('rental_name') }}" placeholder="Rental"></th>
                         <th><input type="text" class="column-filter" name="material_name" value="{{ request('material_name') }}" placeholder="Material"></th>
                         <th></th> <!-- Qty -->
@@ -1154,10 +1160,9 @@
                             // BOM validation. Key = jobAssignScheduleId|room|masterRentalId.
                             $rentalQtyMultiplier = 1;
                             if ($bomRentalQty > 0 && $rentalDetail && ($rentalDetail->master_rental_id ?? null) && ($item->job_assign_schedule_id ?? null)) {
-                                $qtyKey = $item->job_assign_schedule_id . '|'
-                                    . strtolower(trim((string) $item->room_name)) . '|'
-                                    . (int) $rentalDetail->master_rental_id;
-                                $rentalQtyMultiplier = max(1, (int) (($rentalQtyMap ?? [])[$qtyKey] ?? 1));
+                                $rentalQtyMultiplier = max(1, \App\Http\Controllers\Operational\JobAssignMaterialIssueController::lookupRentalQtyMultiplier(
+                                    $rentalQtyMap ?? [], $item->room_name, $rentalDetail->master_rental_id, $item->room_ref_id, $item->job_assign_schedule_id . '|'
+                                ));
                             }
                             $bomRentalQty = $bomRentalQty * $rentalQtyMultiplier;
 
@@ -1269,12 +1274,18 @@
                             
                             <!-- 5. Job No -->
                             <td>{{ $jobSchedule ? $jobSchedule->job_number : '-' }}</td>
+
+                            <!-- 5b. Contract No -->
+                            <td>{{ $jobSchedule?->jobAdvice?->contract?->contract_number ?? '-' }}</td>
                             
                             <!-- 6. Tanggal Job -->
                             <td>{{ $materialIssue && $materialIssue->issue_date ? $materialIssue->issue_date->format('d/M/Y') : ($jobSchedule && $jobSchedule->schedule_date ? $jobSchedule->schedule_date->format('d/M/Y') : '-') }}</td>
                             
                             <!-- 7. Ruangan -->
                             <td>{{ $item->room_name ?? '-' }}</td>
+
+                            <!-- 7b. Lantai -->
+                            <td>{{ ($item->room_ref_id ? ($roomFloorById[$item->room_ref_id] ?? null) : null) ?: '-' }}</td>
                             
                             <!-- 8. Rental -->
                             <td>{{ $rentalName }}</td>
@@ -1734,14 +1745,15 @@
                             <td>{{ $jobSchedule && $jobSchedule->building ? $jobSchedule->building->building_name : '-' }}</td>
                             <td style="width: 250px; min-width: 250px;">{{ $team ? $team->team_name : '-' }}</td>
                             <td>{{ $jobSchedule ? $jobSchedule->job_number : '-' }}</td>
+                            <td>{{ $jobSchedule?->jobAdvice?->contract?->contract_number ?? '-' }}</td>
                             <td>{{ $jobSchedule && $jobSchedule->schedule_date ? $jobSchedule->schedule_date->format('d M') : '-' }}</td>
-                            <td colspan="14" class="text-center text-gray-500">No materials configured</td>
+                            <td colspan="15" class="text-center text-gray-500">No materials configured</td>
                         </tr>
                     @endif
                     
                     @empty
                     <tr>
-                        <td colspan="15" class="p-8 text-center">
+                        <td colspan="23" class="p-8 text-center">
                             <p class="text-lg text-gray-600">No material issues found</p>
                         </td>
                     </tr>
@@ -3283,7 +3295,7 @@ function executeSubmitIssue(materialIssueIds, forceContinue) {
             
             const jobNumber = row.getAttribute('data-job-number') || '-';
             const jobType = (row.getAttribute('data-job-type') || '').toLowerCase();
-            const roomName = row.querySelector('td:nth-child(8)')?.textContent?.trim() || '-';
+            const roomName = row.querySelector('td:nth-child(9)')?.textContent?.trim() || '-';
             const rentalDetailId = row.getAttribute('data-rental-detail-id') || 'no-id';
             const targetBomQty = parseFloat(row.querySelector('.target-bom-qty')?.value || 0);
             
@@ -3303,11 +3315,11 @@ function executeSubmitIssue(materialIssueIds, forceContinue) {
             
             const lineVolume = qtyIssueKemasan * productBomQty;
             const productType = row.getAttribute('data-product-type') ||
-                row.querySelector('td:nth-child(14)')?.textContent?.trim() ||
+                row.querySelector('td:nth-child(16)')?.textContent?.trim() ||
                 '-';
             const materialName = row.getAttribute('data-material-name') ||
                 row.querySelector('.material-select option:checked')?.textContent?.trim() ||
-                row.querySelector('td:nth-child(10)')?.textContent?.trim() ||
+                row.querySelector('td:nth-child(12)')?.textContent?.trim() ||
                 '-';
             const componentKey = [
                 rentalDetailId,
@@ -4741,7 +4753,7 @@ function refreshMaterialRowStatus(row, data = {}) {
 function bomGroupKey(row) {
     return [
         row.getAttribute('data-job-number') || '',
-        row.getAttribute('data-room-id') || (row.querySelector('td:nth-child(8)')?.textContent?.trim() || ''),
+        row.getAttribute('data-room-id') || (row.querySelector('td:nth-child(9)')?.textContent?.trim() || ''),
         row.getAttribute('data-rental-detail-id') || '',
     ].join('|');
 }

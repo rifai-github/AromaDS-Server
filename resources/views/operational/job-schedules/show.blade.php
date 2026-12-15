@@ -1129,6 +1129,7 @@
                                             <th>Finish Job (Loc & Time)</th>
                                             <th>Material Return</th>
                                             <th>Rental</th>
+                                            <th>Qty</th>
                                             <th>Rental Remark</th>
                                             <th>Catatan Teknisi</th>
                                         </tr>
@@ -1381,6 +1382,12 @@
                                                 </div>
                                             </td>
                                             <td>{{ $displayRentalName ?? '-' }}</td>
+                                            @php
+                                                // Topan 15 Des 2026 (SMD-CSR/26-12/0009): qty unit per rental di ruangan ini.
+                                                $rentalQtySources = $rentalLinksCount > 1 ? $jobScheduleRoom->jobAdviceRooms : collect([$jaRoom])->filter();
+                                                $displayRentalQty = $rentalQtySources->sum(fn ($r) => (float) $r->operational_quantity);
+                                            @endphp
+                                            <td class="text-center">{{ $rentalQtySources->isNotEmpty() ? rtrim(rtrim(number_format($displayRentalQty, 2, '.', ''), '0'), '.') : '-' }}</td>
                                             {{-- UAT 24 Nov 2026: catatan penyewaan dari APK (job_schedule_rooms.rental_notes) didahulukan. --}}
                                             <td style="white-space: normal; min-width: 180px;">{{ $jobScheduleRoom->rental_notes ?: ((\App\Models\JobScheduleRoom::isSystemNote($jaRoom?->notes) ? null : $jaRoom?->notes) ?: ($jobScheduleRoom->remark_notes ?: '-')) }}</td>
                                             {{-- QA 26 Nov 2026: catatan otomatis sistem tidak ditampilkan sebagai Catatan Teknisi. --}}
@@ -1388,7 +1395,7 @@
                                         </tr>
                                         @empty
                                         <tr>
-                                            <td colspan="14" class="text-center text-muted">
+                                            <td colspan="15" class="text-center text-muted">
                                                 <i class="fas fa-info-circle me-2"></i>No rooms found for this job advice.
                                             </td>
                                         </tr>
