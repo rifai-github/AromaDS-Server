@@ -805,11 +805,13 @@
             </div>
             
             <div class="flex flex-row justify-end items-center gap-2">
+                {{-- Tim 15 Des 2026 12.49: tombol Merge Contracts disembunyikan (route tetap ada).
                 <a href="{{ route('marketing.contracts.merge-wizard') }}" class="btn" style="background:#7c3aed;color:white;gap:6px;">
                     <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
                     <span class="hidden md:inline">Merge Contracts</span>
                     <span class="md:hidden">Merge</span>
                 </a>
+                --}}
                 <a href="{{ route('marketing.contracts.wizard.create') }}" class="btn btn-primary">
                     <i class="fas fa-plus"></i>
                     <span class="hidden md:inline">Add New Contract</span>
