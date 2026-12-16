@@ -196,6 +196,39 @@ class JobWebCompletionService
     }
 
     /**
+     * "Simpan PIC" dari APK: simpan nama/jabatan/foto/TTD PIC ke job_reports tanpa menyelesaikan
+     * job (completed_at tetap). Isian kosong tidak menghapus yang sudah tersimpan.
+     *
+     * @param  array{pic_name:string, pic_position?:?string, notes?:?string, signature?:?string, pic_photo?:?UploadedFile}  $pic
+     */
+    public function savePic(JobSchedule $job, array $pic, ?int $userId): JobReport
+    {
+        $photoPath = ($pic['pic_photo'] ?? null) instanceof UploadedFile ? $this->storeFile($pic['pic_photo'], 'pic') : null;
+        $signaturePath = filled($pic['signature'] ?? null) ? $this->storeSignature($pic['signature'], $job->id) : null;
+
+        $report = JobReport::updateOrCreate(['job_schedule_id' => $job->id], array_filter([
+            'technician_id' => $userId,
+            'job_type' => $job->type,
+            'pic_name' => $pic['pic_name'],
+            'pic_position' => JobReport::supportsPicPosition() ? ($pic['pic_position'] ?? null) : null,
+            'notes' => $pic['notes'] ?? null,
+            'photo_pic' => $photoPath,
+            'signature_file' => $signaturePath,
+            'signature_data' => $signaturePath ? $pic['signature'] : null,
+            'signature_at' => $signaturePath ? now() : null,
+        ], 'filled'));
+
+        if ($photoPath) {
+            $this->syncJobPhotoRecord($job->id, 'PIC Photo', $photoPath, 'Foto PIC Lapangan', null, $userId);
+        }
+        if ($signaturePath) {
+            $this->syncJobPhotoRecord($job->id, 'Digital Signature', $signaturePath, 'Tanda tangan digital PIC Lapangan', null, $userId);
+        }
+
+        return $report;
+    }
+
+    /**
      * Laporan kunjungan (PIC/TTD/BA) milik satu nomor job.
      *
      * Satu nomor job disimpan sebagai satu job_schedules per ruangan (JobAdviceController::
@@ -1116,7 +1149,8 @@ class JobWebCompletionService
      * Device Details tab reads:
      *
      *   {liquidLevel, run, suspend, fanLevel, status,
-     *    schedule: [{days:[1..7], startTime, endTime, workTimeMinutes, pauseTimeMinutes, gear}]}
+     *    schedule: [{days:[1..7], startTime, endTime, workTimeMinutes, pauseTimeMinutes,
+     *                runTimeSeconds, suspendTimeSeconds, gear}]}
      *
      * Only known keys survive. The web modal shape used until Oct 2026,
      * {schedule:{start,end,intensity}}, is mapped onto startTime/endTime.
@@ -1174,7 +1208,7 @@ class JobWebCompletionService
 
                 $entry = ['days' => $days, 'startTime' => $start, 'endTime' => $end];
 
-                foreach (['workTimeMinutes', 'pauseTimeMinutes'] as $key) {
+                foreach (['workTimeMinutes', 'pauseTimeMinutes', 'runTimeSeconds', 'suspendTimeSeconds'] as $key) {
                     if (isset($session[$key]) && is_numeric($session[$key])) {
                         $entry[$key] = max(0, (int) $session[$key]);
                     }

@@ -69,6 +69,8 @@ class JobWebDeviceSnapshotParityTest extends TestCase
                 'endTime' => '18:00',
                 'workTimeMinutes' => 60,
                 'pauseTimeMinutes' => 30,
+                'runTimeSeconds' => 30,
+                'suspendTimeSeconds' => 120,
                 'gear' => 50,
             ]],
         ];

@@ -746,11 +746,60 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
             ->invoke(app(JobController::class), $job, \App\Models\JobAdviceRoom::first(), 'Ruang Extra');
 
         $this->assertSame(2, $slots());
+
+        // Topan 16 Des 2026 (MARS-NR/26-12/0002): b5 selesai, b4 belum discan -> ruangan tetap terbuka.
+        $advice = \App\Models\JobAdviceRoom::first();
+        Schema::create('job_schedule_room_rentals', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_schedule_room_id')->nullable();
+            $table->unsignedBigInteger('job_advice_room_id')->nullable();
+            $table->unsignedBigInteger('rental_product_id')->nullable();
+            $table->string('rental_name')->nullable();
+            $table->decimal('quantity')->nullable();
+            $table->boolean('is_primary')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::table('job_schedule_rooms', function (Blueprint $table) {
+            foreach (['job_advice_room_id', 'completed_by', 'created_by', 'updated_by'] as $column) {
+                $table->unsignedBigInteger($column)->nullable();
+            }
+            foreach (['room_name', 'status', 'material_return_status', 'completion_notes', 'completion_source', 'completed_at', 'notes'] as $column) {
+                $table->string($column)->nullable();
+            }
+        });
+        Schema::table('job_advice_rooms', fn (Blueprint $table) => $table->string('status')->nullable());
+        Schema::table('job_schedules', fn (Blueprint $table) => $table->unsignedBigInteger('updated_by')->nullable());
+        Schema::table('job_photos', function (Blueprint $table) {
+            $table->unsignedBigInteger('job_schedule_room_id')->nullable();
+            $table->string('description')->nullable();
+            $table->unsignedBigInteger('uploaded_by')->nullable();
+        });
+        $complete = function (string $mac) use ($job, $advice) {
+            SerialNumber::create(['serial_number' => $mac, 'status' => 'in_use', 'master_product_id' => self::PRODUCT_ID]);
+            DB::table('job_schedule_units')->insert([
+                'job_schedule_id' => $job->id, 'job_advice_room_id' => $advice->id, 'mac' => $mac,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $response = app(JobController::class)->completeRoom(Request::create("/api/v1/mobile/rooms/{$advice->id}/complete", 'POST', [
+                'job_schedule_id' => $job->id, 'mac' => $mac,
+            ], [], [
+                'before_photos' => [\Illuminate\Http\UploadedFile::fake()->image('a.jpg')],
+                'after_photos' => [\Illuminate\Http\UploadedFile::fake()->image('b.jpg')],
+            ]), $advice->id);
+            $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+
+            return DB::table('job_schedule_rooms')->where('job_schedule_id', $job->id)->value('status');
+        };
+        $this->assertNotSame('completed', $complete('b5'));
+        $this->assertSame('completed', $complete('b4'));
+
         DB::table('job_advice_rooms')->update(['quantity' => 1]);
         $this->assertSame(0, $slots(), 'Qty 1 tetap seperti dulu');
         Schema::dropIfExists('master_rentals');
         Schema::dropIfExists('rental_details');
         Schema::dropIfExists('product_categories');
+        Schema::dropIfExists('job_schedule_room_rentals');
     }
 
     public function test_remove_job_records_the_serial_of_a_unit_that_was_never_on_the_wall(): void

@@ -2076,6 +2076,8 @@
                                                             @if(isset($session['gear'])) Gear: {{ $session['gear'] }} @endif
                                                             @if(isset($session['workTimeMinutes'])) &middot; Work: {{ $session['workTimeMinutes'] }}m @endif
                                                             @if(isset($session['pauseTimeMinutes'])) &middot; Pause: {{ $session['pauseTimeMinutes'] }}m @endif
+                                                            @if(isset($session['runTimeSeconds'])) &middot; Run: {{ $session['runTimeSeconds'] }}s @endif
+                                                            @if(isset($session['suspendTimeSeconds'])) &middot; Suspend: {{ $session['suspendTimeSeconds'] }}s @endif
                                                         </div>
                                                     @endif
                                                 @empty
@@ -2885,6 +2887,14 @@ function deviceScheduleBlockHtml(prefix) {
                     <label class="form-label fw-bold">Pause Time (menit)</label>
                     <input type="number" min="0" class="form-control" id="${id}PauseTime" value="30">
                 </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Run Time (detik)</label>
+                    <input type="number" min="0" class="form-control" id="${id}RunTime" value="0">
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Suspend Time (detik)</label>
+                    <input type="number" min="0" class="form-control" id="${id}SuspendTime" value="0">
+                </div>
             </div>
         </div>`;
 }
@@ -2949,7 +2959,7 @@ function readDeviceSnapshot(prefix) {
     const liquid = val('Liquid');
     if (liquid !== undefined && liquid !== '') {
         snapshot.liquidLevel = liquid;
-        // Run/Suspend/Fan Level dihapus dari form (Topan 16 Des 2026); dikirim 0 seperti APK.
+        // Fan Level dihapus dari form (Topan 16 Des 2026); Run/Suspend pindah ke jadwal aroma (tim 16 Des 20.36).
         snapshot.run = 0;
         snapshot.suspend = 0;
         snapshot.fanLevel = 0;
@@ -2983,9 +2993,13 @@ function readDeviceSnapshot(prefix) {
                 endTime: val2(id, 'OffTime'),
                 workTimeMinutes: workTime,
                 pauseTimeMinutes: pauseTime,
+                runTimeSeconds: Math.max(0, parseInt(val2(id, 'RunTime'), 10) || 0),
+                suspendTimeSeconds: Math.max(0, parseInt(val2(id, 'SuspendTime'), 10) || 0),
                 gear: Math.min(100, Math.max(1, parseInt(val2(id, 'Gear'), 10) || 50)),
             });
         }
+        snapshot.run = snapshot.schedule[0].runTimeSeconds;
+        snapshot.suspend = snapshot.schedule[0].suspendTimeSeconds;
     }
 
     return { snapshot };

@@ -160,6 +160,13 @@ class SwapUnitEndToEndTest extends TestCase
             $table->softDeletes();
         });
 
+        Schema::create('buildings', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('branch_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
         Schema::create('warehouses', function (Blueprint $table) {
             $table->id();
             $table->string('warehouse_code')->nullable();
@@ -304,6 +311,7 @@ class SwapUnitEndToEndTest extends TestCase
         Schema::dropIfExists('unit_on_walls');
         Schema::dropIfExists('serial_numbers');
         Schema::dropIfExists('warehouses');
+        Schema::dropIfExists('buildings');
         Schema::dropIfExists('master_products');
         Schema::dropIfExists('product_types');
         Schema::dropIfExists('branches');
@@ -440,6 +448,28 @@ class SwapUnitEndToEndTest extends TestCase
         $this->assertStringContainsString('SBY-IRC/26-08/0010', $payload['message']);
         $this->assertSame('active', $fixture['uow']->fresh()->status);
         $this->assertSame('in_use', $fixture['oldSn']->fresh()->status, 'A rejected swap must not touch the unit already on the wall.');
+    }
+
+    /** Topan 16 Des 2026 (MARS-NR/26-12/0002): SN lama masih tercatat di baris UoW ruangan lain yang sudah dilepas. */
+    public function test_swap_updates_the_active_unit_not_an_old_removed_row_with_the_same_serial(): void
+    {
+        $fixture = $this->seedSwapFixture();
+        $fixture['uow']->update(['status' => 'removed', 'room_id' => 77]);
+        $active = UnitOnWall::create([
+            'customer_id' => 500, 'building_id' => 206, 'room_id' => 99, 'product_id' => 31,
+            'serial_number_id' => $fixture['oldSn']->id, 'serial_number' => 'DW300W2606010', 'status' => 'active',
+        ]);
+        $new = SerialNumber::create([
+            'serial_number' => 'c1', 'status' => 'on_hand', 'condition_status' => 'new', 'location_type' => 'technician',
+            'master_product_id' => 31, 'warehouse_id' => $fixture['warehouse']->id,
+        ]);
+
+        $payload = $this->performSwap($fixture['job'], 'DW300W2606010', 'c1');
+
+        $this->assertSame('success', $payload['status'], json_encode($payload));
+        $this->assertSame($new->id, (int) $active->fresh()->serial_number_id);
+        $this->assertSame('removed', $fixture['uow']->fresh()->status);
+        $this->assertSame($fixture['oldSn']->id, (int) $fixture['uow']->fresh()->serial_number_id);
     }
 
     /**

@@ -169,6 +169,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('jobs/{jobScheduleId}/upload-photo', [App\Http\Controllers\Api\Mobile\JobController::class, 'uploadPhoto'])->name('jobs.upload-photo');
         Route::post('jobs/{jobScheduleId}/signature', [App\Http\Controllers\Api\Mobile\JobController::class, 'submitSignature'])->name('jobs.signature');
         Route::post('jobs/{jobScheduleId}/leave', [App\Http\Controllers\Api\Mobile\JobController::class, 'leaveLocation'])->name('jobs.leave');
+        Route::post('jobs/{jobScheduleId}/pic', [App\Http\Controllers\Api\Mobile\JobController::class, 'savePic'])->name('jobs.pic');
         Route::post('jobs/{jobScheduleId}/verify', [App\Http\Controllers\Api\Mobile\JobController::class, 'verifyJob'])->name('jobs.verify');
         Route::post('jobs/{jobScheduleId}/favorite', [App\Http\Controllers\Api\Mobile\JobController::class, 'toggleFavorite'])->name('jobs.favorite');
         Route::post('jobs/{id}/swap-serial-number', [App\Http\Controllers\Api\Mobile\JobController::class, 'swapSerialNumber'])->name('jobs.swap-serial-number');

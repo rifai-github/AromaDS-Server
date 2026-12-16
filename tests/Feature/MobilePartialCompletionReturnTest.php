@@ -881,6 +881,47 @@ class MobilePartialCompletionReturnTest extends TestCase
         ]);
     }
 
+    /** Training teknisi 16 Des 2026: "Simpan PIC" sebelum kerja tidak menutup job dan tidak membuat BA. */
+    public function test_pic_saved_before_work_keeps_the_job_open_and_is_used_by_verification(): void
+    {
+        $this->seedPartialCompletionScenario();
+        DB::table('job_advices')->insert(['id' => 70, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_advice_rooms')->insert(['id' => 80, 'job_advice_id' => 70, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_schedules')->where('id', 10)->update(['job_advice_id' => 70, 'status' => 'teknisi_tiba_dilokasi', 'type' => 'service']);
+        DB::table('job_schedule_rooms')->insert([
+            'id' => 90, 'job_schedule_id' => 10, 'job_advice_room_id' => 80, 'room_name' => 'OFFICE ROOM', 'room_id' => 800,
+            'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $response = app(JobController::class)->savePic(Request::create('/api/v1/mobile/jobs/10/pic', 'POST', [
+            'pic_name' => 'Bapak Client',
+            'signature' => 'data:image/png;base64,'.base64_encode('test-signature'),
+        ], [], ['pic_photo' => UploadedFile::fake()->image('pic.jpg')]), 10);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertTrue($response->getData(true)['data']['has_photo']);
+        $job = DB::table('job_schedules')->find(10);
+        $this->assertSame('teknisi_tiba_dilokasi', $job->status);
+        $this->assertNull($job->ba_date);
+        $this->assertNull($job->ba_number);
+        $saved = DB::table('job_reports')->where('job_schedule_id', 10)->first();
+        $this->assertNull($saved->completed_at);
+
+        // Simpan ulang tanpa foto/TTD baru tidak menghapus yang lama.
+        app(JobController::class)->savePic(Request::create('/api/v1/mobile/jobs/10/pic', 'POST', ['pic_name' => 'Ibu Client']), 10);
+        $this->assertSame($saved->photo_pic, DB::table('job_reports')->where('job_schedule_id', 10)->value('photo_pic'));
+
+        $verify = app(JobController::class)->verifyJob(Request::create('/api/v1/mobile/jobs/10/verify', 'POST', [
+            'pic_name' => 'Ibu Client', 'cannot_complete_all_rooms' => '1',
+        ]), 10);
+        $this->assertSame(200, $verify->getStatusCode(), $verify->getContent());
+        $report = DB::table('job_reports')->where('job_schedule_id', 10)->first();
+        $this->assertSame($saved->photo_pic, $report->photo_pic);
+        $this->assertSame($saved->signature_file, $report->signature_file);
+        $this->assertNotNull($report->completed_at);
+        $this->assertNotNull(DB::table('job_schedules')->where('id', 10)->value('ba_date'));
+    }
+
     public function test_sibling_room_verified_separately_reuses_same_ba_number(): void
     {
         $this->seedPartialCompletionScenario();

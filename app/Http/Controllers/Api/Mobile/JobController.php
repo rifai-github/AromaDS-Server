@@ -3011,7 +3011,8 @@ class JobController extends Controller
             // engaged when the rental genuinely requires more than one serialized
             // unit AND the caller sent a mac — single-unit rooms (the vast majority)
             // take the exact same path as before this was added.
-            $requiredUnitCount = array_sum($this->unitQuantitiesRequiredForRentalRoom($room));
+            $installedUnitSlots = $this->installedUnitSlotCountForRoom($jobSchedule, $room);
+            $requiredUnitCount = max($installedUnitSlots, array_sum($this->unitQuantitiesRequiredForRentalRoom($room)));
             $requestMac = trim((string) $request->input('mac', ''));
             $jobScheduleUnitId = null;
             if ($requiredUnitCount > 1 && $requestMac !== '') {
@@ -3168,7 +3169,11 @@ class JobController extends Controller
                 }
                 $missingUnitSerials += $this->getWallUnitsNotScannedForRemoveRoom($jobSchedule, $room);
 
-                if (!empty($missingUnitSerials) || !empty($unitsMissingPhotos)) {
+                // Topan 16 Des 2026 (MARS-NR/26-12/0002): Complain/Extra/Service qty 2 tak punya
+                // issuing untuk dicocokkan, jadi dulu selesai setelah 1 SN. Hitung dari slot qty rental.
+                $unitSlotsLeft = $installedUnitSlots - $this->scannedUnitCountForRentalRoom($jobSchedule, $room);
+
+                if (!empty($missingUnitSerials) || !empty($unitsMissingPhotos) || $unitSlotsLeft > 0) {
                     \DB::commit();
 
                     return response()->json([
@@ -4207,8 +4212,30 @@ class JobController extends Controller
         );
     }
 
+    /** Slot unit untuk job yang mengerjakan unit yang SUDAH terpasang; 0 untuk job lain (pakai issuing). */
+    private function installedUnitSlotCountForRoom(JobSchedule $job, \App\Models\JobAdviceRoom $room): int
+    {
+        return $this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job)
+            ? $this->requiredUnitSlotCountForRoom($job, $room, $room->room_name)
+            : 0;
+    }
+
+    private function scannedUnitCountForRentalRoom(JobSchedule $job, \App\Models\JobAdviceRoom $room): int
+    {
+        return \DB::table('job_schedule_units')
+            ->where('job_schedule_id', $job->id)
+            ->whereIn('job_advice_room_id', $this->sameRentalAdviceRooms($room)->pluck('id'))
+            ->distinct()
+            ->count('mac');
+    }
+
     /** Jumlah unit rental ini di ruangan ini menurut JA (semua baris JA ruangan + rental yang sama). */
     private function jobAdviceRoomUnitQuantity(\App\Models\JobAdviceRoom $jaRoom): int
+    {
+        return max(1, (int) round($this->sameRentalAdviceRooms($jaRoom)->sum(fn ($row) => (float) $row->operational_quantity)));
+    }
+
+    private function sameRentalAdviceRooms(\App\Models\JobAdviceRoom $jaRoom): \Illuminate\Support\Collection
     {
         $roomId = $jaRoom->contractRoom?->room_id ?? $jaRoom->room_id;
         $siblings = $roomId
@@ -4216,11 +4243,8 @@ class JobController extends Controller
                 ->filter(fn ($row) => (int) ($row->contractRoom?->room_id ?? $row->room_id) === (int) $roomId
                     && (int) $row->rental_product_id === (int) $jaRoom->rental_product_id)
             : collect();
-        if ($siblings->isEmpty()) {
-            $siblings = collect([$jaRoom]);
-        }
 
-        return max(1, (int) round($siblings->sum(fn ($row) => (float) $row->operational_quantity)));
+        return $siblings->isEmpty() ? collect([$jaRoom]) : $siblings;
     }
 
     /**
@@ -6092,7 +6116,9 @@ class JobController extends Controller
                 'net_mode' => $snapshot['netMode'] ?? 'WIFI',
                 'warehouse' => $warehouse ? ($warehouse->name ?? '-') : '-',
                 'status' => $serialNumber->status,
-                'notes' => $serialNumber->notes ?? '',
+                // Training teknisi 16 Des 2026: APK mengisi Catatan Pemasangan dari sini; catatan SN
+                // berisi log sistem ("Created from Stock Adjustment..."), jadi selalu kosong.
+                'notes' => '',
                 'exists_in_db' => true,
             ], $this->serialConditionPayload($serialNumber));
             
@@ -6150,7 +6176,7 @@ class JobController extends Controller
             'screen_lock_text' => ($snapshot['screen'] ?? 0) == 1 ? 'Locked' : 'Unlocked',
             'net_mode' => $snapshot['netMode'] ?? 'WIFI',
             'room_name' => $roomName,
-            'notes' => $unit ? ($unit->notes ?? '') : '',
+            'notes' => '',
             'exists_in_db' => $unit ? true : false,
         ];
         
@@ -6561,6 +6587,75 @@ class JobController extends Controller
     }
     
     /**
+     * "Simpan PIC" (training teknisi 16 Des 2026): foto + tanda tangan PIC bisa diambil sebelum
+     * pekerjaan dimulai dan tetap tersimpan walau teknisi meninggalkan lokasi. Tidak mengubah
+     * status job dan tidak membuat BA - itu tetap tugas verifyJob().
+     */
+    public function savePic(Request $request, $jobScheduleId)
+    {
+        $validated = $request->validate([
+            'pic_name' => 'required|string|max:255',
+            'pic_position' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
+            'signature' => 'nullable|string',
+            'pic_photo' => 'nullable|image|max:5120',
+        ]);
+
+        $job = JobSchedule::find($jobScheduleId);
+        if (! $job) {
+            return response()->json(['status' => 'error', 'message' => 'Job not found'], 404);
+        }
+        if ($deny = $this->denyIfNotAssigned($job)) {
+            return $deny;
+        }
+        if ($job->status === 'undone') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Job sedang dalam proses koreksi BA Date oleh admin dan tidak dapat dikerjakan ulang dari aplikasi teknisi.',
+            ], 423);
+        }
+        if ($closed = $this->denyIfJobClosed($job)) {
+            return $closed;
+        }
+
+        app(\App\Services\Operational\JobWebCompletionService::class)
+            ->savePic($job, $validated + ['pic_photo' => $request->file('pic_photo')], Auth::id());
+
+        $this->recordMobileSync($request, 'save_pic', $job->id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'PIC berhasil disimpan',
+            'data' => $this->visitPicPayload($job),
+        ]);
+    }
+
+    /**
+     * PIC yang sudah disimpan untuk kunjungan ini: laporan job sendiri, atau "Simpan PIC" di job
+     * saudara senomor (APK menggabungkan ruangannya dalam satu kartu). Laporan saudara yang sudah
+     * selesai tidak dipakai - itu PIC kunjungan sebelumnya.
+     */
+    private function savedVisitPic(JobSchedule $job): ?\App\Models\JobReport
+    {
+        $report = app(\App\Services\Operational\JobWebCompletionService::class)->visitReportFor($job);
+
+        return $report && ((int) $report->job_schedule_id === (int) $job->id || ! $report->completed_at) ? $report : null;
+    }
+
+    private function visitPicPayload(JobSchedule $job): ?array
+    {
+        $report = $this->savedVisitPic($job);
+
+        return $report ? [
+            'name' => $report->pic_name,
+            'position' => $report->pic_position,
+            'notes' => $report->notes,
+            'has_photo' => filled($report->photo_pic),
+            'has_signature' => filled($report->signature_file) || filled($report->signature_data),
+        ] : null;
+    }
+
+    /**
      * Verify job completion (verifikasi pekerjaan)
      */
     public function verifyJob(Request $request, $jobScheduleId)
@@ -6642,9 +6737,9 @@ class JobController extends Controller
 
             $this->syncInstallRoomsFromActiveUnitOnWall($job);
 
-            $existingJobReportForValidation = \App\Models\JobReport::where('job_schedule_id', $jobScheduleId)->first();
-            $hasPicPhoto = $request->hasFile('pic_photo') || !empty($existingJobReportForValidation?->photo_pic);
-            $hasSignature = $request->filled('signature') || !empty($existingJobReportForValidation?->signature_file) || !empty($existingJobReportForValidation?->signature_data);
+            $savedPic = $this->savedVisitPic($job);
+            $hasPicPhoto = $request->hasFile('pic_photo') || !empty($savedPic?->photo_pic);
+            $hasSignature = $request->filled('signature') || !empty($savedPic?->signature_file) || !empty($savedPic?->signature_data);
 
             if (!$hasPicPhoto || !$hasSignature) {
                 \DB::rollBack();
@@ -6784,18 +6879,18 @@ class JobController extends Controller
                         'technician_id' => Auth::id(),
                         'job_type' => $job->type, // Ensure job_type is set
                         'notes' => $request->notes ?? $job->internal_notes,
-                        'photo_pic' => $picPhotoPath ?: $existingJobReport?->photo_pic,
-                        'signature_file' => $signaturePath ?: $existingJobReport?->signature_file,
-                        'signature_data' => $request->signature ?: $existingJobReport?->signature_data,
-                        'pic_name' => $request->pic_name ?: $existingJobReport?->pic_name,
+                        'photo_pic' => $picPhotoPath ?: $savedPic?->photo_pic,
+                        'signature_file' => $signaturePath ?: $savedPic?->signature_file,
+                        'signature_data' => $request->signature ?: $savedPic?->signature_data,
+                        'pic_name' => $request->pic_name ?: $savedPic?->pic_name,
                         ...(\App\Models\JobReport::supportsPicPosition()
-                            ? ['pic_position' => $request->pic_position ?: $existingJobReport?->pic_position]
+                            ? ['pic_position' => $request->pic_position ?: $savedPic?->pic_position]
                             : []),
                         'photos' => !empty($photoUrls) ? $photoUrls : ($existingJobReport?->photos ?: null),
                         'photo_before' => $beforeWorkPhoto ?: $existingJobReport?->photo_before,
                         'photo_after' => $afterWorkPhoto ?: $existingJobReport?->photo_after,
                         'completed_at' => now(),
-                        'signature_at' => $signaturePath ? now() : $existingJobReport?->signature_at,
+                        'signature_at' => $signaturePath ? now() : $savedPic?->signature_at,
                     ]
                 );
                 
@@ -7698,8 +7793,11 @@ class JobController extends Controller
 
         DB::beginTransaction();
         try {
+            // Topan 16 Des 2026 (MARS-NR/26-12/0002): SN yang pernah dilepas masih tercatat di baris
+            // UoW "removed" ruangan lama; tanpa filter active, SN baru masuk ke baris itu.
             $uow = \App\Models\UnitOnWall::where('customer_id', $job->jobAdvice->customer_id)
                 ->where('building_id', $job->building_id)
+                ->where('status', 'active')
                 ->where(function($q) use ($oldSn) {
                     $q->where('serial_number', $oldSn)
                       ->orWhereHas('serialNumber', function($sq) use ($oldSn) {
@@ -9594,6 +9692,7 @@ class JobController extends Controller
         // Use mapJobToArray to get consistent data format (same as job list)
         // This ensures all fields are populated correctly
         $jobData = $this->mapJobToArray($job, $user, $jobAssign, null, $totalRooms, $completedRooms);
+        $jobData['visit_pic'] = $this->visitPicPayload($job);
         
         return response()->json([
             'status' => 'success',
