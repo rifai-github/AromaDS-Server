@@ -711,6 +711,48 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(3, UnitOnWall::count());
     }
 
+    public function test_complain_room_with_rental_qty_two_needs_two_unit_slots(): void
+    {
+        // Topan 16 Des 2026 (MARS-NR/26-12/0001): Complain ADS 005 qty 2 selesai setelah 1 SN.
+        $job = $this->seedNoMaterialFixture('complain');
+        Schema::table('job_advice_rooms', function (Blueprint $table) {
+            $table->unsignedBigInteger('rental_product_id')->nullable();
+            $table->integer('quantity')->nullable();
+        });
+        Schema::create('master_rentals', function (Blueprint $table) {
+            $table->id();
+            $table->string('rental_type')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('rental_details', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('master_rental_id');
+            $table->unsignedBigInteger('master_product_id')->nullable();
+            $table->unsignedBigInteger('product_category_id')->nullable();
+            $table->unsignedBigInteger('product_type_id')->nullable();
+            $table->softDeletes();
+        });
+        Schema::create('product_categories', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_unit')->nullable();
+            $table->softDeletes();
+        });
+        Schema::table('master_products', fn (Blueprint $table) => $table->unsignedBigInteger('product_category_id')->nullable());
+        DB::table('master_rentals')->insert(['id' => 36, 'rental_type' => 'unit_refill']);
+        DB::table('job_advice_rooms')->update(['rental_product_id' => 36, 'quantity' => 2]);
+
+        $slots = fn () => (new \ReflectionMethod(JobController::class, 'requiredUnitSlotCountForRoom'))
+            ->invoke(app(JobController::class), $job, \App\Models\JobAdviceRoom::first(), 'Ruang Extra');
+
+        $this->assertSame(2, $slots());
+        DB::table('job_advice_rooms')->update(['quantity' => 1]);
+        $this->assertSame(0, $slots(), 'Qty 1 tetap seperti dulu');
+        Schema::dropIfExists('master_rentals');
+        Schema::dropIfExists('rental_details');
+        Schema::dropIfExists('product_categories');
+    }
+
     public function test_remove_job_records_the_serial_of_a_unit_that_was_never_on_the_wall(): void
     {
         // Hengky 11 Des 2026: Job Remove kontrak Catalyst (unit lama tanpa Unit On Wall).

@@ -4175,6 +4175,14 @@ class JobController extends Controller
             return max($wallCount, $qty > 1 ? $qty : 0);
         }
 
+        // Topan 16 Des 2026 (MARS-NR/26-12/0001): Complain/Extra tanpa material tak punya issuing,
+        // jadi slot = 0 dan ruangan qty 2 selesai setelah 1 SN. Slot ikut qty rental JA.
+        if ($this->usesInstalledUnitWithoutMaterial($job)) {
+            $qty = $this->jobAdviceRoomRequiresUnit($room) ? $this->jobAdviceRoomUnitQuantity($room) : 0;
+
+            return $qty > 1 ? $qty : 0;
+        }
+
         if (!$this->jobAdviceRoomRequiresUnit($room)) {
             return 0;
         }
