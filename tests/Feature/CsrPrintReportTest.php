@@ -510,8 +510,9 @@ class CsrPrintReportTest extends TestCase
         $this->assertStringNotContainsString('Contract No', $html);
         $this->assertStringContainsString('Diffuser Signature 300ml', $html);
         $this->assertStringContainsString('Install Free', $html);
-        // Catatan klien #6: Room dulu, lalu Rental (alias karena basis ruangan), lalu Qty 1.
-        $this->assertMatchesRegularExpression('/Lobby<\/td>\s*<td>Diffuser Signature 300ml<\/td>\s*<td[^>]*>\s*1\s*</', $html);
+        // Catatan klien #6: Room dulu, lalu Rental (alias karena basis ruangan). AR 16 Des: tanpa Qty.
+        $this->assertMatchesRegularExpression('/Lobby<\/td>\s*<td>Diffuser Signature 300ml<\/td>/', $html);
+        $this->assertStringNotContainsString('>Qty<', $html);
         $this->assertStringContainsString('<p>Budi PIC</p>', $html);
         // QA 25 Nov 2026: kotak tanda tangan teknisi dihapus, hanya tanda tangan PIC.
         $this->assertStringNotContainsString('Technician Signature', $html);
@@ -588,11 +589,8 @@ class CsrPrintReportTest extends TestCase
                 $html,
                 $type
             );
-            $this->assertMatchesRegularExpression(
-                '/Ruang Rapat<\/td>\s*<td>Aroma Delivery Sys Svc<\/td>\s*<td[^>]*>\s*1\s*</',
-                $html,
-                $type
-            );
+            $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>Aroma Delivery Sys Svc<\/td>/', $html, $type);
+            $this->assertStringNotContainsString('>Qty<', $html, $type);
             $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html, $type);
             $this->assertStringNotContainsString('Diffuser Unit XL', $html, $type);
             $this->assertStringNotContainsString('Aroma Refill 100ml', $html, $type);
@@ -642,7 +640,8 @@ class CsrPrintReportTest extends TestCase
         ])->render();
 
         $this->assertMatchesRegularExpression('/<th[^>]*>Room<\/th>\s*<th[^>]*>Rental<\/th>/', $html);
-        $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>Aroma Delivery Sys Svc<\/td>\s*<td[^>]*>\s*1\s*</', $html);
+        $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>Aroma Delivery Sys Svc<\/td>/', $html);
+        $this->assertStringNotContainsString('>Qty<', $html, 'AR 16 Des: basis ruangan tanpa kolom Qty');
         $this->assertStringNotContainsString('Aroma Refill 100ml', $html);
         $this->assertStringNotContainsString('Diffuser Unit XL', $html);
 

@@ -732,8 +732,11 @@ if (file_exists($sealPath)) {
             <tr>
                 <th style="width: 18%;">Reference</th>
                 <th style="width: 22%;">Item</th>
-                <th style="width: 30%;">Room</th>
+                {{-- AR 16 Des 2026: kolom Qty hanya untuk basis harga per rental. --}}
+                <th style="width: {{ $invoicePriceBasis === 'room' ? 37 : 30 }}%;">Room</th>
+                @if ($invoicePriceBasis !== 'room')
                 <th style="width: 7%;" class="center">Qty</th>
+                @endif
                 <th style="width: 11%;" class="right">Price</th>
                 <th style="width: 12%;" class="right">Total</th>
             </tr>
@@ -743,7 +746,7 @@ if (file_exists($sealPath)) {
                 @if (trim((string) $buildingName) !== '')
                     <tr class="building-row">
                         <td></td>
-                        <td colspan="6">{{ $buildingName }}</td>
+                        <td colspan="{{ $invoicePriceBasis === 'room' ? 4 : 5 }}">{{ $buildingName }}</td>
                     </tr>
                 @endif
                 @foreach ($rentals as $rental)
@@ -751,7 +754,9 @@ if (file_exists($sealPath)) {
                         <td>{{ $rental->job_no ?: '-' }}</td>
                         <td>{{ $invoiceItemLabelOf($rental) }}</td>
                         <td>{{ $rental->room_name ?: $rental->jobSchedule->room->room_name ?? '-' }}</td>
+                        @if ($invoicePriceBasis !== 'room')
                         <td class="center">{{ number_format($rental->quantity, 0) }}</td>
+                        @endif
                         <td class="right">{{ number_format($rental->unit_price, 0) }}</td>
                         <td class="right">{{ number_format($rental->total_price, 0) }}</td>
                     </tr>
@@ -769,7 +774,9 @@ if (file_exists($sealPath)) {
                         <td>-</td>
                         <td>{{ $item->description }}</td>
                         <td>-</td>
+                        @if ($invoicePriceBasis !== 'room')
                         <td class="center">{{ number_format($item->quantity, 0) }}</td>
+                        @endif
                         <td class="right">{{ number_format($item->unit_price, 0) }}</td>
                         <td class="right">{{ number_format($item->total_price, 0) }}</td>
                     </tr>

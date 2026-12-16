@@ -619,8 +619,10 @@
                 <tr>
                     {{-- Catatan klien #6 (Des 2026): Room dulu, baru Rental (seragam dengan SQ). --}}
                     <th style="width: 44%;">Room</th>
-                    <th style="width: 36%;">Rental</th>
+                    <th style="width: {{ $priceBasis === 'room' ? 46 : 36 }}%;">Rental</th>
+                    @if ($priceBasis !== 'room')
                     <th style="width: 10%;" class="center">Qty</th>
+                    @endif
                     <th style="width: 10%;" class="center">Type</th>
                 </tr>
             </thead>
@@ -629,7 +631,9 @@
                     <tr>
                         <td>{{ $room['name'] }}</td>
                         <td>{{ $room['item'] }}</td>
+                        @if ($priceBasis !== 'room')
                         <td class="center">{{ $room['qty'] }}</td>
+                        @endif
                         <td class="center">{{ $room['type'] }}</td>
                     </tr>
                 @endforeach

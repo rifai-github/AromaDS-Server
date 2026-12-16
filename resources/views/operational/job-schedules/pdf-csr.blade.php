@@ -588,8 +588,11 @@
                     {{-- Catatan klien #6 (Des 2026): Room dulu, baru Rental (seragam dengan SQ). --}}
                     <th style="width: 18%;">Reference</th>
                     <th style="width: 27%;">Room</th>
-                    <th style="width: 31%;">Rental</th>
+                    {{-- AR 16 Des 2026: kolom Qty hanya untuk basis harga per rental. --}}
+                    <th style="width: {{ $priceBasis === 'room' ? 39 : 31 }}%;">Rental</th>
+                    @if ($priceBasis !== 'room')
                     <th style="width: 8%;" class="center">Qty</th>
+                    @endif
                     <th style="width: 8%;" class="center">Type</th>
                     <th style="width: 8%;" class="center">Period</th>
                 </tr>
@@ -600,7 +603,9 @@
                     <td>{{ $room['reference'] }}</td>
                     <td>{{ $room['name'] }}</td>
                     <td>{{ $room['item'] }}</td>
+                    @if ($priceBasis !== 'room')
                     <td class="center">{{ $room['qty'] }}</td>
+                    @endif
                     <td class="center">{{ $room['type'] }}</td>
                     <td class="center">{{ $room['period'] }}</td>
                 </tr>
