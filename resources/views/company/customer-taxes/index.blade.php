@@ -163,13 +163,14 @@
 
     /* Column widths for better layout */
     .responsive-table th:nth-child(1), .responsive-table td:nth-child(1) { width: 50px; min-width: 50px; }
-    .responsive-table th:nth-child(2), .responsive-table td:nth-child(2) { width: 200px; min-width: 200px; }
-    .responsive-table th:nth-child(3), .responsive-table td:nth-child(3) { width: 150px; min-width: 150px; }
-    .responsive-table th:nth-child(4), .responsive-table td:nth-child(4) { width: 200px; min-width: 200px; }
-    .responsive-table th:nth-child(5), .responsive-table td:nth-child(5) { width: 250px; min-width: 250px; }
-    .responsive-table th:nth-child(6), .responsive-table td:nth-child(6) { width: 100px; min-width: 100px; }
-    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 150px; min-width: 150px; }
-    .responsive-table th:nth-child(8), .responsive-table td:nth-child(8) { width: 120px; min-width: 120px; }
+    .responsive-table th:nth-child(2), .responsive-table td:nth-child(2) { width: 130px; min-width: 130px; }
+    .responsive-table th:nth-child(3), .responsive-table td:nth-child(3) { width: 200px; min-width: 200px; }
+    .responsive-table th:nth-child(4), .responsive-table td:nth-child(4) { width: 150px; min-width: 150px; }
+    .responsive-table th:nth-child(5), .responsive-table td:nth-child(5) { width: 200px; min-width: 200px; }
+    .responsive-table th:nth-child(6), .responsive-table td:nth-child(6) { width: 250px; min-width: 250px; }
+    .responsive-table th:nth-child(7), .responsive-table td:nth-child(7) { width: 100px; min-width: 100px; }
+    .responsive-table th:nth-child(8), .responsive-table td:nth-child(8) { width: 150px; min-width: 150px; }
+    .responsive-table th:nth-child(9), .responsive-table td:nth-child(9) { width: 120px; min-width: 120px; }
 
     /* Pagination Specific Styles */
     .pagination-controls {
@@ -736,6 +737,8 @@
                         <th data-no-filter>
                             <input type="checkbox" id="headerSelectAll" class="w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer">
                         </th>
+                        {{-- AR 16 Des 2026: Customer Code dari master customer. --}}
+                        <th data-column="customer__customer_code">Customer Code</th>
                         <th data-column="customer__name">Customer</th>
                         <th data-column="label">Label / Cabang</th>
                         <th data-column="tax_name">Tax Name</th>
@@ -757,6 +760,7 @@
                         <td class="text-center">
                             <input type="checkbox" class="row-checkbox w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer" value="{{ $tax->id }}" onclick="event.stopPropagation()">
                         </td>
+                        <td>{{ $tax->customer->customer_code ?? '-' }}</td>
                         <td>{{ $tax->customer->name ?? '-' }}</td>
                         <td>{{ $tax->label ?? '-' }}</td>
                         <td>{{ $tax->tax_name ?? '-' }}</td>
@@ -791,7 +795,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="13" class="p-8 text-center">
+                        <td colspan="14" class="p-8 text-center">
                             <div class="text-gray-600">
                                 <i class="fas fa-receipt text-4xl mb-3"></i>
                                 <p class="text-lg">No customer tax settings found</p>
@@ -1133,6 +1137,10 @@ function openViewModal(id) {
                     <div class="modal-section-title">Customer Information</div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div class="detail-item">
+                            <label class="form-label">Customer Code</label>
+                            <p class="detail-value">${data.data.customer?.customer_code || '-'}</p>
+                        </div>
+                        <div class="detail-item">
                             <label class="form-label">Customer</label>
                             <p class="detail-value">${data.data.customer?.name || '-'}</p>
                         </div>
@@ -1248,6 +1256,10 @@ function openEditModal(id) {
                     <div class="modal-section">
                         <div class="modal-section-title">Customer Information</div>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="form-group">
+                                <label class="form-label">Customer Code</label>
+                                <input type="text" class="form-input" value="${(data.data.customer && data.data.customer.customer_code) || '-'}" readonly style="background:#f3f4f6;cursor:not-allowed;">
+                            </div>
                             <div class="form-group">
                                 <label class="form-label">Customer *</label>
                                 <!-- Dikunci: setting pajak milik customer ini tidak boleh dipindah ke customer lain. -->

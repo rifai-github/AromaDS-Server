@@ -80,6 +80,7 @@ class CustomerTaxController extends Controller
         // LIKE pada kolom boolean dan tak menemukan apa pun. Kunci sekarang = data-column.
         $this->applyColumnFilters($query, 'customerTaxesTable', [
             'customer.name' => ['relation' => 'customer', 'column' => 'name'],
+            'customer.customer_code' => ['relation' => 'customer', 'column' => 'customer_code'],
             'label' => ['column' => 'label'],
             'tax_name' => ['column' => 'tax_name'],
             'tax_number' => ['column' => 'tax_number'],
