@@ -1176,12 +1176,21 @@
                                             // jobAdviceRoom's name silently dropped every other linked rental
                                             // from this column, so prefer the accessor that combines all of
                                             // them whenever there's more than one.
-                                            $rentalLinksCount = $jobScheduleRoom->relationLoaded('rentals')
-                                                ? $jobScheduleRoom->rentals->count()
-                                                : $jobScheduleRoom->rentals()->count();
+                                            // Topan 16 Des 2026 (MARS-IF/26-12/0002): rental yang sudah punya baris
+                                            // sendiri di job ini (dipecah APK) tidak ikut dihitung lagi di baris induk -
+                                            // dulu ADS 005 qty 2 + W600 qty 1 tampil "qty 3" plus baris W600 lagi.
+                                            $ownRowAdviceRoomIds = collect($relatedJobScheduleRooms ?? [])
+                                                ->filter(fn ($other) => $other->id !== $jobScheduleRoom->id && $other->job_schedule_id === $jobScheduleRoom->job_schedule_id)
+                                                ->pluck('job_advice_room_id')->filter()->all();
+                                            $shownAdviceRooms = $jobScheduleRoom->rentals->map(fn ($link) => $link->jobAdviceRoom)->filter()
+                                                ->reject(fn ($r) => $r->id !== $jaRoom?->id && in_array($r->id, $ownRowAdviceRoomIds));
+                                            $rentalLinksCount = $shownAdviceRooms->count();
 
                                             if ($rentalLinksCount > 1) {
-                                                $displayRentalName = $jobScheduleRoom->display_rental_name;
+                                                // Klien 3 Des 2026: di UI selalu nama asli rental, alias hanya untuk print.
+                                                $displayRentalName = $shownAdviceRooms
+                                                    ->map(fn ($r) => $r->rentalProduct?->rental_name ?? $r->rental_name)
+                                                    ->filter()->unique()->implode(', ');
                                             } else {
                                                 $displayRentalName = $jaRoom?->rentalProduct?->rental_name
                                                     ?? $jaRoom?->rental_name
@@ -1384,7 +1393,7 @@
                                             <td>{{ $displayRentalName ?? '-' }}</td>
                                             @php
                                                 // Topan 15 Des 2026 (SMD-CSR/26-12/0009): qty unit per rental di ruangan ini.
-                                                $rentalQtySources = $rentalLinksCount > 1 ? $jobScheduleRoom->jobAdviceRooms : collect([$jaRoom])->filter();
+                                                $rentalQtySources = $rentalLinksCount > 1 ? $shownAdviceRooms : collect([$jaRoom])->filter();
                                                 $displayRentalQty = $rentalQtySources->sum(fn ($r) => (float) $r->operational_quantity);
                                             @endphp
                                             <td class="text-center">{{ $rentalQtySources->isNotEmpty() ? rtrim(rtrim(number_format($displayRentalQty, 2, '.', ''), '0'), '.') : '-' }}</td>
