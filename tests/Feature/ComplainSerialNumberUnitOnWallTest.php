@@ -220,6 +220,16 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
             $table->softDeletes();
         });
 
+        // Dibaca validateSerialNumber (unit yang sudah selesai tak bisa discan ulang, 16 Des 2026).
+        Schema::create('job_photos', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('job_schedule_id')->nullable();
+            $table->foreignId('job_schedule_unit_id')->nullable();
+            $table->string('photo_type')->nullable();
+            $table->string('photo_path')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
         Schema::create('job_schedule_units', function (Blueprint $table) {
             $table->id();
             $table->foreignId('job_schedule_id')->nullable();
@@ -338,6 +348,7 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
             'master_products',
             'product_types',
             'job_schedule_units',
+            'job_photos',
             'job_schedule_room_assignments',
             'job_schedule_rooms',
             'material_issues',

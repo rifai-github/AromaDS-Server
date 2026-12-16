@@ -8007,6 +8007,10 @@ class JobController extends Controller
             return $conflict;
         }
 
+        if (! $request->boolean('resolve_only') && ($done = $this->serialAlreadyFinishedInJobResponse($job, $serialNumberInput))) {
+            return $done;
+        }
+
         // STEP 1: PRIORITY - Check in inventory_issuing_items first (SN yang sudah terdaftar saat verifikasi material)
         // Ini adalah SN yang sudah di-scan dan terverifikasi saat verifikasi material via apps
         
@@ -8960,6 +8964,37 @@ class JobController extends Controller
      * Klien 6 Des 2026 (#14): 409 bila SN unit (belum terpasang) ini sudah didaftarkan teknisi
      * ke job lain yang belum selesai. NULL = tidak ada konflik / tidak berlaku.
      */
+    /**
+     * Topan 16 Des 2026 (MARS-RF/26-12/0002, ADS005 qty 2): SN a8 sudah selesai dibongkar untuk
+     * unit pertama, tapi scan a8 lagi untuk unit kedua tetap membuka form. Unit yang sudah selesai
+     * (punya foto Before & After sendiri) tidak bisa discan ulang di job yang sama; unit yang
+     * fotonya belum masuk (kiriman gagal / diulang) tetap boleh.
+     */
+    private function serialAlreadyFinishedInJobResponse(JobSchedule $job, string $serialInput): ?\Illuminate\Http\JsonResponse
+    {
+        $unitId = \DB::table('job_schedule_units')
+            ->where('job_schedule_id', $job->id)
+            ->where('mac', trim($serialInput))
+            ->value('id');
+        if (! $unitId) {
+            return null;
+        }
+
+        $photoTypes = \App\Models\JobPhoto::where('job_schedule_unit_id', $unitId)
+            ->whereIn('photo_type', ['Before Work', 'After Work'])
+            ->distinct()
+            ->count('photo_type');
+        if ($photoTypes < 2) {
+            return null;
+        }
+
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Serial Number '.trim($serialInput).' sudah selesai dikerjakan di job ini. Scan SN unit berikutnya.',
+            'already_finished' => true,
+        ], 409);
+    }
+
     private function unitSerialRegisteredElsewhereResponse(JobSchedule $job, string $serialInput): ?\Illuminate\Http\JsonResponse
     {
         $service = $this->technicianUnitSerials();

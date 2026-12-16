@@ -604,6 +604,43 @@ class TechnicianTeamUnitSerialRegistrationTest extends TestCase
         $this->assertSame('verified_materials', $payload['source']);
     }
 
+    /**
+     * Topan 16 Des 2026 (MARS-RF/26-12/0002, qty 2): SN unit yang sudah selesai (punya foto
+     * Before & After sendiri) tidak bisa discan lagi untuk unit berikutnya di job yang sama.
+     */
+    public function test_serial_of_a_finished_unit_cannot_be_scanned_again_in_the_same_job(): void
+    {
+        Schema::create('job_photos', function (Blueprint $t) {
+            $t->id();
+            $t->foreignId('job_schedule_id')->nullable();
+            $t->foreignId('job_schedule_room_id')->nullable();
+            $t->foreignId('job_schedule_unit_id')->nullable();
+            $t->string('photo_path')->nullable();
+            $t->string('photo_type')->nullable();
+            $t->text('description')->nullable();
+            $t->foreignId('uploaded_by')->nullable();
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        $this->loginAs($this->tech1);
+        $unitId = DB::table('job_schedule_units')->insertGetId([
+            'job_schedule_id' => self::JOB_B, 'job_advice_room_id' => self::ROOM_B, 'mac' => 'SNX-001',
+        ]);
+
+        // Unit tersimpan tapi foto belum masuk (kiriman diulang): masih boleh.
+        [$status, $payload] = $this->validate(self::JOB_B, 'SNX-001', 'Ruang Rapat', self::ROOM_B);
+        $this->assertSame(200, $status, json_encode($payload));
+
+        DB::table('job_photos')->insert([
+            ['job_schedule_id' => self::JOB_B, 'job_schedule_unit_id' => $unitId, 'photo_type' => 'Before Work', 'photo_path' => 'b.jpg'],
+            ['job_schedule_id' => self::JOB_B, 'job_schedule_unit_id' => $unitId, 'photo_type' => 'After Work', 'photo_path' => 'a.jpg'],
+        ]);
+
+        [$status, $payload] = $this->validate(self::JOB_B, 'SNX-001', 'Ruang Rapat', self::ROOM_B);
+        $this->assertSame(409, $status);
+        $this->assertTrue($payload['already_finished']);
+    }
+
     public function test_unit_from_the_same_job_prepared_for_another_room_is_accepted(): void
     {
         $this->loginAs($this->tech1);
