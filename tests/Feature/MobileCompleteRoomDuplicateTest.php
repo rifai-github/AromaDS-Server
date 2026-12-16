@@ -211,6 +211,22 @@ class MobileCompleteRoomDuplicateTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('unit_on_walls', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('customer_id')->nullable();
+            $table->foreignId('building_id')->nullable();
+            $table->foreignId('room_id')->nullable();
+            $table->foreignId('rental_id')->nullable();
+            $table->foreignId('product_id')->nullable();
+            $table->foreignId('serial_number_id')->nullable();
+            $table->string('serial_number')->nullable();
+            $table->string('status')->nullable();
+            $table->string('room_name')->nullable();
+            $table->string('rental_name')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
         Schema::create('job_photos', function (Blueprint $table) {
             $table->id();
             $table->foreignId('job_schedule_id')->nullable();
@@ -276,6 +292,7 @@ class MobileCompleteRoomDuplicateTest extends TestCase
             'job_schedule_rooms',
             'job_schedules',
             'job_advice_rooms',
+            'unit_on_walls',
             'job_advices',
             'users',
         ] as $table) {

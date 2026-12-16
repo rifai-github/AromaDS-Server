@@ -83,6 +83,7 @@ class MobileJobListRoomAssignmentTest extends TestCase
             'rental_details',
             'rental_component_products',
             'rental_components',
+            'job_reports',
             'master_rentals',
             'contract_rooms',
             'master_rooms',
@@ -1753,6 +1754,17 @@ class MobileJobListRoomAssignmentTest extends TestCase
             $table->id();
             $table->foreignId('user_id')->nullable();
             $table->foreignId('job_schedule_id')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('job_reports', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('job_schedule_id')->nullable();
+            $table->string('pic_name')->nullable();
+            $table->string('photo_pic')->nullable();
+            $table->string('signature_file')->nullable();
+            $table->text('signature_data')->nullable();
+            $table->timestamp('completed_at')->nullable();
             $table->timestamps();
         });
 
