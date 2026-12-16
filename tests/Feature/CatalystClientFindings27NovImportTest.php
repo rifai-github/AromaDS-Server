@@ -858,6 +858,25 @@ class CatalystClientFindings27NovImportTest extends TestCase
         $this->assertSame('Lantai Dua', $manual->room_floor);
     }
 
+    public function test_same_room_name_same_floor_different_room_code_stays_two_master_rooms(): void
+    {
+        // BAL-AG/25-01/0008 (16 Des 2026): RESTROOM JUNIOR BALLROOM 021 (Female) & 022 (Male)
+        // selantai dulu jatuh ke satu master room, kontrak 9 ruangan jadi 7.
+        $this->createImportMaps();
+        $this->createRoomTables();
+        $importer = $this->importer();
+
+        $female = $importer->call('ensureMasterRoomId', 15956, 11886, 'RESTROOM JUNIOR BALLROOM', '010', '021');
+        $male = $importer->call('ensureMasterRoomId', 15956, 11886, 'RESTROOM JUNIOR BALLROOM', '010', '022');
+
+        $this->assertNotSame($female, $male);
+        $this->assertSame($female, $importer->call('ensureMasterRoomId', 15956, 11886, 'RESTROOM JUNIOR BALLROOM', '010', '021'));
+
+        // Master room buatan survey (belum dipetakan) tetap diadopsi seperti dulu.
+        DB::table('master_rooms')->insert(['id' => 30001, 'room_code' => 'SV-1', 'room_name' => 'Pantry', 'building_id' => 15956, 'room_floor' => 'LANTAI 1']);
+        $this->assertSame(30001, (int) $importer->call('ensureMasterRoomId', 15956, 11886, 'Pantry', '010', '018'));
+    }
+
     // ── 7. Kontrak aktif tampil "Expired" ───────────────────────────────────
 
     private function createQuotationSource(): void

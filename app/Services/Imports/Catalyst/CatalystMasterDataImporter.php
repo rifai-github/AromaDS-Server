@@ -3940,6 +3940,24 @@ class CatalystMasterDataImporter
         return $topMonths / 12;
     }
 
+    /** Master room ini sudah dipetakan ke ruangan Catalyst dengan kunci (lantai/RoomCode/nama) lain. */
+    private function masterRoomClaimedByOtherCatalystRoom(int $masterRoomId, string $sourceKey): bool
+    {
+        foreach ($this->runtimeMap['CATALYST_ROOM']['master_rooms'] ?? [] as $key => $id) {
+            if ((int) $id === $masterRoomId && $key !== $sourceKey) {
+                return true;
+            }
+        }
+
+        return DB::table('source_import_maps')
+            ->where('source_system', self::SOURCE_SYSTEM)
+            ->where('source_table', 'CATALYST_ROOM')
+            ->where('target_table', 'master_rooms')
+            ->where('target_id', $masterRoomId)
+            ->where('source_key', '!=', $sourceKey)
+            ->exists();
+    }
+
     protected function ensureMasterRoomId(
         ?int $buildingId,
         ?int $customerId,
@@ -3979,7 +3997,13 @@ class CatalystMasterDataImporter
             });
         }
 
-        $existing = $query->orderBy('id')->first();
+        // 16 Des 2026 (BAL-AG/25-01/0008): RESTROOM senama selantai beda RoomCode (021 Female / 022 Male)
+        // dulu jatuh ke master room yang sama. Room milik ruangan Catalyst lain tidak dipakai ulang.
+        $cleanRoomCode = $this->cleanString($roomCode);
+        $existing = $query->orderBy('id')->get()
+            ->reject(fn ($room) => $this->masterRoomClaimedByOtherCatalystRoom((int) $room->id, $sourceKey))
+            ->sortByDesc(fn ($room) => $cleanRoomCode && $this->cleanString($room->room_code ?? null) === $cleanRoomCode)
+            ->first();
         if ($existing) {
             $this->repairImportedRoomLabels((int) $existing->id, $roomType, $floorName, $floorCode);
             $this->rememberMap('CATALYST_ROOM', $sourceKey, 'master_rooms', (int) $existing->id, [
