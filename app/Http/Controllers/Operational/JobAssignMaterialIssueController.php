@@ -925,6 +925,24 @@ class JobAssignMaterialIssueController extends Controller
             });
         }
 
+        // DR 16 Des 2026: filter Contract No & Lantai. Lantai = master_rooms.room_floor dari RoomID di catatan baris.
+        if ($request->filled('contract_number')) {
+            $query->whereHas('jobAssignSchedule.jobSchedule.jobAdvice.contract', function ($q) use ($request) {
+                $q->where('contract_number', 'like', "%{$request->contract_number}%");
+            });
+        }
+
+        if ($request->filled('room_floor')) {
+            $roomIdExpr = DB::getDriverName() === 'sqlite'
+                ? "CAST(substr(notes, instr(notes, 'RoomID: ') + 8) AS INTEGER)"
+                : "CAST(SUBSTRING_INDEX(notes, 'RoomID: ', -1) AS UNSIGNED)";
+            $query->whereHas('materialIssue.items', function ($q) use ($request, $roomIdExpr) {
+                $q->where('notes', 'like', '%RoomID: %')
+                    ->whereIn(DB::raw($roomIdExpr), \App\Models\MasterRoom::query()
+                        ->where('room_floor', 'like', "%{$request->room_floor}%")->select('id'));
+            });
+        }
+
         // Filter by rental name
         if ($request->filled('rental_name')) {
             $query->whereHas('materialIssue.items', function($q) use ($request) {

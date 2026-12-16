@@ -982,10 +982,10 @@
                             </select>
                         </th>
                         <th><input type="text" class="column-filter" name="job_number" value="{{ request('job_number') }}" placeholder="Job No"></th>
-                        <th></th> <!-- Contract No -->
+                        <th><input type="text" class="column-filter" name="contract_number" value="{{ request('contract_number') }}" placeholder="Contract"></th>
                         <th><input type="date" class="column-filter" name="issue_date" value="{{ request('issue_date') }}"></th>
                         <th><input type="text" class="column-filter" name="room_name" value="{{ request('room_name') }}" placeholder="Room"></th>
-                        <th></th> <!-- Lantai -->
+                        <th><input type="text" class="column-filter" name="room_floor" value="{{ request('room_floor') }}" placeholder="Lantai"></th>
                         <th><input type="text" class="column-filter" name="rental_name" value="{{ request('rental_name') }}" placeholder="Rental"></th>
                         <th><input type="text" class="column-filter" name="material_name" value="{{ request('material_name') }}" placeholder="Material"></th>
                         <th></th> <!-- Qty -->
