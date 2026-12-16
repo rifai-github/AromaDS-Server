@@ -677,7 +677,8 @@
                                     'reference_no' => $rental->job_no ?? $invoice->contract_number ?? '-',
                                     // Training 9 Des 2026: Reference No (nomor job) bisa diklik ke Job tujuannya.
                                     'job_url' => $rental->jobSchedule ? route('operational.job-schedules.show', $rental->jobSchedule->id) : null,
-                                    // Topan 16 Des 2026: basis harga per ruangan cukup nama ruangan.
+                                    // Topan 16 Des 2026: basis harga per ruangan cukup nama ruangan (alias kecil di bawahnya).
+                                    'alias' => $line['is_room'] && $roomName ? $line['item_label'] : null,
                                     'item_name' => $line['is_room'] && $roomName ? $roomName : ($roomName ? "{$rentalName} - {$roomName}" : $rentalName),
                                     'unit_price' => $line['unit_price'],
                                     'quantity' => $line['quantity'],
@@ -714,7 +715,12 @@
                                             {{ $detail['reference_no'] }}
                                         @endif
                                     </td>
-                                    <td>{{ $detail['item_name'] }}</td>
+                                    <td>
+                                        {{ $detail['item_name'] }}
+                                        @if(!empty($detail['alias']))
+                                            <small class="text-muted d-block">Alias: {{ $detail['alias'] }}</small>
+                                        @endif
+                                    </td>
                                     <td class="text-end">{{ currency_symbol() }} {{ number_format($detail['unit_price'], 0, ',', '.') }}</td>
                                     <td class="text-center">{{ number_format($detail['quantity'], 0) }}</td>
                                     <td class="text-end fw-bold">{{ currency_symbol() }} {{ number_format($detail['total_price'], 0, ',', '.') }}</td>

@@ -6,7 +6,6 @@ use App\Models\Company;
 use App\Models\Customer;
 use App\Models\CustomerTax;
 use App\Models\Finance\Invoice;
-use App\Models\Finance\InvoiceRentalDetail;
 use App\Models\TaxFileExport;
 use App\Models\TaxSetting;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -165,7 +164,6 @@ class CoreTaxExportService
 
         $lines = [];
         foreach ($invoice->billingLines() as $line) {
-            $detail = $line['detail'];
             $quantity = $line['quantity'];
             $unitPrice = $line['unit_price'];
             $dpp = $line['total_price'] ?: ($quantity * $unitPrice);
@@ -179,7 +177,7 @@ class CoreTaxExportService
             $dppNilaiLain = $dpp * ($rate / (self::TARIF_PPN / 100));
 
             $lines[] = [
-                'name' => $line['is_room'] && filled($line['room_name']) ? $line['room_name'] : $this->buildItemName($detail),
+                'name' => $this->buildItemName($line),
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
                 'dpp' => $dpp,
@@ -458,12 +456,12 @@ class CoreTaxExportService
             ?: ($customer->address ?? '');
     }
 
-    private function buildItemName(InvoiceRentalDetail $detail): string
+    private function buildItemName(array $line): string
     {
         $parts = array_filter([
-            $detail->rental_name,
-            $detail->building_name,
-            $detail->room_name,
+            $line['item_label'],
+            $line['detail']->building_name,
+            $line['room_name'],
         ], fn ($part) => filled($part));
 
         return implode(' - ', $parts);

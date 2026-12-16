@@ -27,7 +27,7 @@ class QuotationPdfItemLabelTest extends TestCase
         $this->assertStringContainsString('MasterRental::printLabel(', $this->source('marketing/quotations/pdf'));
         $this->assertStringContainsString('$quotation->price_basis', $this->source('marketing/quotations/pdf'));
         $this->assertStringContainsString('MasterRental::printLabel(', $this->source('marketing/contracts/pdf'));
-        $this->assertStringContainsString('MasterRental::printLabel(', $this->source('finance/invoices/print_template'));
+        $this->assertStringContainsString('$invoice->billingLines()', $this->source('finance/invoices/print_template'));
     }
 
     public function test_room_basis_prints_alias_and_rental_basis_prints_original_name(): void

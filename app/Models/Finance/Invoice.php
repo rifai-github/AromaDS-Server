@@ -187,38 +187,68 @@ class Invoice extends Model
     }
 
     /**
-     * Baris rental seperti yang ditagihkan, dipakai tab Detail dan Tax File Export supaya selalu sama.
+     * Baris rental seperti yang ditagihkan, dipakai print invoice, tab Detail, dan Tax File Export supaya
+     * selalu sama.
      *
-     * Topan 16 Des 2026 (MARS-INV/26-12/0009): kontrak basis harga per RUANGAN = satu baris per ruangan
-     * (per job), qty 1, harga = jumlah semua rental di ruangan itu. Basis per rental tetap satu baris per
-     * rental. Invoice unit hilang tetap per unit karena yang ditagih unitnya, bukan ruangannya.
+     * Topan 16 Des 2026 (16.58 & 17.35): kontrak basis harga per RUANGAN = satu baris per rental alias per
+     * ruangan (per job), qty 1, harga = jumlah rental yang aliasnya sama di ruangan itu. Basis per rental
+     * tetap satu baris per rental. Invoice unit hilang tetap per unit karena yang ditagih unitnya.
      *
-     * @return Collection<int, array{detail: InvoiceRentalDetail, is_room: bool, room_name: ?string, quantity: float, unit_price: float, total_price: float}>
+     * `item_label` = nama rental untuk dokumen (MasterRental::printLabel): alias di basis ruangan, nama asli
+     * di basis rental.
+     *
+     * @return Collection<int, array{detail: InvoiceRentalDetail, is_room: bool, item_label: string, room_name: ?string, quantity: float, unit_price: float, total_price: float}>
      */
     public function billingLines(): Collection
     {
+        $details = $this->invoiceRentalDetails;
+        $isRoomBasis = $this->priceBasis() === 'room';
+        $contractRentals = $isRoomBasis && $details->isNotEmpty()
+            ? $this->resolvedContract()->contractRentals()->with('room:id,room_name')->get()
+            : collect();
+        $normalize = fn ($value) => mb_strtolower(trim((string) $value));
         $roomNameOf = fn ($detail) => $detail->room_name ?: ($detail->jobSchedule->room->room_name ?? null);
+        $labelOf = function ($detail) use ($isRoomBasis, $contractRentals, $normalize, $roomNameOf) {
+            $originalName = $detail->rental_name ?? $detail->masterRental?->rental_name;
+            if (! $isRoomBasis) {
+                return $originalName ?: '-';
+            }
+
+            // Alias dari rental kontrak yang sama, diutamakan ruangan yang sama.
+            $candidates = $contractRentals->filter(fn ($rental) => (int) $rental->master_rental_id === (int) $detail->master_rental_id
+                && filled($rental->rental_alias));
+            $roomName = $normalize($roomNameOf($detail));
+            $match = $candidates->first(fn ($rental) => $roomName !== '' && $normalize($rental->room?->room_name) === $roomName)
+                ?? $candidates->first();
+
+            return \App\Models\MasterRental::printLabel(
+                $match?->rental_alias,
+                $originalName,
+                $detail->masterRental?->rental_code,
+                'room',
+                // Habitat 9 Des 2026 15.18 (MARS-INV/26-12/0001): alias kontrak kosong -> alias master.
+                $detail->masterRental?->alias,
+            );
+        };
         $line = fn ($detail, bool $isRoom, $quantity, $unitPrice, $totalPrice) => [
             'detail' => $detail,
             'is_room' => $isRoom,
+            'item_label' => $labelOf($detail),
             'room_name' => $roomNameOf($detail),
             'quantity' => (float) $quantity,
             'unit_price' => (float) $unitPrice,
             'total_price' => (float) $totalPrice,
         ];
-        $details = $this->invoiceRentalDetails;
 
-        if ($details->isEmpty() || $this->priceBasis() !== 'room'
+        if ($details->isEmpty() || ! $isRoomBasis
             || \App\Models\LostUnitReport::whereIn('report_number', $details->pluck('job_no')->filter()->unique())->exists()) {
             return $details->toBase()->map(fn ($detail) => $line($detail, false, $detail->quantity, $detail->unit_price, $detail->total_price));
         }
 
-        $normalize = fn ($value) => mb_strtolower(trim((string) $value));
-        $contractRentals = $this->resolvedContract()->contractRentals()->with('room:id,room_name')->get();
         $used = [];
 
         return $details->toBase()
-            ->groupBy(function ($detail) use ($roomNameOf, $normalize, $contractRentals, &$used) {
+            ->groupBy(function ($detail) use ($roomNameOf, $labelOf, $normalize, $contractRentals, &$used) {
                 $roomName = $normalize($roomNameOf($detail));
                 if ($roomName === '') {
                     return 'detail-'.$detail->id;
@@ -238,7 +268,7 @@ class Invoice extends Model
                     }
                 }
 
-                return implode('|', [$detail->job_no, $detail->building_name, $room]);
+                return implode('|', [$detail->job_no, $detail->building_name, $room, $normalize($labelOf($detail))]);
             })
             ->map(function ($rows) use ($line) {
                 $total = $rows->sum(fn ($detail) => (float) $detail->total_price);

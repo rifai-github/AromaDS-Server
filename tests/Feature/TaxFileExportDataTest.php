@@ -89,6 +89,15 @@ class TaxFileExportDataTest extends TestCase
             $table->foreignId('contract_id');
             $table->foreignId('room_id')->nullable();
             $table->foreignId('master_rental_id')->nullable();
+            $table->string('rental_alias')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('master_rentals', function (Blueprint $table) {
+            $table->id();
+            $table->string('rental_code')->nullable();
+            $table->string('rental_name')->nullable();
+            $table->string('alias')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -230,7 +239,7 @@ class TaxFileExportDataTest extends TestCase
         Schema::dropIfExists('customer_tax_settings');
         Schema::dropIfExists('companies');
         Schema::dropIfExists('invoice_rental_details');
-        foreach (['contracts', 'quotations', 'contract_rentals', 'master_rooms', 'lost_unit_reports'] as $table) {
+        foreach (['contracts', 'quotations', 'contract_rentals', 'master_rentals', 'master_rooms', 'lost_unit_reports'] as $table) {
             Schema::dropIfExists($table);
         }
         Schema::dropIfExists('invoices');
@@ -439,39 +448,52 @@ class TaxFileExportDataTest extends TestCase
         }
     }
 
-    /** Topan 16 Des 2026 (MARS-INV/26-12/0009): basis harga per ruangan = satu baris per ruangan, total tetap. */
-    public function test_room_price_basis_bills_one_line_per_room(): void
+    /** Topan 16 Des 2026 17.35: basis harga per ruangan = satu baris per alias per ruangan, total tetap. */
+    public function test_room_price_basis_bills_one_line_per_alias_per_room(): void
     {
         DB::table('quotations')->insert(['id' => 1, 'price_basis' => 'room']);
         DB::table('contracts')->insert(['id' => 1, 'contract_number' => 'ADS-AG/26-07/0001', 'quotation_id' => 1]);
         DB::table('master_rooms')->insert([
-            ['id' => 1, 'room_name' => 'STORAGE III'], ['id' => 2, 'room_name' => 'Lobby'], ['id' => 3, 'room_name' => 'Lobby'],
+            ['id' => 1, 'room_name' => 'Lobby'], ['id' => 2, 'room_name' => 'Ruang Meeting'], ['id' => 3, 'room_name' => 'Toilet'], ['id' => 4, 'room_name' => 'Toilet'],
         ]);
-        DB::table('contract_rentals')->insert([
-            ['contract_id' => 1, 'room_id' => 1, 'master_rental_id' => 76], ['contract_id' => 1, 'room_id' => 1, 'master_rental_id' => 333],
-            ['contract_id' => 1, 'room_id' => 2, 'master_rental_id' => 81], ['contract_id' => 1, 'room_id' => 3, 'master_rental_id' => 81],
+        DB::table('master_rentals')->insert([
+            ['id' => 1, 'rental_code' => 'F5B2500', 'rental_name' => 'ADS F5 2500ml', 'alias' => 'Aroma Delivery Sys Svc'],
+            ['id' => 2, 'rental_code' => 'E500300', 'rental_name' => 'ADS E500 300ml', 'alias' => 'Aroma Delivery Sys Svc'],
+            ['id' => 3, 'rental_code' => 'SPOO1000', 'rental_name' => 'Shampoo 1000', 'alias' => 'PURE Shampoo Svc'],
+            ['id' => 4, 'rental_code' => 'HS7400S3L', 'rental_name' => 'Sanitizer 7400', 'alias' => 'PURE Hand Sanitizer W/DISP Svc'],
         ]);
-        $row = fn ($room, $rental, $qty, $price) => [
-            'invoice_id' => 1, 'job_no' => 'CSR-1', 'building_name' => 'Gedung AD', 'room_name' => $room, 'rental_name' => 'Rental '.$rental,
-            'master_rental_id' => $rental, 'quantity' => $qty, 'unit_price' => $price, 'total_price' => $qty * $price,
-        ];
-        DB::table('invoice_rental_details')->insert([
-            $row('STORAGE III', 76, 2, 250), $row('STORAGE III', 333, 1, 200), $row('Lobby', 81, 1, 100), $row('Lobby', 81, 1, 100),
-        ]);
-        $lines = fn () => Invoice::find(1)->billingLines()->map(fn ($l) => [$l['is_room'], $l['room_name'], $l['quantity'], $l['total_price']])->all();
+        // [ruangan, rental, qty, harga satuan]; alias di kontrak = kode rental (import Catalyst) -> pakai alias master.
+        $rows = [[1, 1, 1, 100], [1, 2, 2, 100], [1, 3, 1, 300], [1, 4, 1, 400], [2, 3, 1, 500], [3, 4, 1, 600], [4, 4, 1, 600]];
+        $rooms = DB::table('master_rooms')->pluck('room_name', 'id');
+        $rentals = DB::table('master_rentals')->get()->keyBy('id');
+        foreach ($rows as [$room, $rental, $qty, $price]) {
+            DB::table('contract_rentals')->insert(['contract_id' => 1, 'room_id' => $room, 'master_rental_id' => $rental, 'rental_alias' => $rentals[$rental]->rental_code]);
+            DB::table('invoice_rental_details')->insert([
+                'invoice_id' => 1, 'job_no' => 'CSR-1', 'building_name' => 'Gedung AD', 'room_name' => $rooms[$room], 'rental_name' => $rentals[$rental]->rental_name,
+                'master_rental_id' => $rental, 'quantity' => $qty, 'unit_price' => $price, 'total_price' => $qty * $price,
+            ]);
+        }
+        $lines = fn () => Invoice::find(1)->billingLines()->map(fn ($l) => [$l['item_label'], $l['room_name'], $l['quantity'], $l['total_price']])->all();
 
-        // Dua Lobby di ruangan berbeda (beda lantai) tetap dua baris.
-        $this->assertSame([[true, 'STORAGE III', 1.0, 700.0], [true, 'Lobby', 1.0, 100.0], [true, 'Lobby', 1.0, 100.0]], $lines());
+        // Tabel bawah di foto Topan; dua Toilet di ruangan berbeda (beda lantai) tetap dua baris.
+        $this->assertSame([
+            ['Aroma Delivery Sys Svc', 'Lobby', 1.0, 300.0],
+            ['PURE Shampoo Svc', 'Lobby', 1.0, 300.0],
+            ['PURE Hand Sanitizer W/DISP Svc', 'Lobby', 1.0, 400.0],
+            ['PURE Shampoo Svc', 'Ruang Meeting', 1.0, 500.0],
+            ['PURE Hand Sanitizer W/DISP Svc', 'Toilet', 1.0, 600.0],
+            ['PURE Hand Sanitizer W/DISP Svc', 'Toilet', 1.0, 600.0],
+        ], $lines());
 
         // Tagihan unit hilang tetap per unit.
         DB::table('lost_unit_reports')->insert(['report_number' => 'CSR-1']);
-        $this->assertCount(4, $lines());
+        $this->assertCount(7, $lines());
         DB::table('lost_unit_reports')->delete();
 
-        // Basis rental di kontrak menang atas SQ: tetap per rental.
+        // Basis rental di kontrak menang atas SQ: tetap per rental dengan nama asli.
         DB::table('contracts')->update(['price_basis' => 'rental']);
-        $this->assertSame([false, 'STORAGE III', 2.0, 500.0], $lines()[0]);
-        $this->assertCount(4, $lines());
+        $this->assertSame(['ADS E500 300ml', 'Lobby', 2.0, 200.0], $lines()[1]);
+        $this->assertCount(7, $lines());
         DB::table('contracts')->update(['price_basis' => null]);
 
         // Tax File Export mengikuti baris yang sama.
@@ -481,9 +503,8 @@ class TaxFileExportDataTest extends TestCase
         try {
             $book = (new XlsxReader)->load($fullPath);
             $cells = collect($book->getSheetByName('DetailFaktur')->toArray())->flatten()->filter()->map(fn ($v) => (string) $v);
-            $this->assertTrue($cells->contains('STORAGE III'));
-            $this->assertFalse($cells->contains(fn ($v) => str_contains($v, 'Rental 76')));
-            $this->assertTrue($cells->contains(fn ($v) => (float) str_replace(',', '', $v) === 700.0));
+            $this->assertSame(1, $cells->filter(fn ($v) => $v === 'Aroma Delivery Sys Svc - Gedung AD - Lobby')->count());
+            $this->assertFalse($cells->contains(fn ($v) => str_contains($v, 'ADS F5')));
             $book->disconnectWorksheets();
         } finally {
             @unlink($fullPath);

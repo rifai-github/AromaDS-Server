@@ -590,43 +590,12 @@ if (file_exists($sealPath)) {
         $qrFooterSrc = $qrPng($companyWebsite !== '' ? $companyWebsite : 'https://www.adsscent.com', 56);
 
         /* ===== Group rental rows by building ===== */
-        $rentalGroups = $invoice->invoiceRentalDetails->groupBy(fn($d) => trim((string) ($d->building_name ?? '')));
+        $billingLines = $invoice->billingLines();
+        $rentalGroups = $billingLines->groupBy(fn($line) => trim((string) ($line['detail']->building_name ?? '')));
         $displayedRentalNames = $invoice->invoiceRentalDetails->pluck('rental_name')->filter()->toArray();
 
-        /* ===== Kolom Item (aturan klien 3 Des 2026, Pak Hengky) =====
-         * Kontrak basis harga per RUANGAN: Item dicetak pakai rental alias dari kontrak (rental
-         * yang sama, diutamakan ruangan yang sama). Basis per RENTAL / kosong: nama rental asli
-         * seperti sebelumnya. Lihat MasterRental::printLabel. */
-        $invoiceContract = $invoice->resolvedContract();
-        $invoicePriceBasis = strtolower(trim((string) ($invoiceContract
-            ? ($invoiceContract->price_basis ?: ($invoiceContract->quotation->price_basis ?? ''))
-            : '')));
-        $invoiceContractRentals = $invoicePriceBasis === 'room' && $invoiceContract
-            ? $invoiceContract->contractRentals()->with(['masterRental:id,rental_code,rental_name', 'room:id,room_name'])->get()
-            : collect();
-        $invoiceItemLabelOf = function ($rental) use ($invoicePriceBasis, $invoiceContractRentals) {
-            $originalName = $rental->rental_name ?? ($rental->masterRental->rental_name ?? null);
-            if ($invoicePriceBasis !== 'room') {
-                return $originalName ?: '-';
-            }
-
-            $roomName = mb_strtolower(trim((string) ($rental->room_name ?: ($rental->jobSchedule->room->room_name ?? ''))));
-            $candidates = $invoiceContractRentals
-                ->where('master_rental_id', $rental->master_rental_id)
-                ->filter(fn ($contractRental) => filled($contractRental->rental_alias));
-            $match = $candidates->first(fn ($contractRental) => $roomName !== ''
-                    && mb_strtolower(trim((string) ($contractRental->room->room_name ?? ''))) === $roomName)
-                ?? $candidates->first();
-
-            return \App\Models\MasterRental::printLabel(
-                $match?->rental_alias,
-                $originalName,
-                $rental->masterRental->rental_code ?? null,
-                'room',
-                // Habitat 9 Des 2026 15.18 (MARS-INV/26-12/0001): alias kontrak kosong -> alias master.
-                $rental->masterRental->alias ?? null,
-            );
-        };
+        /* Kolom Item & penggabungan per alias + ruangan: lihat Invoice::billingLines(). */
+        $invoicePriceBasis = $invoice->priceBasis();
 
         /* ===== Bottom-pin spacer height =====
          * Pushes totals/payment/footer to the bottom of the page on short invoices.
@@ -635,7 +604,7 @@ if (file_exists($sealPath)) {
          * Page content area ≈ 1063px (A4 @96dpi minus 30px top/bottom margins).
          */
         $buildingGroupCount = $rentalGroups->filter(fn ($g, $name) => trim((string) $name) !== '')->count();
-        $itemRowCount = $invoice->invoiceRentalDetails->count()
+        $itemRowCount = $billingLines->count()
             + $invoice->invoiceDetails->filter(fn ($i) => !in_array($i->description, $displayedRentalNames) && $i->description)->count();
         $extraTotalsRowCount = ($invoice->discount_amount > 0 ? 1 : 0) + ($showTaxRow ? 1 : 0);
         $estimatedContentHeight = 215 // letterhead + bill-to/meta block
@@ -749,16 +718,16 @@ if (file_exists($sealPath)) {
                         <td colspan="{{ $invoicePriceBasis === 'room' ? 4 : 5 }}">{{ $buildingName }}</td>
                     </tr>
                 @endif
-                @foreach ($rentals as $rental)
+                @foreach ($rentals as $line)
                     <tr>
-                        <td>{{ $rental->job_no ?: '-' }}</td>
-                        <td>{{ $invoiceItemLabelOf($rental) }}</td>
-                        <td>{{ $rental->room_name ?: $rental->jobSchedule->room->room_name ?? '-' }}</td>
+                        <td>{{ $line['detail']->job_no ?: '-' }}</td>
+                        <td>{{ $line['item_label'] }}</td>
+                        <td>{{ $line['room_name'] ?? '-' }}</td>
                         @if ($invoicePriceBasis !== 'room')
-                        <td class="center">{{ number_format($rental->quantity, 0) }}</td>
+                        <td class="center">{{ number_format($line['quantity'], 0) }}</td>
                         @endif
-                        <td class="right">{{ number_format($rental->unit_price, 0) }}</td>
-                        <td class="right">{{ number_format($rental->total_price, 0) }}</td>
+                        <td class="right">{{ number_format($line['unit_price'], 0) }}</td>
+                        <td class="right">{{ number_format($line['total_price'], 0) }}</td>
                     </tr>
                 @endforeach
             @empty
