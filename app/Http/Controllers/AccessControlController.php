@@ -124,13 +124,15 @@ class AccessControlController extends Controller
      */
     public function setAccessLevel(Request $request, User $user)
     {
-        // Handle multiple access levels from form
-        if ($request->has('access_levels') && is_array($request->access_levels)) {
+        // Handle multiple access levels from form. Pak Hengky 16 Des 2026: semua baris dihapus ->
+        // form tak mengirim access_levels sama sekali, dulu jatuh ke validasi lama "access type
+        // field is required". Penanda access_levels_submitted = daftar dikirim (boleh kosong).
+        if ($request->boolean('access_levels_submitted') || is_array($request->access_levels)) {
             // Delete all existing access levels for this user first
             UserAccessLevel::where('user_id', $user->id)->delete();
 
             // Create new access levels from form
-            foreach ($request->access_levels as $accessLevelData) {
+            foreach ($request->input('access_levels', []) as $accessLevelData) {
                 if (empty($accessLevelData['access_type'])) {
                     continue; // Skip if no access type
                 }

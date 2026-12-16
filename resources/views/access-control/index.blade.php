@@ -764,6 +764,7 @@ $(document).ready(function() {
         
         var formData = new FormData();
         formData.append('_token', $('meta[name="csrf-token"]').attr('content'));
+        formData.append('access_levels_submitted', '1');
         
         accessLevels.forEach(function(level, index) {
             formData.append(`access_levels[${index}][access_type]`, level.access_type);
