@@ -2253,6 +2253,17 @@ class InvoiceGenerationService
         foreach ($buckets as $bucket) {
             $previousInvoices = $this->periodInvoices($contract, $previousLabel, $bucket['billing_group'], $bucket['scoped']);
             if ($previousInvoices->isEmpty()) {
+                // Topan 16 Des 2026 (MARS-CA/26-12/0001): rantai TOP sudah berjalan di ERP (ada
+                // invoice periode lebih awal) tapi periode sebelumnya masih menunggu tanggal TOP-nya.
+                // Periode ini ikut menunggu - dulu jatuh ke logika lama dan periode 3 terbit 15 Des
+                // sebelum periode 2.
+                for ($earlier = $periodNumber - 2; $earlier >= 1; $earlier--) {
+                    if ($this->periodInvoices($contract, 'Period '.$earlier, $bucket['billing_group'], $bucket['scoped'])->isNotEmpty()) {
+                        $anyAnchor = true;
+                        break;
+                    }
+                }
+
                 continue;
             }
             $anyAnchor = true;

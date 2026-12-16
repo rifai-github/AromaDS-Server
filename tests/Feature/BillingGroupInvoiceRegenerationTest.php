@@ -3061,6 +3061,50 @@ class BillingGroupInvoiceRegenerationTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_rule_27_nov_later_period_waits_while_the_previous_period_awaits_its_top_date(): void
+    {
+        // Topan 16 Des 2026 (MARS-CA/26-12/0001): service periode 3 selesai lebih dulu - invoice
+        // periode 3 tidak boleh terbit sebelum periode 2.
+        Carbon::setTestNow('2026-06-22');
+        [$contract, , $jobAdviceId] = $this->makeClientRuleContract('After Service', [
+            'A' => ['building' => 1, 'status' => 'done_job', 'ba' => '2026-06-21'],
+        ]);
+        $service = $this->makeCountingInvoiceService();
+        $service->attemptAutoInvoiceForContract($contract->id);
+
+        $periodThree = JobSchedule::create([
+            'job_number' => 'JKT-CSR/A-3',
+            'type' => 'service_routine',
+            'status' => 'done_job',
+            'ba_date' => '2026-06-25',
+            'job_advice_id' => $jobAdviceId,
+            'building_id' => 9501,
+            'room_id' => 9511,
+            'period' => 3,
+            'service_frequency' => 1,
+            'schedule_date' => '2026-08-21',
+        ]);
+        DB::table('job_schedule_rooms')->insert([
+            'job_schedule_id' => $periodThree->id,
+            'job_advice_room_id' => 9551,
+            'room_id' => 9511,
+            'room_name' => 'Ruang-A',
+            'status' => 'completed',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        Carbon::setTestNow('2026-06-25');
+        $service->attemptAutoInvoiceForContract($contract->id);
+        $this->assertSame(0, LegacyInvoice::where('contract_id', $contract->id)->where('period_invoice', 'Period 3')->count());
+
+        Carbon::setTestNow('2026-07-21');
+        $service->attemptAutoInvoiceForContract($contract->id);
+        $this->assertSame(1, LegacyInvoice::where('contract_id', $contract->id)->where('period_invoice', 'Period 2')->count());
+        $this->assertSame(0, LegacyInvoice::where('contract_id', $contract->id)->where('period_invoice', 'Period 3')->count());
+        Carbon::setTestNow();
+    }
+
     public function test_rule_27_nov_after_service_late_service_moves_the_invoice_date(): void
     {
         Carbon::setTestNow('2026-06-22');
