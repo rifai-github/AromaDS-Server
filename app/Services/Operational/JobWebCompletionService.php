@@ -1303,13 +1303,33 @@ class JobWebCompletionService
         string $description,
         ?int $userId
     ): void {
+        $paths = [];
         foreach ($files as $photo) {
-            if (! $photo instanceof UploadedFile || ! $photo->isValid()) {
-                continue;
+            if ($photo instanceof UploadedFile && $photo->isValid()) {
+                $paths[] = $this->storeFile($photo, $filenameSuffix);
             }
+        }
+        if ($paths === []) {
+            return;
+        }
 
-            $path = $this->storeFile($photo, $filenameSuffix);
-            $this->syncJobPhotoRecord($jobSchedule->id, $photoType, $path, $description, $jobScheduleRoom->id, $userId);
+        // Topan 16 Des 2026: web bisa kirim beberapa foto per tipe (dulu tiap file menimpa baris
+        // yang sama, tersisa 1). Sama dengan APK: foto pertama upsert, foto lama lain diganti, sisanya baris baru.
+        $this->syncJobPhotoRecord($jobSchedule->id, $photoType, $paths[0], $description, $jobScheduleRoom->id, $userId);
+        JobPhoto::where('job_schedule_id', $jobSchedule->id)
+            ->where('photo_type', $photoType)
+            ->where('job_schedule_room_id', $jobScheduleRoom->id)
+            ->where('photo_path', '!=', $paths[0])
+            ->delete();
+        foreach (array_slice($paths, 1) as $path) {
+            JobPhoto::create([
+                'job_schedule_id' => $jobSchedule->id,
+                'job_schedule_room_id' => $jobScheduleRoom->id,
+                'photo_path' => $path,
+                'photo_type' => $photoType,
+                'description' => $description,
+                'uploaded_by' => $userId,
+            ]);
         }
     }
 

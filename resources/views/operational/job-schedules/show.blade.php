@@ -2366,15 +2366,17 @@
                     <div id="roomDoneUnits" class="mb-3"></div>
                     <div id="roomDoneDeviceSettings"></div>
                     <h6 class="fw-bold mt-2" style="color:#1e3a8a;">Foto Dokumentasi</h6>
-                    <p class="text-muted small mb-2">Di tablet/HP, tombol unggah otomatis menawarkan kamera.</p>
+                    <p class="text-muted small mb-2">Di tablet/HP, tombol unggah otomatis menawarkan kamera. Bisa lebih dari 1 foto: pilih / ambil foto lagi untuk menambah.</p>
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label class="form-label fw-bold">Foto Before Work <span class="text-danger">*</span></label>
-                            <input type="file" id="roomDoneBeforePhotos" class="form-control" accept="image/*" capture="environment" multiple>
+                            <label class="form-label fw-bold">Foto Before Work <span class="text-danger">*</span> <span class="text-muted fw-normal small" id="roomDoneBeforeCount"></span></label>
+                            <input type="file" id="roomDoneBeforePhotos" class="form-control" accept="image/*" capture="environment" multiple onchange="addRoomDonePhotos('before', this)">
+                            <div id="roomDoneBeforePreview" class="mt-2"></div>
                         </div>
                         <div class="col-md-6 mb-3">
-                            <label class="form-label fw-bold">Foto After Work <span class="text-danger">*</span></label>
-                            <input type="file" id="roomDoneAfterPhotos" class="form-control" accept="image/*" capture="environment" multiple>
+                            <label class="form-label fw-bold">Foto After Work <span class="text-danger">*</span> <span class="text-muted fw-normal small" id="roomDoneAfterCount"></span></label>
+                            <input type="file" id="roomDoneAfterPhotos" class="form-control" accept="image/*" capture="environment" multiple onchange="addRoomDonePhotos('after', this)">
+                            <div id="roomDoneAfterPreview" class="mt-2"></div>
                         </div>
                     </div>
                     <div class="mb-2">
@@ -2831,13 +2833,69 @@ function confirmUndoneJob(event) {
  */
 const DEVICE_DAY_LABELS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']; // 1=Mon .. 7=Sun
 
-function deviceSettingsFieldsHtml(prefix) {
+// Topan 16 Des 2026: jadwal aroma bisa lebih dari satu (sama dengan Add Time di APK).
+let deviceScheduleSeq = 0;
+
+function deviceScheduleBlockHtml(prefix) {
+    const id = prefix + 'S' + (++deviceScheduleSeq);
     const days = DEVICE_DAY_LABELS.map((label, i) => `
         <div class="form-check form-check-inline">
-            <input class="form-check-input" type="checkbox" id="${prefix}Day${i + 1}" value="${i + 1}" ${i < 5 ? 'checked' : ''}>
-            <label class="form-check-label" for="${prefix}Day${i + 1}">${label}</label>
+            <input class="form-check-input" type="checkbox" id="${id}Day${i + 1}" value="${i + 1}" ${i < 5 ? 'checked' : ''}>
+            <label class="form-check-label" for="${id}Day${i + 1}">${label}</label>
         </div>`).join('');
 
+    return `
+        <div class="device-schedule border rounded p-2 mb-2" data-id="${id}">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="fw-bold small device-schedule-title">Jadwal Aroma</span>
+                <button type="button" class="btn btn-sm btn-outline-danger" title="Hapus jadwal"
+                        onclick="removeDeviceSchedule(this, '${prefix}')"><i class="fas fa-trash"></i></button>
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-bold d-block">Hari Kerja</label>
+                ${days}
+            </div>
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Jam On</label>
+                    <input type="time" class="form-control" id="${id}OnTime" value="08:00">
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Jam Off</label>
+                    <input type="time" class="form-control" id="${id}OffTime" value="18:00">
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Gear (1-100)</label>
+                    <input type="number" min="1" max="100" class="form-control" id="${id}Gear" value="50">
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Work Time (menit)</label>
+                    <input type="number" min="0" class="form-control" id="${id}WorkTime" value="60">
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Pause Time (menit)</label>
+                    <input type="number" min="0" class="form-control" id="${id}PauseTime" value="30">
+                </div>
+            </div>
+        </div>`;
+}
+
+function renumberDeviceSchedules(prefix) {
+    document.querySelectorAll(`#${prefix}ScheduleList .device-schedule-title`)
+        .forEach((el, i) => { el.textContent = 'Jadwal Aroma ' + (i + 1); });
+}
+
+function addDeviceSchedule(prefix) {
+    document.getElementById(prefix + 'ScheduleList').insertAdjacentHTML('beforeend', deviceScheduleBlockHtml(prefix));
+    renumberDeviceSchedules(prefix);
+}
+
+function removeDeviceSchedule(btn, prefix) {
+    btn.closest('.device-schedule').remove();
+    renumberDeviceSchedules(prefix);
+}
+
+function deviceSettingsFieldsHtml(prefix) {
     return `
         <h6 class="fw-bold mt-2" style="color:#1e3a8a;">Isi Ulang</h6>
         <div class="row">
@@ -2850,20 +2908,6 @@ function deviceSettingsFieldsHtml(prefix) {
                     <option value=">10">&gt;10%</option>
                     <option value="50">50%</option>
                     <option value="100">100%</option>
-                </select>
-            </div>
-            <div class="col-md-4 mb-3">
-                <label class="form-label fw-bold">Run Time (detik)</label>
-                <input type="number" min="0" class="form-control" id="${prefix}Run" value="0">
-            </div>
-            <div class="col-md-4 mb-3">
-                <label class="form-label fw-bold">Suspend Time (detik)</label>
-                <input type="number" min="0" class="form-control" id="${prefix}Suspend" value="0">
-            </div>
-            <div class="col-md-4 mb-3">
-                <label class="form-label fw-bold">Fan Level</label>
-                <select class="form-select" id="${prefix}Fan">
-                    ${[0, 1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === 1 ? 'selected' : ''}>Level ${n}</option>`).join('')}
                 </select>
             </div>
             <div class="col-md-4 mb-3 d-flex align-items-end">
@@ -2880,71 +2924,59 @@ function deviceSettingsFieldsHtml(prefix) {
             <label class="form-check-label" for="${prefix}ScheduleOn">Catat jadwal aroma</label>
         </div>
         <div id="${prefix}ScheduleFields">
-            <div class="mb-3">
-                <label class="form-label fw-bold d-block">Hari Kerja</label>
-                ${days}
-            </div>
-            <div class="row">
-                <div class="col-md-4 mb-3">
-                    <label class="form-label fw-bold">Jam On</label>
-                    <input type="time" class="form-control" id="${prefix}OnTime" value="08:00">
-                </div>
-                <div class="col-md-4 mb-3">
-                    <label class="form-label fw-bold">Jam Off</label>
-                    <input type="time" class="form-control" id="${prefix}OffTime" value="18:00">
-                </div>
-                <div class="col-md-4 mb-3">
-                    <label class="form-label fw-bold">Gear (1-100)</label>
-                    <input type="number" min="1" max="100" class="form-control" id="${prefix}Gear" value="50">
-                </div>
-                <div class="col-md-4 mb-3">
-                    <label class="form-label fw-bold">Work Time (menit)</label>
-                    <input type="number" min="0" class="form-control" id="${prefix}WorkTime" value="60">
-                </div>
-                <div class="col-md-4 mb-3">
-                    <label class="form-label fw-bold">Pause Time (menit)</label>
-                    <input type="number" min="0" class="form-control" id="${prefix}PauseTime" value="30">
-                </div>
-            </div>
+            <div id="${prefix}ScheduleList">${deviceScheduleBlockHtml(prefix).replace('device-schedule-title">Jadwal Aroma<', 'device-schedule-title">Jadwal Aroma 1<')}</div>
+            <button type="button" class="btn btn-sm btn-outline-primary mb-3" onclick="addDeviceSchedule('${prefix}')">
+                <i class="fas fa-plus"></i> Tambah Jadwal
+            </button>
         </div>`;
 }
 
 /** Returns {snapshot} or {error}. */
 function readDeviceSnapshot(prefix) {
     const val = (id) => (document.getElementById(prefix + id) || {}).value;
+    const val2 = (blockId, field) => (document.getElementById(blockId + field) || {}).value;
     const snapshot = {};
 
     const liquid = val('Liquid');
     if (liquid !== undefined && liquid !== '') {
         snapshot.liquidLevel = liquid;
-        snapshot.run = parseInt(val('Run'), 10) || 0;
-        snapshot.suspend = parseInt(val('Suspend'), 10) || 0;
-        snapshot.fanLevel = parseInt(val('Fan'), 10) || 0;
+        // Run/Suspend/Fan Level dihapus dari form (Topan 16 Des 2026); dikirim 0 seperti APK.
+        snapshot.run = 0;
+        snapshot.suspend = 0;
+        snapshot.fanLevel = 0;
         snapshot.status = document.getElementById(prefix + 'Power').checked ? 1 : 0;
     }
 
     const scheduleOn = document.getElementById(prefix + 'ScheduleOn');
     if (scheduleOn && scheduleOn.checked) {
-        const days = [];
-        for (let d = 1; d <= 7; d++) {
-            if (document.getElementById(prefix + 'Day' + d).checked) days.push(d);
+        const blocks = Array.from(document.querySelectorAll(`#${prefix}ScheduleList .device-schedule`));
+        if (blocks.length === 0) {
+            return { error: 'Tambah minimal satu jadwal aroma, atau matikan "Catat jadwal aroma".' };
         }
-        if (days.length === 0) {
-            return { error: 'Pilih minimal satu hari kerja untuk jadwal aroma, atau matikan "Catat jadwal aroma".' };
+        snapshot.schedule = [];
+        for (const [index, block] of blocks.entries()) {
+            const id = block.dataset.id;
+            const days = [];
+            for (let d = 1; d <= 7; d++) {
+                if (document.getElementById(id + 'Day' + d).checked) days.push(d);
+            }
+            if (days.length === 0) {
+                return { error: `Jadwal Aroma ${index + 1}: pilih minimal satu hari kerja.` };
+            }
+            const workTime = parseInt(val2(id, 'WorkTime'), 10);
+            const pauseTime = parseInt(val2(id, 'PauseTime'), 10);
+            if (isNaN(workTime) || isNaN(pauseTime)) {
+                return { error: `Jadwal Aroma ${index + 1}: work time dan pause time harus berupa angka.` };
+            }
+            snapshot.schedule.push({
+                days: days,
+                startTime: val2(id, 'OnTime'),
+                endTime: val2(id, 'OffTime'),
+                workTimeMinutes: workTime,
+                pauseTimeMinutes: pauseTime,
+                gear: Math.min(100, Math.max(1, parseInt(val2(id, 'Gear'), 10) || 50)),
+            });
         }
-        const workTime = parseInt(val('WorkTime'), 10);
-        const pauseTime = parseInt(val('PauseTime'), 10);
-        if (isNaN(workTime) || isNaN(pauseTime)) {
-            return { error: 'Work time dan pause time harus berupa angka.' };
-        }
-        snapshot.schedule = [{
-            days: days,
-            startTime: val('OnTime'),
-            endTime: val('OffTime'),
-            workTimeMinutes: workTime,
-            pauseTimeMinutes: pauseTime,
-            gear: Math.min(100, Math.max(1, parseInt(val('Gear'), 10) || 50)),
-        }];
     }
 
     return { snapshot };
@@ -3014,6 +3046,34 @@ function escapeHtmlAttr(value) {
     return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// Topan 16 Des 2026: foto Before/After bisa lebih dari 1 - tiap pilih/ambil foto menambah, bukan mengganti.
+const roomDonePhotoFiles = { before: [], after: [] };
+
+function addRoomDonePhotos(kind, input) {
+    roomDonePhotoFiles[kind].push(...Array.from(input.files));
+    input.value = '';
+    renderRoomDonePhotos(kind);
+}
+
+function removeRoomDonePhoto(kind, index) {
+    roomDonePhotoFiles[kind].splice(index, 1);
+    renderRoomDonePhotos(kind);
+}
+
+function renderRoomDonePhotos(kind) {
+    const name = kind === 'before' ? 'Before' : 'After';
+    const files = roomDonePhotoFiles[kind];
+    const preview = document.getElementById('roomDone' + name + 'Preview');
+    preview.querySelectorAll('img').forEach(img => URL.revokeObjectURL(img.src));
+    preview.innerHTML = files.map((file, i) => `
+        <div class="position-relative d-inline-block me-2 mb-2">
+            <img src="${URL.createObjectURL(file)}" class="rounded border" style="width:72px;height:72px;object-fit:cover;" alt="${name} ${i + 1}">
+            <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 py-0 px-1" style="line-height:1.2;"
+                    title="Hapus foto" onclick="removeRoomDonePhoto('${kind}', ${i})">&times;</button>
+        </div>`).join('');
+    document.getElementById('roomDone' + name + 'Count').textContent = files.length ? `(${files.length} foto)` : '';
+}
+
 function completeRoomManual(roomId) {
     const btn = event.currentTarget;
     roomDoneState = { roomId, btn, context: null };
@@ -3024,6 +3084,10 @@ function completeRoomManual(roomId) {
     document.getElementById('roomDoneSubmitBtn').disabled = true;
     document.getElementById('roomDoneBeforePhotos').value = '';
     document.getElementById('roomDoneAfterPhotos').value = '';
+    roomDonePhotoFiles.before = [];
+    roomDonePhotoFiles.after = [];
+    renderRoomDonePhotos('before');
+    renderRoomDonePhotos('after');
     document.getElementById('roomDoneNotes').value = '';
 
     const modalEl = document.getElementById('roomDoneModal');
@@ -3164,8 +3228,8 @@ function submitRoomDone() {
         fd.append('device_snapshot', JSON.stringify(device.snapshot));
     }
 
-    const before = document.getElementById('roomDoneBeforePhotos').files;
-    const after = document.getElementById('roomDoneAfterPhotos').files;
+    const before = roomDonePhotoFiles.before;
+    const after = roomDonePhotoFiles.after;
     for (let i = 0; i < before.length; i++) fd.append('before_photos[]', before[i]);
     for (let i = 0; i < after.length; i++) fd.append('after_photos[]', after[i]);
     const notes = document.getElementById('roomDoneNotes').value;
