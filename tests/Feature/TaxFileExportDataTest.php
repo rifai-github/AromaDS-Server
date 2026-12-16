@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Finance\TaxFileExportController;
+use App\Models\Finance\Invoice;
 use App\Models\TaxFileExport;
 use App\Services\Finance\CoreTaxExportService;
 use Illuminate\Database\Schema\Blueprint;
@@ -68,9 +69,47 @@ class TaxFileExportDataTest extends TestCase
             $table->softDeletes();
         });
 
+        Schema::create('contracts', function (Blueprint $table) {
+            $table->id();
+            $table->string('contract_number')->nullable();
+            $table->foreignId('quotation_id')->nullable();
+            $table->foreignId('branch_id')->nullable();
+            $table->string('price_basis')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('quotations', function (Blueprint $table) {
+            $table->id();
+            $table->string('price_basis')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('contract_rentals', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('contract_id');
+            $table->foreignId('room_id')->nullable();
+            $table->foreignId('master_rental_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('master_rooms', function (Blueprint $table) {
+            $table->id();
+            $table->string('room_name')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('lost_unit_reports', function (Blueprint $table) {
+            $table->id();
+            $table->string('report_number')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
         Schema::create('invoice_rental_details', function (Blueprint $table) {
             $table->id();
             $table->foreignId('invoice_id');
+            $table->foreignId('master_rental_id')->nullable();
+            $table->string('job_no')->nullable();
             $table->string('rental_name')->nullable();
             $table->string('building_name')->nullable();
             $table->string('room_name')->nullable();
@@ -191,6 +230,9 @@ class TaxFileExportDataTest extends TestCase
         Schema::dropIfExists('customer_tax_settings');
         Schema::dropIfExists('companies');
         Schema::dropIfExists('invoice_rental_details');
+        foreach (['contracts', 'quotations', 'contract_rentals', 'master_rooms', 'lost_unit_reports'] as $table) {
+            Schema::dropIfExists($table);
+        }
         Schema::dropIfExists('invoices');
         Schema::dropIfExists('customers');
 
@@ -359,6 +401,89 @@ class TaxFileExportDataTest extends TestCase
             $this->assertSame('PT Approved Customer', $legacy->getCell('I4')->getValue());
             $this->assertSame('Jl. Pajak Customer No. 9', $legacy->getCell('J4')->getValue());
 
+            $book->disconnectWorksheets();
+        } finally {
+            @unlink($fullPath);
+        }
+    }
+
+    /** Topan 16 Des 2026: snapshot invoice sudah NPWP + NITKU, jangan tempel NITKU dua kali. */
+    public function test_buyer_tku_does_not_repeat_nitku_already_in_the_invoice_number(): void
+    {
+        $this->seedSellerAndLines();
+        DB::table('customer_tax_settings')->insert([
+            ['id' => 1, 'customer_id' => 1, 'tax_number' => '0002026088072026', 'nitku' => '000003', 'is_active' => true],
+            ['id' => 2, 'customer_id' => 1, 'tax_number' => '0999999999999999', 'nitku' => '000009', 'is_active' => true],
+        ]);
+
+        // nomor di invoice => [NPWP Pembeli, ID TKU Pembeli]
+        $cases = [
+            '0002026088072026000001' => ['0002026088072026', '0002026088072026000001'],
+            '012345678901234000001' => ['012345678901234', '012345678901234000001'],
+            '0002026088072026' => ['0002026088072026', '0002026088072026000003'],
+        ];
+
+        foreach ($cases as $number => [$npwp, $tku]) {
+            DB::table('invoices')->where('id', 1)->update(['npwp_number' => (string) $number, 'is_tax_exported' => false]);
+            $result = app(CoreTaxExportService::class)->generate($this->newExport('TFE-TEST-TKU-'.$number));
+            $fullPath = public_path('uploads/'.$result['file_path']);
+
+            try {
+                $book = (new XlsxReader)->load($fullPath);
+                $this->assertSame($npwp, $book->getSheetByName('Faktur')->getCell('J4')->getValue());
+                $this->assertSame($tku, $book->getSheetByName('Faktur')->getCell('Q4')->getValue());
+                $book->disconnectWorksheets();
+            } finally {
+                @unlink($fullPath);
+            }
+        }
+    }
+
+    /** Topan 16 Des 2026 (MARS-INV/26-12/0009): basis harga per ruangan = satu baris per ruangan, total tetap. */
+    public function test_room_price_basis_bills_one_line_per_room(): void
+    {
+        DB::table('quotations')->insert(['id' => 1, 'price_basis' => 'room']);
+        DB::table('contracts')->insert(['id' => 1, 'contract_number' => 'ADS-AG/26-07/0001', 'quotation_id' => 1]);
+        DB::table('master_rooms')->insert([
+            ['id' => 1, 'room_name' => 'STORAGE III'], ['id' => 2, 'room_name' => 'Lobby'], ['id' => 3, 'room_name' => 'Lobby'],
+        ]);
+        DB::table('contract_rentals')->insert([
+            ['contract_id' => 1, 'room_id' => 1, 'master_rental_id' => 76], ['contract_id' => 1, 'room_id' => 1, 'master_rental_id' => 333],
+            ['contract_id' => 1, 'room_id' => 2, 'master_rental_id' => 81], ['contract_id' => 1, 'room_id' => 3, 'master_rental_id' => 81],
+        ]);
+        $row = fn ($room, $rental, $qty, $price) => [
+            'invoice_id' => 1, 'job_no' => 'CSR-1', 'building_name' => 'Gedung AD', 'room_name' => $room, 'rental_name' => 'Rental '.$rental,
+            'master_rental_id' => $rental, 'quantity' => $qty, 'unit_price' => $price, 'total_price' => $qty * $price,
+        ];
+        DB::table('invoice_rental_details')->insert([
+            $row('STORAGE III', 76, 2, 250), $row('STORAGE III', 333, 1, 200), $row('Lobby', 81, 1, 100), $row('Lobby', 81, 1, 100),
+        ]);
+        $lines = fn () => Invoice::find(1)->billingLines()->map(fn ($l) => [$l['is_room'], $l['room_name'], $l['quantity'], $l['total_price']])->all();
+
+        // Dua Lobby di ruangan berbeda (beda lantai) tetap dua baris.
+        $this->assertSame([[true, 'STORAGE III', 1.0, 700.0], [true, 'Lobby', 1.0, 100.0], [true, 'Lobby', 1.0, 100.0]], $lines());
+
+        // Tagihan unit hilang tetap per unit.
+        DB::table('lost_unit_reports')->insert(['report_number' => 'CSR-1']);
+        $this->assertCount(4, $lines());
+        DB::table('lost_unit_reports')->delete();
+
+        // Basis rental di kontrak menang atas SQ: tetap per rental.
+        DB::table('contracts')->update(['price_basis' => 'rental']);
+        $this->assertSame([false, 'STORAGE III', 2.0, 500.0], $lines()[0]);
+        $this->assertCount(4, $lines());
+        DB::table('contracts')->update(['price_basis' => null]);
+
+        // Tax File Export mengikuti baris yang sama.
+        DB::table('companies')->insert(['id' => 1, 'name' => 'KGI', 'npwp' => '0026545548063000', 'is_active' => true]);
+        $result = app(CoreTaxExportService::class)->generate($this->newExport('TFE-TEST-ROOM'));
+        $fullPath = public_path('uploads/'.$result['file_path']);
+        try {
+            $book = (new XlsxReader)->load($fullPath);
+            $cells = collect($book->getSheetByName('DetailFaktur')->toArray())->flatten()->filter()->map(fn ($v) => (string) $v);
+            $this->assertTrue($cells->contains('STORAGE III'));
+            $this->assertFalse($cells->contains(fn ($v) => str_contains($v, 'Rental 76')));
+            $this->assertTrue($cells->contains(fn ($v) => (float) str_replace(',', '', $v) === 700.0));
             $book->disconnectWorksheets();
         } finally {
             @unlink($fullPath);

@@ -668,18 +668,20 @@
                                     'updated_by' => $detail->updater->name ?? $invoice->updater->name ?? '-',
                                 ];
                             })
-                            ->concat($invoice->invoiceRentalDetails->map(function ($rental) use ($invoice) {
-                                $roomName = $rental->room_name ?: ($rental->jobSchedule->room->room_name ?? null);
+                            ->concat($invoice->billingLines()->map(function ($line) use ($invoice) {
+                                $rental = $line['detail'];
+                                $roomName = $line['room_name'];
                                 $rentalName = $rental->rental_name ?? $rental->masterRental->rental_name ?? 'Rental';
 
                                 return [
                                     'reference_no' => $rental->job_no ?? $invoice->contract_number ?? '-',
                                     // Training 9 Des 2026: Reference No (nomor job) bisa diklik ke Job tujuannya.
                                     'job_url' => $rental->jobSchedule ? route('operational.job-schedules.show', $rental->jobSchedule->id) : null,
-                                    'item_name' => $roomName ? "{$rentalName} - {$roomName}" : $rentalName,
-                                    'unit_price' => $rental->unit_price,
-                                    'quantity' => $rental->quantity,
-                                    'total_price' => $rental->total_price,
+                                    // Topan 16 Des 2026: basis harga per ruangan cukup nama ruangan.
+                                    'item_name' => $line['is_room'] && $roomName ? $roomName : ($roomName ? "{$rentalName} - {$roomName}" : $rentalName),
+                                    'unit_price' => $line['unit_price'],
+                                    'quantity' => $line['quantity'],
+                                    'total_price' => $line['total_price'],
                                     'updated_at' => $rental->updated_at,
                                     'updated_by' => $rental->updater->name ?? $invoice->updater->name ?? '-',
                                 ];

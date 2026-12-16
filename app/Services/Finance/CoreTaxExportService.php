@@ -164,10 +164,11 @@ class CoreTaxExportService
         $rate = TaxSetting::getEffectivePpnRate($invoice->invoice_date);
 
         $lines = [];
-        foreach ($invoice->invoiceRentalDetails as $detail) {
-            $quantity = (float) ($detail->quantity ?: 0);
-            $unitPrice = (float) ($detail->unit_price ?: 0);
-            $dpp = (float) ($detail->total_price ?: ($quantity * $unitPrice));
+        foreach ($invoice->billingLines() as $line) {
+            $detail = $line['detail'];
+            $quantity = $line['quantity'];
+            $unitPrice = $line['unit_price'];
+            $dpp = $line['total_price'] ?: ($quantity * $unitPrice);
 
             // A zero-value line still belongs in the file; a line with no quantity does not.
             if ($quantity <= 0) {
@@ -178,7 +179,7 @@ class CoreTaxExportService
             $dppNilaiLain = $dpp * ($rate / (self::TARIF_PPN / 100));
 
             $lines[] = [
-                'name' => $this->buildItemName($detail),
+                'name' => $line['is_room'] && filled($line['room_name']) ? $line['room_name'] : $this->buildItemName($detail),
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
                 'dpp' => $dpp,
@@ -187,7 +188,7 @@ class CoreTaxExportService
             ];
         }
 
-        $buyerTax = $this->resolveBuyerTaxProfile($invoice->customer_id);
+        $buyerTax = $this->resolveBuyerTaxProfile($invoice->customer_id, $invoice->npwp_number);
 
         // The invoice keeps a snapshot taken when it was raised; when that is blank
         // fall back to the customer's tax profile, which is where this app actually
@@ -195,6 +196,14 @@ class CoreTaxExportService
         $buyerNpwp = $this->normalizeNpwp(
             $invoice->npwp_number ?: ($buyerTax['npwp'] ?: ($customer->npwp ?? ''))
         );
+        $buyerNitku = $buyerTax['nitku'];
+
+        // Topan 16 Des 2026: snapshot invoice dari billing group "NPWP, NITKU" sudah berupa NPWP + 6 digit
+        // NITKU. Dipisah lagi di sini; dulu NITKU ditempel dua kali di ID TKU Pembeli.
+        if (strlen($buyerNpwp) > 16) {
+            $buyerNitku = substr($buyerNpwp, -6);
+            $buyerNpwp = substr($buyerNpwp, 0, -6);
+        }
 
         return [
             'invoice_number' => $invoice->invoice_number,
@@ -204,7 +213,7 @@ class CoreTaxExportService
             'tax_number' => $invoice->tax_number,
             'contract_number' => $invoice->contract_number,
             'buyer_npwp' => $buyerNpwp,
-            'buyer_tku' => $buyerNpwp.$buyerTax['nitku'],
+            'buyer_tku' => $buyerNpwp.$buyerNitku,
             'buyer_name' => $customer->name ?? '',
             'buyer_address' => $this->resolveAddress($invoice, $customer, $buyerTax['address']),
             'lines' => $lines,
@@ -419,14 +428,19 @@ class CoreTaxExportService
      *
      * @return array{npwp: string, nitku: string, address: ?string}
      */
-    private function resolveBuyerTaxProfile(?int $customerId): array
+    private function resolveBuyerTaxProfile(?int $customerId, ?string $invoiceNpwp = null): array
     {
-        $setting = $customerId
+        $settings = $customerId
             ? CustomerTax::where('customer_id', $customerId)
                 ->where('is_active', true)
                 ->orderByDesc('id')
-                ->first()
-            : null;
+                ->get()
+            : collect();
+
+        // Customer bisa punya beberapa NPWP aktif: pakai yang nomornya sama dengan invoice.
+        $setting = $settings->first(fn ($row) => filled($invoiceNpwp)
+            && $this->normalizeNpwp($row->tax_number) === $this->normalizeNpwp($invoiceNpwp))
+            ?? $settings->first();
 
         return [
             'npwp' => (string) ($setting->tax_number ?? ''),

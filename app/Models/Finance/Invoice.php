@@ -178,6 +178,76 @@ class Invoice extends Model
         return null;
     }
 
+    /** Basis Harga kontrak invoice ini: 'room', 'rental', atau '' bila tidak diisi. */
+    public function priceBasis(): string
+    {
+        $contract = $this->resolvedContract();
+
+        return strtolower(trim((string) ($contract?->price_basis ?: $contract?->quotation?->price_basis)));
+    }
+
+    /**
+     * Baris rental seperti yang ditagihkan, dipakai tab Detail dan Tax File Export supaya selalu sama.
+     *
+     * Topan 16 Des 2026 (MARS-INV/26-12/0009): kontrak basis harga per RUANGAN = satu baris per ruangan
+     * (per job), qty 1, harga = jumlah semua rental di ruangan itu. Basis per rental tetap satu baris per
+     * rental. Invoice unit hilang tetap per unit karena yang ditagih unitnya, bukan ruangannya.
+     *
+     * @return Collection<int, array{detail: InvoiceRentalDetail, is_room: bool, room_name: ?string, quantity: float, unit_price: float, total_price: float}>
+     */
+    public function billingLines(): Collection
+    {
+        $roomNameOf = fn ($detail) => $detail->room_name ?: ($detail->jobSchedule->room->room_name ?? null);
+        $line = fn ($detail, bool $isRoom, $quantity, $unitPrice, $totalPrice) => [
+            'detail' => $detail,
+            'is_room' => $isRoom,
+            'room_name' => $roomNameOf($detail),
+            'quantity' => (float) $quantity,
+            'unit_price' => (float) $unitPrice,
+            'total_price' => (float) $totalPrice,
+        ];
+        $details = $this->invoiceRentalDetails;
+
+        if ($details->isEmpty() || $this->priceBasis() !== 'room'
+            || \App\Models\LostUnitReport::whereIn('report_number', $details->pluck('job_no')->filter()->unique())->exists()) {
+            return $details->toBase()->map(fn ($detail) => $line($detail, false, $detail->quantity, $detail->unit_price, $detail->total_price));
+        }
+
+        $normalize = fn ($value) => mb_strtolower(trim((string) $value));
+        $contractRentals = $this->resolvedContract()->contractRentals()->with('room:id,room_name')->get();
+        $used = [];
+
+        return $details->toBase()
+            ->groupBy(function ($detail) use ($roomNameOf, $normalize, $contractRentals, &$used) {
+                $roomName = $normalize($roomNameOf($detail));
+                if ($roomName === '') {
+                    return 'detail-'.$detail->id;
+                }
+
+                // Baris invoice hanya menyimpan NAMA ruangan. Bila kontrak punya ruangan senama (Lobby lt 1
+                // & lt 2), tiap baris dipasangkan ke rental kontraknya supaya dua ruangan itu tidak menyatu.
+                $sameName = $contractRentals->filter(fn ($rental) => $normalize($rental->room?->room_name) === $roomName);
+                $room = $roomName;
+                if ($sameName->pluck('room_id')->unique()->count() > 1) {
+                    $jobKey = $detail->job_no.'|'.$detail->building_name;
+                    $match = $sameName->first(fn ($rental) => (int) $rental->master_rental_id === (int) $detail->master_rental_id
+                        && ! isset($used[$jobKey][$rental->id]));
+                    if ($match) {
+                        $used[$jobKey][$match->id] = true;
+                        $room = $match->room_id;
+                    }
+                }
+
+                return implode('|', [$detail->job_no, $detail->building_name, $room]);
+            })
+            ->map(function ($rows) use ($line) {
+                $total = $rows->sum(fn ($detail) => (float) $detail->total_price);
+
+                return $line($rows->first(), true, $rows->sum('quantity') > 0 ? 1 : 0, $total, $total);
+            })
+            ->values();
+    }
+
     public function resolvedInvoiceBranch(): ?\App\Models\Branch
     {
         $contract = $this->resolvedContract();
