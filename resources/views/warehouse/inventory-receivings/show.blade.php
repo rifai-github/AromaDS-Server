@@ -502,6 +502,10 @@
                                                         <span class="badge bg-{{ $statusClass }}" style="font-size: 0.85rem; padding: 6px 10px;">
                                                             {{ $statusText }}
                                                         </span>
+                                                        {{-- Topan 16 Des 2026: unit rusak (Ganti Unit) masuk gudang = Ready + kondisi Rusak, sama dengan Check Serial Number. --}}
+                                                        @if($statusText !== 'Broken' && $sn->effective_condition_status === \App\Models\SerialNumber::CONDITION_DAMAGED)
+                                                        <span class="badge bg-danger" style="font-size: 0.85rem; padding: 6px 10px;">Rusak</span>
+                                                        @endif
                                                     </td>
                                                     <td style="padding: 12px; vertical-align: middle;">
                                                         @if($sn->warehouse)
