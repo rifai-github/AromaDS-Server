@@ -834,7 +834,7 @@
                         <th class="w-[120px]" data-column="contract_number">Contract No</th>
                         <th class="w-[280px]" data-column="customer__name">Customer</th>
                         <th class="w-[120px]" data-column="invoice_date" data-type="date">Tanggal Invoice</th>
-                        <th class="w-[130px]" data-column="invoice_status" data-options='[["draft","Draft"],["approved","Approved"],["tax_approved","Tax Approved"],["sent","Sent"],["paid","Paid"],["overdue","Overdue"],["cancelled","Cancelled"]]'>Status</th>
+                        <th class="w-[130px]" data-column="invoice_status" data-options='[["draft","Draft"],["approved","Approved"],["tax_approved","Tax Approved"],["tax_exported","Tax Exported"],["sent","Sent"],["paid","Paid"],["overdue","Overdue"],["cancelled","Cancelled"]]'>Status</th>
                         <th class="w-[220px]" data-column="period_invoice">Periode</th>
                         <th class="w-[150px]" data-column="catatan_internal">Catatan Internal</th>
                         <th class="w-[150px]" data-column="total_invoice" data-type="numeric">Total Invoice</th>

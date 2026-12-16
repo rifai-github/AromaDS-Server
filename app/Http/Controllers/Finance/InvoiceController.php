@@ -145,8 +145,9 @@ class InvoiceController extends Controller
                 'outstanding' => ['column' => 'outstanding'],
 
                 // Filter Status = dropdown, cocok persis (LIKE 'approved' ikut menangkap tax_approved).
-                12 => ['column' => 'invoice_status', 'callback' => fn ($q, $term) => $q->where('invoice_status', $term)],
-                'invoice_status' => ['column' => 'invoice_status', 'callback' => fn ($q, $term) => $q->where('invoice_status', $term)],
+                // AR 16 Des 2026: "Tax Exported" bukan invoice_status, tapi penanda is_tax_exported.
+                12 => ['column' => 'invoice_status', 'callback' => fn ($q, $term) => $term === 'tax_exported' ? $q->where('is_tax_exported', true) : $q->where('invoice_status', $term)],
+                'invoice_status' => ['column' => 'invoice_status', 'callback' => fn ($q, $term) => $term === 'tax_exported' ? $q->where('is_tax_exported', true) : $q->where('invoice_status', $term)],
 
                 13 => ['column' => 'payment_method'],
                 'payment_method' => ['column' => 'payment_method'],
