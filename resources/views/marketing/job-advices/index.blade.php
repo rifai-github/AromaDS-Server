@@ -1015,63 +1015,45 @@
 <div class="flex flex-col w-full min-h-screen">
     <div class="flex flex-col justify-center items-start w-full max-w-[96%] mx-auto mb-[20px] md:mb-[30px] lg:mb-[40px]">
 
-        <!-- Job Advice Header -->
-        <div class="flex flex-row justify-between items-center w-full bg-white rounded-t-[10px] p-4">
-            <h1 class="text-xl font-semibold text-[#214589]">Job Advice</h1>
-            <div class="flex flex-row gap-2 items-center">
-                <button class="btn btn-primary" onclick="console.log('Button clicked'); openCreateModal();">
-                    <i class="fas fa-plus"></i>
-                    <span>Add New Job Advice</span>
-                </button>
-            </div>
-        </div>
-
-        <!-- Filter Row -->
-        <div class="w-full bg-white p-4 border-b">
-            <div class="flex flex-row flex-wrap items-end gap-4">
-                <!-- Date From -->
-                <div class="flex flex-col gap-1 w-full md:w-48">
-                    <label class="text-sm font-medium text-gray-700">Date From:</label>
+        <!-- Toolbar ringkas (16 Des 2026): judul sudah ada di header halaman; filter tanggal, select all/delete, dan tombol Add dalam satu baris
+             supaya tabel langsung terlihat di layar pertama. ID & handler tetap sama. -->
+        <div class="flex flex-row flex-wrap items-center gap-3 w-full bg-white rounded-t-[10px] px-4 py-2 border-b">
+            <!-- Date From / To: lebar dipasang di wrapper karena flatpickr altInput hanya menyalin class -->
+            <div class="flex flex-row items-center gap-2">
+                <label for="start_date" class="text-sm font-medium text-gray-700 whitespace-nowrap">From</label>
+                <div style="width: 140px;">
                     <input type="text" id="start_date" name="start_date" class="flatpickr-date px-3 py-1.5 border border-gray-300 rounded text-sm w-full" readonly placeholder="Select date...">
                 </div>
-                
-                <!-- Date To -->
-                <div class="flex flex-col gap-1 w-full md:w-48">
-                    <label class="text-sm font-medium text-gray-700">Date To:</label>
+                <label for="end_date" class="text-sm font-medium text-gray-700 whitespace-nowrap">To</label>
+                <div style="width: 140px;">
                     <input type="text" id="end_date" name="end_date" class="flatpickr-date px-3 py-1.5 border border-gray-300 rounded text-sm w-full" readonly placeholder="Select date...">
                 </div>
-                
-                <!-- Filter Buttons -->
-                <div class="flex flex-row gap-2">
-                    <button onclick="applyFilters()" class="btn btn-primary btn-sm">
-                        <i class="fas fa-filter"></i>
-                        <span>Apply Filter</span>
-                    </button>
-                    <button onclick="clearFilters()" class="btn btn-secondary btn-sm">
-                        <i class="fas fa-undo"></i>
-                        <span>Clear</span>
-                    </button>
-                </div>
+                <button onclick="applyFilters()" class="btn btn-primary btn-sm">
+                    <i class="fas fa-filter"></i>
+                    <span>Apply Filter</span>
+                </button>
+                <button onclick="clearFilters()" class="btn btn-secondary btn-sm">
+                    <i class="fas fa-undo"></i>
+                    <span>Clear</span>
+                </button>
             </div>
-        </div>
 
-        <!-- Controls Row -->
-        <div class="flex flex-row justify-between items-center w-full bg-white p-4">
-            <div class="flex flex-row justify-start items-center">
-                <div class="flex flex-row justify-start items-center">
-                    <input type="checkbox" id="selectAll" class="w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer">
-                    <label for="selectAll" class="ml-2 text-sm text-gray-700 cursor-pointer">Select all</label>
-                </div>
-                
-                <!-- Delete Button -->
-                <button class="btn btn-secondary btn-sm ml-4" onclick="deleteSelected()">
+            <div class="flex flex-row items-center gap-2 pl-3" style="border-left: 1px solid #e5e7eb;">
+                <input type="checkbox" id="selectAll" class="w-4 h-4 bg-white border border-gray-300 rounded cursor-pointer">
+                <label for="selectAll" class="text-sm text-gray-700 cursor-pointer whitespace-nowrap">Select all</label>
+                <button class="btn btn-secondary btn-sm ml-2" onclick="deleteSelected()">
                     <i class="fas fa-trash"></i>
                     <span>Delete</span>
                 </button>
             </div>
 
+            <div class="ml-auto">
+                <button class="btn btn-primary btn-sm" onclick="openCreateModal();">
+                    <i class="fas fa-plus"></i>
+                    <span>Add New Job Advice</span>
+                </button>
+            </div>
         </div>
-
         <!-- Table Container -->
         <div class="table-container">
             <table class="responsive-table">
