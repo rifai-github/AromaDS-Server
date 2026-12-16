@@ -105,6 +105,23 @@ class SubmitIssueGroupedSelectionTest extends TestCase
             $table->softDeletes();
         });
 
+        Schema::create('serial_numbers', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('warehouse_id')->nullable();
+            $table->foreignId('master_product_id')->nullable();
+            $table->string('status')->nullable();
+            $table->string('condition_status')->nullable();
+            $table->string('location_type')->nullable();
+            $table->softDeletes();
+        });
+
+        Schema::create('unit_on_walls', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('serial_number_id')->nullable();
+            $table->string('status')->nullable();
+            $table->softDeletes();
+        });
+
         Schema::create('warehouse_products', function (Blueprint $table) {
             $table->id();
             $table->foreignId('warehouse_id')->nullable();
@@ -148,6 +165,8 @@ class SubmitIssueGroupedSelectionTest extends TestCase
     protected function tearDown(): void
     {
         foreach ([
+            'serial_numbers',
+            'unit_on_walls',
             'job_assign_material_issues',
             'material_issue_items',
             'rental_details',
@@ -304,6 +323,12 @@ class SubmitIssueGroupedSelectionTest extends TestCase
         $this->assertFalse($result['can_fulfill']);
         $this->assertStringContainsString('Total butuh: 6', implode("\n", $result['warnings']));
         $this->assertStringContainsString('Stock: 5', implode("\n", $result['warnings']));
+
+        // Topan 16 Des 2026: stok 6 cukup, tapi bila 1 di antaranya Rusak yang siap pakai tinggal 5.
+        DB::table('warehouse_products')->update(['quantity' => 6]);
+        $this->assertTrue($this->checkStockForRentalItems(40)['can_fulfill']);
+        DB::table('serial_numbers')->insert(['warehouse_id' => 1, 'master_product_id' => 60, 'status' => 'broken', 'condition_status' => 'damaged', 'location_type' => 'warehouse']);
+        $this->assertFalse($this->checkStockForRentalItems(40)['can_fulfill']);
     }
 
     public function test_bulk_submit_stock_validation_uses_total_needed_across_selected_material_issues(): void

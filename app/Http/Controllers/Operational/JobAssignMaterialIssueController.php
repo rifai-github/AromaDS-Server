@@ -1576,10 +1576,7 @@ class JobAssignMaterialIssueController extends Controller
                 // Get stock from warehouse
                 $stock = 0;
                 if ($warehouse) {
-                    $warehouseProduct = \App\Models\WarehouseProduct::where('warehouse_id', $warehouse->id)
-                        ->where('master_product_id', $product->id)
-                        ->first();
-                    $stock = $warehouseProduct->quantity ?? 0;
+                    $stock = \App\Models\WarehouseProduct::usableQuantity($warehouse->id, $product->id);
                 }
                 
                 $productCategoryName = $product->productCategory->name ?? $product->productType->name ?? null;
@@ -1779,10 +1776,7 @@ class JobAssignMaterialIssueController extends Controller
                     $warehouse = $jobAssignMaterialIssue->materialIssue->warehouse;
                     $stock = 0;
                     if ($warehouse) {
-                        $warehouseProduct = \App\Models\WarehouseProduct::where('warehouse_id', $warehouse->id)
-                            ->where('master_product_id', $product->id)
-                            ->first();
-                        $stock = $warehouseProduct->quantity ?? 0;
+                        $stock = \App\Models\WarehouseProduct::usableQuantity($warehouse->id, $product->id);
                     }
                     
                     // Load productType dan packagingSize untuk product (jika ada)
@@ -2157,10 +2151,7 @@ class JobAssignMaterialIssueController extends Controller
                     $warehouse = $jobAssignMaterialIssue->materialIssue->warehouse;
                     $stock = 0;
                     if ($warehouse) {
-                        $warehouseProduct = \App\Models\WarehouseProduct::where('warehouse_id', $warehouse->id)
-                            ->where('master_product_id', $product->id)
-                            ->first();
-                        $stock = $warehouseProduct->quantity ?? 0;
+                        $stock = \App\Models\WarehouseProduct::usableQuantity($warehouse->id, $product->id);
                     }
                     
                     // MOM12: Check if product is a unit (is_unit = true means cannot be edited)
@@ -3704,15 +3695,7 @@ class JobAssignMaterialIssueController extends Controller
 
         $warehouseStockLookup = [];
         if ($warehouseIds->isNotEmpty() && $productIds->isNotEmpty()) {
-            $warehouseStockLookup = \App\Models\WarehouseProduct::query()
-                ->select('warehouse_id', 'master_product_id', 'quantity')
-                ->whereIn('warehouse_id', $warehouseIds->unique()->values())
-                ->whereIn('master_product_id', $productIds)
-                ->get()
-                ->mapWithKeys(function ($stock) {
-                    return [$stock->warehouse_id . ':' . $stock->master_product_id => $stock->quantity ?? 0];
-                })
-                ->all();
+            $warehouseStockLookup = \App\Models\WarehouseProduct::usableQuantities($warehouseIds->unique()->values(), $productIds);
         }
 
         return [
@@ -3836,11 +3819,7 @@ class JobAssignMaterialIssueController extends Controller
     private function validateAndCheckStockSplit($warehouseId, $productId, $requiredQuantity)
     {
         // Get stock for the requested product
-        $warehouseProduct = \App\Models\WarehouseProduct::where('warehouse_id', $warehouseId)
-            ->where('master_product_id', $productId)
-            ->first();
-
-        $stockAvailable = $warehouseProduct ? $warehouseProduct->quantity : 0;
+        $stockAvailable = \App\Models\WarehouseProduct::usableQuantity($warehouseId, $productId);
 
         // If stock is sufficient, no split needed
         if ($stockAvailable >= $requiredQuantity) {
@@ -3936,18 +3915,16 @@ class JobAssignMaterialIssueController extends Controller
             ];
         }
 
-        $stockByWarehouseProduct = \App\Models\WarehouseProduct::query()
-            ->select('warehouse_id', 'master_product_id', 'quantity')
-            ->whereIn('warehouse_id', $warehouseIds->unique()->values())
-            ->whereIn('master_product_id', $productIds->unique()->values())
-            ->get()
-            ->keyBy(fn ($stock) => ((int) $stock->warehouse_id).':'.((int) $stock->master_product_id));
+        $stockByWarehouseProduct = \App\Models\WarehouseProduct::usableQuantities(
+            $warehouseIds->unique()->values(),
+            $productIds->unique()->values()
+        );
 
         $errors = [];
         $affectedMaterialIssueIds = [];
 
         foreach ($requiredByWarehouseProduct as $key => $requirement) {
-            $stockAvailable = (float) ($stockByWarehouseProduct->get($key)?->quantity ?? 0);
+            $stockAvailable = (float) ($stockByWarehouseProduct[$key] ?? 0);
             $totalNeeded = (float) $requirement['total_needed'];
 
             if ($stockAvailable >= $totalNeeded) {
@@ -4039,12 +4016,7 @@ class JobAssignMaterialIssueController extends Controller
             ->filter()
             ->unique()
             ->values();
-        $stockByProductId = $productIds->isEmpty()
-            ? collect()
-            : \App\Models\WarehouseProduct::where('warehouse_id', $warehouse->id)
-                ->whereIn('master_product_id', $productIds)
-                ->get()
-                ->keyBy('master_product_id');
+        $stockByProductId = \App\Models\WarehouseProduct::usableQuantities([$warehouse->id], $productIds);
         $requiredByProductId = $materialIssueItems
             ->filter(fn ($item) => $item->product_id && (float) ($item->quantity ?? 0) > 0)
             ->groupBy('product_id')
@@ -4052,7 +4024,7 @@ class JobAssignMaterialIssueController extends Controller
         $insufficientProductIds = [];
 
         foreach ($requiredByProductId as $productId => $totalNeeded) {
-            $stockAvailable = (float) ($stockByProductId->get($productId)?->quantity ?? 0);
+            $stockAvailable = (float) ($stockByProductId[$warehouse->id.':'.$productId] ?? 0);
             if ($stockAvailable < (float) $totalNeeded) {
                 $canFulfillAll = false;
                 $insufficientProductIds[(int) $productId] = [
@@ -4069,7 +4041,7 @@ class JobAssignMaterialIssueController extends Controller
             $qtyNeeded = $item->quantity ?? 0;
             
             // Get stock
-            $stockAvailable = (float) ($stockByProductId->get($product->id)?->quantity ?? 0);
+            $stockAvailable = (float) ($stockByProductId[$warehouse->id.':'.$product->id] ?? 0);
             $totalNeededForProduct = (float) ($requiredByProductId->get($product->id, $qtyNeeded) ?? $qtyNeeded);
             $productCanFulfill = !isset($insufficientProductIds[(int) $product->id]);
             
@@ -4124,10 +4096,7 @@ class JobAssignMaterialIssueController extends Controller
                             if (!$this->productsHaveSamePackageMaterialFamily($product, $altProduct)) continue;
                             
                             // Get stock for alternative
-                            $altWarehouseProduct = \App\Models\WarehouseProduct::where('warehouse_id', $warehouse->id)
-                                ->where('master_product_id', $altProduct->id)
-                                ->first();
-                            $altStock = $altWarehouseProduct ? $altWarehouseProduct->quantity : 0;
+                            $altStock = \App\Models\WarehouseProduct::usableQuantity($warehouse->id, $altProduct->id);
                             
                             if ($altStock <= 0) continue;
                             
@@ -5953,9 +5922,7 @@ class JobAssignMaterialIssueController extends Controller
             $stock = 0;
 
             if ($warehouseId && $item->product_id) {
-                $stock = \App\Models\WarehouseProduct::where('warehouse_id', $warehouseId)
-                    ->where('master_product_id', $item->product_id)
-                    ->value('quantity') ?? 0;
+                $stock = \App\Models\WarehouseProduct::usableQuantity($warehouseId, $item->product_id);
             }
 
             $qtyChanged = abs($oldQuantity - (float) $request->quantity) > 0.0001;
@@ -6152,9 +6119,7 @@ class JobAssignMaterialIssueController extends Controller
             $warehouseId = $item->materialIssue->warehouse_id ?? null;
             $stock = 0;
             if ($warehouseId) {
-                $stock = \App\Models\WarehouseProduct::where('warehouse_id', $warehouseId)
-                    ->where('master_product_id', $request->product_id)
-                    ->value('quantity') ?? 0;
+                $stock = \App\Models\WarehouseProduct::usableQuantity($warehouseId, $request->product_id);
             }
 
             // Calculate BOM quantity with new product using robust helper

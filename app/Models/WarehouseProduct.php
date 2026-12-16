@@ -53,6 +53,40 @@ class WarehouseProduct extends Model
                     ->where('warehouse_id', $this->warehouse_id);
     }
 
+    /**
+     * Stok siap pakai = quantity - unit Rusak yang masih di gudang, aturan yang sama dengan
+     * Warehouse Detail Stock (Topan 15 & 16 Des 2026: Material Assign 5 padahal ready 4 + rusak 1).
+     *
+     * @return array<string, float> kunci "warehouse_id:master_product_id"
+     */
+    public static function usableQuantities(iterable $warehouseIds, iterable $productIds): array
+    {
+        $broken = SerialNumber::query()
+            ->brokenInWarehouse()
+            ->whereIn('warehouse_id', $warehouseIds)
+            ->whereIn('master_product_id', $productIds)
+            ->selectRaw('warehouse_id, master_product_id, count(*) as total')
+            ->groupBy('warehouse_id', 'master_product_id')
+            ->get()
+            ->mapWithKeys(fn ($row) => [$row->warehouse_id.':'.$row->master_product_id => (int) $row->total]);
+
+        return self::query()
+            ->whereIn('warehouse_id', $warehouseIds)
+            ->whereIn('master_product_id', $productIds)
+            ->get(['warehouse_id', 'master_product_id', 'quantity'])
+            ->mapWithKeys(function ($stock) use ($broken) {
+                $key = $stock->warehouse_id.':'.$stock->master_product_id;
+
+                return [$key => max(0, (float) $stock->quantity - $broken->get($key, 0))];
+            })
+            ->all();
+    }
+
+    public static function usableQuantity($warehouseId, $productId): float
+    {
+        return self::usableQuantities([$warehouseId], [$productId])[$warehouseId.':'.$productId] ?? 0;
+    }
+
     // Scopes
     public function scopeByWarehouse($query, $warehouseId)
     {

@@ -209,6 +209,17 @@ class SerialNumber extends Model
         });
     }
 
+    /** Unit Rusak yang fisiknya masih di gudang (tidak terpasang, tidak dibawa teknisi). */
+    public function scopeBrokenInWarehouse($query)
+    {
+        return $query
+            ->where(fn ($q) => $q->whereNull('location_type')->orWhereNotIn('location_type', ['customer', 'technician']))
+            ->whereNotIn('status', ['on_hand', 'on_hand_remove'])
+            ->where(fn ($q) => $q->whereIn('status', ['broken', 'damaged', 'retired'])
+                ->orWhere('condition_status', self::CONDITION_DAMAGED))
+            ->whereDoesntHave('unitOnWalls', fn ($q) => $q->where('status', 'active'));
+    }
+
     public function scopeInWarehouse($query)
     {
         return $query->where('location_type', 'warehouse');
