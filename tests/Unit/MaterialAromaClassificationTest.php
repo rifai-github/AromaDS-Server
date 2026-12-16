@@ -255,6 +255,25 @@ class MaterialAromaClassificationTest extends TestCase
         $this->assertSame([], $errors);
     }
 
+    public function test_job_assign_material_issue_allows_different_fragrance_for_same_named_rooms_on_different_floors(): void
+    {
+        $controller = new JobAssignMaterialIssueController();
+        $method = (new ReflectionClass($controller))->getMethod('validateMaterialIssueItemsProductConsistency');
+        $method->setAccessible(true);
+
+        $jasmine = $this->product('Fragrance Jasmine Tuberose 100 ml', 'JAS-100', 'Aroma Refill', null);
+        $jasmine->id = 61;
+        $mandarin = $this->product('Fragrance Fraische Mandarin 100 ml', 'MAN-100', 'Aroma Refill', null);
+        $mandarin->id = 62;
+
+        $floor1 = $this->materialIssueItem('LOBBY', 'ADS W300 1Bln 1x 200ml', '1025', $jasmine);
+        $floor1->notes = 'Room: LOBBY, Rental: ADS W300 1Bln 1x 200ml, RentalDetailID: 1025, RoomID: 41868';
+        $floor2 = $this->materialIssueItem('LOBBY', 'ADS W300 1Bln 1x 200ml', '1025', $mandarin);
+        $floor2->notes = 'Room: LOBBY, Rental: ADS W300 1Bln 1x 200ml, RentalDetailID: 1025, RoomID: 41869';
+
+        $this->assertSame([], $method->invoke($controller, collect([$floor1, $floor2]), 'MI-TEST'));
+    }
+
     public function test_job_assign_material_issue_keeps_legacy_grouping_when_component_id_is_missing(): void
     {
         $controller = new JobAssignMaterialIssueController();

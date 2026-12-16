@@ -706,10 +706,12 @@ class JobAssignMaterialIssueController extends Controller
         $rentalName = strtolower(trim((string) ($this->extractSavedItemRentalName($item->notes ?? null) ?? '')));
         $componentId = $this->extractSavedItemComponentId($item->notes ?? null);
 
+        // DR 16 Des 2026 (SMD-CSR/26-12/0013): LOBBY lantai 1 & 2 senama, jadi pisahkan per RoomID.
         return implode('|', [
             $roomName !== '' ? $roomName : '-',
             $rentalName !== '' ? $rentalName : '-',
             $componentId ?: '-',
+            $this->extractRoomIdFromMaterialIssueItem($item) ?: '-',
         ]);
     }
 
