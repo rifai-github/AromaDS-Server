@@ -2557,6 +2557,22 @@ class JobController extends Controller
         // Also allow from barang_diambil (backward compatibility if tiba di lokasi was skipped)
         $oldStatus = $job->status;
         $allowedStatuses = ['teknisi_tiba_dilokasi', 'barang_diambil'];
+        // APK lama mengirim ulang "mulai" untuk tiap rental lalu mengantrekan penolakannya tiap menit
+        // (58 ribu penolakan di log produksi s.d. 17 Des 2026). Terima tanpa mengubah status.
+        $isStaleReplay = !in_array($job->status, $allowedStatuses)
+            && $request->input('client_delivery_mode') === 'queued_offline';
+        if ($job->status === 'in_progress' || $isStaleReplay) {
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Pekerjaan sudah dimulai',
+                'data' => [
+                    'job_schedule_id' => $job->id,
+                    'status' => $job->status,
+                    'status_text' => $job->status_text ?? $job->status,
+                ],
+            ]);
+        }
+
         if (!in_array($job->status, $allowedStatuses)) {
             return response()->json([
                 'status' => 'error',
@@ -5042,7 +5058,7 @@ class JobController extends Controller
         $masterRoom = null,
         ?string $roomName = null
     ) {
-        if (!$room || !$this->isServiceLikeJob($job)) {
+        if (!$room) {
             return collect();
         }
 
@@ -5316,6 +5332,11 @@ class JobController extends Controller
         $masterRoom = null,
         ?string $roomName = null
     ): array {
+        // Complain/Extra tanpa material ikut: APK memakai daftar ini untuk membuka rental pemilik SN.
+        if (!$this->isServiceLikeJob($job) && !$this->usesInstalledUnitWithoutMaterial($job)) {
+            return [];
+        }
+
         return $this->wallUnitsForServiceRoom($job, $room, $masterRoom, $roomName)
             ->map(function ($unit) {
                 return [
@@ -5350,7 +5371,7 @@ class JobController extends Controller
         \App\Models\JobAdviceRoom $room,
         int $jobScheduleRoomId
     ): array {
-        $wallUnits = $this->wallUnitsForServiceRoom($job, $room);
+        $wallUnits = $this->isServiceLikeJob($job) ? $this->wallUnitsForServiceRoom($job, $room) : collect();
 
         if ($wallUnits->count() < 2) {
             return [];

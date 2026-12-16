@@ -192,6 +192,29 @@ class MobileJobListRoomAssignmentTest extends TestCase
         $this->assertNull($job['job_advice_notes'], 'Blank JA notes are sent as null, so the app hides the row.');
     }
 
+    public function test_repeated_or_stale_start_work_is_accepted_without_changing_the_job(): void
+    {
+        // 17 Des 2026: penolakan 400 membuat APK lama mengulang "mulai" tiap menit selamanya.
+        DB::table('job_schedules')->insert([
+            'id' => 41, 'job_number' => 'JKT-CSR/26-12/0001', 'job_advice_id' => 30, 'type' => 'service',
+            'status' => 'in_progress', 'schedule_date' => '2026-12-16', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('job_assign_schedules')->insert([
+            'id' => 61, 'job_schedule_id' => 41, 'team_id' => 10, 'status' => 'assigned', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        Cache::flush();
+        $this->actingAs(User::find(1));
+        $start = fn (array $payload = []) => app(JobController::class)
+            ->startWork(Request::create('/api/v1/mobile/jobs/41/start', 'POST', $payload), 41)->getStatusCode();
+
+        $this->assertSame(200, $start(), 'sudah in_progress');
+
+        DB::table('job_schedules')->where('id', 41)->update(['status' => 'meninggalkan_lokasi']);
+        $this->assertSame(200, $start(['client_delivery_mode' => 'queued_offline']));
+        $this->assertSame('meninggalkan_lokasi', DB::table('job_schedules')->where('id', 41)->value('status'));
+        $this->assertSame(400, $start(), 'panggilan langsung tetap ditolak');
+    }
+
     public function test_mobile_job_list_includes_remove_job_with_assign_team_status(): void
     {
         DB::table('job_schedules')->insert([

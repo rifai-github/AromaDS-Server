@@ -884,6 +884,15 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(200, $response->getStatusCode(), json_encode($response->getData(true)));
         $this->assertSame(308, (int) UnitOnWall::where('serial_number', 'OLD-L1000')->value('rental_id'));
         $this->assertSame(404, $scan('OLD-OTHER', $second)->getStatusCode(), 'Unit L1000 sudah ber-SN: SN lain ditolak');
+
+        // Uji HP 17 Des 2026: Complain tidak mengirim service_units, jadi APK tak tahu rental pemilik SN.
+        $units = new \ReflectionMethod(JobController::class, 'serviceUnitsForRoom');
+        foreach (['complain' => ['OLD-L1000'], 'install' => []] as $type => $expected) {
+            DB::table('job_schedules')->where('id', $job->id)->update(['type' => $type]);
+            $this->assertSame($expected, array_column($units->invoke(
+                app(JobController::class), \App\Models\JobSchedule::find($job->id), \App\Models\JobAdviceRoom::find($second)
+            ), 'serial_number'), $type);
+        }
         Schema::dropIfExists('master_rentals');
         Schema::dropIfExists('rental_details');
         Schema::dropIfExists('product_categories');
