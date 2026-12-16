@@ -2339,7 +2339,7 @@ class InvoiceController extends Controller
                 'tax_setting_id' => $taxPayload['tax_setting_id'],
                 'tax_code' => $taxPayload['tax_code'],
                 'tax_number' => $groupTaxNumber ?: $taxPayload['tax_number'],
-                'npwp_number' => $groupTaxNumber ?: $taxPayload['npwp_number'],
+                'npwp_number' => $billingGroup?->usesNikOnly() ? null : ($groupTaxNumber ?: $taxPayload['npwp_number']),
                 'tax_address' => $groupTaxAddress ?: $taxPayload['tax_address'],
                 // Alamat penagihan ikut disegarkan. Tanpa ini tombol ini memperbaiki
                 // identitas pajaknya saja sementara Billing Address tetap memakai

@@ -41,6 +41,7 @@ class InvoiceIdentitySnapshotTest extends TestCase
             $table->string('nitku')->nullable();
             $table->string('npwp_number')->nullable();
             $table->string('nik')->nullable();
+            $table->string('tax_type')->nullable();
             $table->string('pic_address')->nullable();
             $table->string('npwp_address')->nullable();
             $table->timestamps();
@@ -115,6 +116,20 @@ class InvoiceIdentitySnapshotTest extends TestCase
         $this->assertSame('Nama Baru', $stored->bill_to_name);
         $this->assertSame('9999', $stored->nik_number);
         $this->assertSame('9989807896988979', $stored->npwp_number, 'NPWP diatur oleh Reload Tax sendiri, tidak ditimpa di sini');
+    }
+
+    public function test_nik_only_billing_group_does_not_fall_back_to_customer_npwp(): void
+    {
+        // AR 16 Des 2026: customer punya NPWP + NIK, billing group pakai NIK -> invoice tampil NIK.
+        DB::table('billing_groups')->insert(['id' => 5, 'tax_type' => 'NIK', 'nik' => '3171000000000555']);
+        $invoice = Invoice::create(['invoice_number' => 'Z', 'customer_id' => 1, 'billing_group_id' => 5, 'invoice_status' => 'draft', 'status' => 'draft']);
+
+        $stored = DB::table('invoices')->where('id', $invoice->id)->first();
+        $this->assertSame('3171000000000555', $stored->nik_number);
+        $this->assertNull($stored->npwp_number);
+
+        DB::table('billing_groups')->where('id', 5)->update(['tax_type' => 'NPWP, NIK']);
+        $this->assertFalse(\App\Models\Finance\BillingGroup::find(5)->usesNikOnly());
     }
 
     public function test_print_and_detail_views_no_longer_read_live_customer_tax(): void

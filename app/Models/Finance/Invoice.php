@@ -563,10 +563,11 @@ class Invoice extends Model
                 ? $customer->customerTaxSettings()->orderBy('id')->first()
                 : null;
 
+            $nikOnly = $group && $group->usesNikOnly();
             $values = [
                 'bill_to_name' => $customer->name,
                 'nik_number' => ($group->nik ?? null) ?: $customer->nik,
-                'npwp_number' => $group?->tax_identity_number ?: (($tax->tax_number ?? null) ?: $customer->npwp),
+                'npwp_number' => $nikOnly ? null : ($group?->tax_identity_number ?: (($tax->tax_number ?? null) ?: $customer->npwp)),
                 'tax_address' => $group?->tax_identity_address ?: (($tax->tax_address ?? null) ?: $customer->npwp_address),
             ];
 

@@ -47,6 +47,19 @@ trait HasBillingTaxIdentity
     }
 
     /**
+     * AR 16 Des 2026: Tipe Pajak billing group hanya NIK -> invoice tidak boleh jatuh ke NPWP
+     * customer (Customer Tax), yang dipakai NIK billing group.
+     */
+    public function usesNikOnly(): bool
+    {
+        $types = collect(explode(',', strtoupper((string) ($this->attributes['tax_type'] ?? ''))))
+            ->map(fn ($type) => trim($type))
+            ->filter();
+
+        return $types->isNotEmpty() && $types->every(fn ($type) => $type === 'NIK');
+    }
+
+    /**
      * Alamat yang tercetak sebagai alamat pajak untuk billing group ini.
      */
     public function getTaxIdentityAddressAttribute(): ?string
