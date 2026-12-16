@@ -327,6 +327,39 @@ class MobileCompleteRoomDuplicateTest extends TestCase
         ]);
     }
 
+    /**
+     * Topan 16 Des 2026: lampiran dari galeri (screenshot) - banyak gambar, disimpan sebagai
+     * foto tipe "Lampiran" di samping Before/After.
+     */
+    public function test_gallery_attachments_are_stored_as_lampiran_photos(): void
+    {
+        $startedAt = time();
+        DB::table('job_advices')->insert(['id' => 71, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_advice_rooms')->insert(['id' => 85, 'job_advice_id' => 71, 'room_name' => 'Room L', 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_schedules')->insert(['id' => 15, 'job_advice_id' => 71, 'job_number' => 'BDG-IR/26-12/0009', 'type' => 'install', 'status' => 'barang_diambil', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_schedule_rooms')->insert(['id' => 95, 'job_schedule_id' => 15, 'job_advice_room_id' => 85, 'room_name' => 'Room L', 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+        $this->seedMaterialReadyForJob(15, 25);
+
+        $request = Request::create('/api/v1/mobile/rooms/85/complete', 'POST', ['job_schedule_id' => 15], [], [
+            'before_photos' => [UploadedFile::fake()->image('before.jpg')],
+            'after_photos' => [UploadedFile::fake()->image('after.jpg')],
+            'attachment_photos' => [UploadedFile::fake()->image('ss1.png'), UploadedFile::fake()->image('ss2.png'), UploadedFile::fake()->image('ss3.png')],
+        ]);
+        $response = app(JobController::class)->completeRoom($request, 85);
+
+        try {
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame(3, DB::table('job_photos')->where('job_schedule_room_id', 95)->where('photo_type', 'Lampiran')->count());
+            $this->assertSame(1, DB::table('job_photos')->where('job_schedule_room_id', 95)->where('photo_type', 'Before Work')->count());
+        } finally {
+            foreach (glob(public_path('uploads/job-verifications/*_{before,after,lampiran}.*'), GLOB_BRACE) ?: [] as $file) {
+                if (filemtime($file) >= $startedAt) {
+                    @unlink($file);
+                }
+            }
+        }
+    }
+
     public function test_duplicate_complete_room_call_still_transitions_job_to_teknisi_selesai_pengerjaan(): void
     {
         DB::table('job_advices')->insert([

@@ -2743,6 +2743,9 @@ class JobController extends Controller
                 'before_photos.*' => 'image|max:5120', // 5MB max per photo
                 'after_photos' => 'nullable|array',
                 'after_photos.*' => 'image|max:5120', // 5MB max per photo
+                // Topan 16 Des 2026: lampiran dari galeri (mis. screenshot), boleh banyak, tidak wajib.
+                'attachment_photos' => 'nullable|array',
+                'attachment_photos.*' => 'image|max:5120',
                 'notes' => 'nullable|string',
                 'rental_notes' => 'nullable|string',
                 'job_schedule_id' => 'nullable|integer', // Optional: specify which job schedule this room completion belongs to
@@ -3112,6 +3115,19 @@ class JobController extends Controller
                     'After Work',
                     'after',
                     'Foto sesudah pengerjaan - Room: ' . ($room->room_name ?? 'N/A'),
+                    $jobScheduleUnitId
+                );
+            }
+
+            if ($request->hasFile('attachment_photos')) {
+                $this->saveRoomCompletionPhotos(
+                    $request,
+                    'attachment_photos',
+                    $jobSchedule,
+                    $jobScheduleRoom,
+                    'Lampiran',
+                    'lampiran',
+                    'Lampiran dari galeri - Room: ' . ($room->room_name ?? 'N/A'),
                     $jobScheduleUnitId
                 );
             }
