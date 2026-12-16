@@ -371,6 +371,12 @@ class QuotationWizardController extends Controller
                 if ($roomDetail) {
                     $roomName = $roomDetail->room_name;
 
+                    // DR 16 Des 2026 (PKU-SQ/26-12/0001): TOILET PRIA/CORRIDOR lantai 5 & 7 senama; cari per nama
+                    // membuat ruangan lantai 5 ikut menunjuk master room lantai 7, lalu hilang dari ruangan kontrak.
+                    if ($roomDetail->room_id && \App\Models\MasterRoom::whereKey($roomDetail->room_id)->exists()) {
+                        return [(int) $roomDetail->room_id, $roomName];
+                    }
+
                     if ($surveyForRoom->building_id) {
                         $masterRoom = \App\Models\MasterRoom::where('building_id', $surveyForRoom->building_id)
                             ->where('room_name', $roomDetail->room_name)
