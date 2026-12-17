@@ -2675,11 +2675,13 @@ function applyFilters() {
     
     const params = window.AromaTableState.paramsWithCurrentSort();
     
+    // DR 17 Des 2026 14.12: nilai input flatpickr (Y-m-d). toISOString() = UTC, jadi tiap Apply
+    // kedua tanggal mundur 1 hari.
     if (dateFrom) {
-        params.set('date_from', dateFrom.toISOString().split('T')[0]);
+        params.set('date_from', dateFromInput.value);
     }
     if (dateTo) {
-        params.set('date_to', dateTo.toISOString().split('T')[0]);
+        params.set('date_to', dateToInput.value);
     }
     if (searchValue) {
         params.set('search', searchValue);
