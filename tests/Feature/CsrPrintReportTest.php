@@ -629,6 +629,19 @@ class CsrPrintReportTest extends TestCase
         $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html);
     }
 
+    /** Topan 17 Des 23.38 (MARS-CSR/26-12/0007): JA dari kontrak tanpa SQ; basis room ada di SQ kontrak. */
+    public function test_job_advice_without_quotation_uses_contract_quotation_basis(): void
+    {
+        $job = $this->jobWithBomRental('service_routine', null, null);
+        $job->jobAdvice->quotation = null;
+        $job->jobAdvice->contract->quotation = (object) ['price_basis' => 'room'];
+        $html = $this->renderJob($job, 'MARS-CSR/26-12/0007');
+
+        $this->assertStringContainsString('<td>Aroma Delivery Sys Svc</td>', $html);
+        $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html);
+        $this->assertStringNotContainsString('>Qty<', $html);
+    }
+
     public function test_invoice_csr_attachment_prints_room_then_rental_label(): void
     {
         $job = $this->jobWithBomRental('service_routine', 'room', null);

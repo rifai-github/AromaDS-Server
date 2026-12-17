@@ -406,6 +406,8 @@
             // Kategori komponen/unit BOM hanya menyaring rental, tidak pernah dicetak.
             $priceBasis = strtolower(trim((string) (
                 trim((string) ($mainJob->jobAdvice->contract->price_basis ?? ''))
+                    // Topan 17 Des 23.38 (MARS-CA/26-12/0010): JA dari kontrak tak punya SQ, basis ada di SQ kontrak.
+                    ?: trim((string) ($mainJob->jobAdvice->contract->quotation->price_basis ?? ''))
                     ?: (trim((string) ($mainJob->jobAdvice->quotation->price_basis ?? '')) ?: 'rental')
             )));
             $rentalPrintLabelOf = function ($jobAdviceRoom) use ($priceBasis): string {
