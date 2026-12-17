@@ -104,6 +104,13 @@ class BillingGroupInvoiceRegenerationTest extends TestCase
             $table->softDeletes();
         });
 
+        Schema::create('branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('code')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->softDeletes();
+        });
+
         Schema::create('contracts', function (Blueprint $table) {
             $table->id();
             $table->string('contract_number')->nullable();

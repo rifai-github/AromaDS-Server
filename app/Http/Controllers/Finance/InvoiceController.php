@@ -593,7 +593,7 @@ class InvoiceController extends Controller
                 : null;
 
             // Always use DocumentNumberService for branch-aware invoice numbers.
-            $invoiceNumber = $request->invoice_number ?: $this->generateStandardInvoiceNumber($contract);
+            $invoiceNumber = $request->invoice_number ?: $this->generateStandardInvoiceNumber($contract, $billingGroup);
 
             $invoice = Invoice::create([
                 'contract_number' => $contractNumber,
@@ -2581,7 +2581,7 @@ class InvoiceController extends Controller
             }
 
             // Generate invoice number using the shared document numbering format.
-            $invoiceNumber = $this->generateStandardInvoiceNumber($contract);
+            $invoiceNumber = $this->generateStandardInvoiceNumber($contract, $contract->billingGroup);
 
             // Create invoice
             // Calculate Invoice Date based on Contract Preference
@@ -3410,18 +3410,9 @@ class InvoiceController extends Controller
         ]);
     }
 
-    private function generateStandardInvoiceNumber(?Contract $contract = null): string
+    private function generateStandardInvoiceNumber(?Contract $contract = null, ?BillingGroup $billingGroup = null): string
     {
-        return app(DocumentNumberService::class)->generate(
-            'invoice',
-            null,
-            null,
-            $contract?->id,
-            null,
-            null,
-            null,
-            Auth::user()?->branch_id
-        );
+        return app(DocumentNumberService::class)->generateInvoiceNumber($billingGroup, $contract?->id, Auth::user()?->branch_id);
     }
 
     private function resolveInvoiceRegenerationContext(Invoice $invoice): array

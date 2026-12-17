@@ -207,6 +207,19 @@
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror
                                 </div>
+                                <div class="mb-3">
+                                    <label for="branch_id" class="form-label">Cabang Invoice</label>
+                                    <select class="form-select @error('branch_id') is-invalid @enderror" id="branch_id" name="branch_id">
+                                        <option value="">Otomatis (ikut alamat penagihan)</option>
+                                        @foreach(\App\Models\Branch::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']) as $branch)
+                                            <option value="{{ $branch->id }}" @selected((string) old('branch_id', $billingGroup->branch_id) === (string) $branch->id)>{{ $branch->code }} - {{ $branch->name }}</option>
+                                        @endforeach
+                                    </select>
+                                    <small class="text-muted">Menentukan kode cabang di nomor invoice. Otomatis: cabang gedung yang alamatnya dipakai sebagai alamat penagihan; kalau bukan alamat gedung, cabang kontrak.</small>
+                                    @error('branch_id')
+                                        <div class="invalid-feedback">{{ $message }}</div>
+                                    @enderror
+                                </div>
                             </div>
                         </div>
                     </div>

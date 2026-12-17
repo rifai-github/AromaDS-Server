@@ -1566,12 +1566,7 @@ class LostUnitReportController extends Controller
             
             // Auto-generate invoice number using DocumentNumberService
             $documentNumberService = app(\App\Services\DocumentNumberService::class);
-            $invoiceNumber = $documentNumberService->generate(
-                'invoice',
-                null,
-                null,
-                $contract->id
-            );
+            $invoiceNumber = $documentNumberService->generateInvoiceNumber($contract->billingGroup, $contract->id);
             
             // PPN applicability comes from the customer's tax code, not a boolean flag.
             $invoiceDate = now();

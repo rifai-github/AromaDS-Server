@@ -24,6 +24,7 @@ class BillingGroup extends Model
         'transaction_number',
         'customer_id',      // Parent dari Billing Group adalah Customer
         'contract_id',      // Contract yang menggunakan billing group ini (nullable, karena bisa reuse)
+        'branch_id',        // Cabang nomor invoice; kosong = otomatis (lihat invoiceBranch())
         'billing_frequency',
         'billing_start_date',
         'billing_end_date',
@@ -132,6 +133,33 @@ class BillingGroup extends Model
     public function contract()
     {
         return $this->belongsTo(Contract::class);
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(\App\Models\Branch::class);
+    }
+
+    /**
+     * DR 17 Des 2026 14.31: cabang nomor invoice = cabang Billing Group (pilihan tersimpan /
+     * Catalyst), selain itu cabang gedung yang alamatnya jadi alamat penagihan. Null = alamat
+     * penagihan bukan alamat salah satu gedungnya, pemanggil memakai cabang kontrak.
+     */
+    public function invoiceBranch(): ?\App\Models\Branch
+    {
+        if ($this->branch?->is_active) {
+            return $this->branch;
+        }
+
+        $address = mb_strtolower((string) $this->pic_address);
+        $building = $this->buildings->first(function ($building) use ($address) {
+            $buildingAddress = mb_strtolower(trim((string) $building->address));
+
+            // Alamat isian "-" / "." bukan alamat.
+            return mb_strlen($buildingAddress) > 3 && str_contains($address, $buildingAddress);
+        });
+
+        return app(\App\Services\Operational\BuildingBranchResolver::class)->effectiveBranch($building);
     }
 
     public function creator()

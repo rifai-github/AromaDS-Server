@@ -800,12 +800,8 @@ class InvoiceGenerationService
      */
     private function createInvoiceForRentalPeriod(Contract $contract, string $rentalPeriod, Carbon $periodStart, Carbon $periodEnd, ?BillingGroup $billingGroupOverride = null, ?Carbon $invoiceDateOverride = null, ?string $internalNote = null): Invoice
     {
-        $invoiceNumber = $this->documentNumberService->generate(
-            'invoice',
-            null, // branchCode will be auto-detected
-            null, // buildingId
-            $contract->id // Context for branch detection
-        );
+        $billingGroup = $billingGroupOverride ?? $contract->billingGroup;
+        $invoiceNumber = $this->documentNumberService->generateInvoiceNumber($billingGroup, $contract->id);
 
         // Rule 46: TOP pertama manual (dari contract), selanjutnya mengikuti TOP terakhir
         $previousInvoice = Invoice::where('contract_number', $contract->contract_number)
@@ -867,9 +863,6 @@ class InvoiceGenerationService
 
         // Recalculate Due Date based on final Invoice Date
         $dueDate = $this->calculateDueDate($invoiceDate, $paymentTerms);
-
-        // Helper to get Billing Group
-        $billingGroup = $billingGroupOverride ?? $contract->billingGroup;
 
         $invoice = Invoice::create([
             'invoice_number' => $invoiceNumber,

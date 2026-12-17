@@ -288,6 +288,7 @@ class BillingGroupController extends Controller
         $rules = [
             'pic_name' => 'nullable|string|max:255',
             'pic_address' => 'nullable|string',
+            'branch_id' => 'nullable|exists:branches,id',
             // Tax Information (NEW: individual fields)
             'npwp' => 'nullable|string|max:30',
             'nitku' => 'nullable|string|max:30',
@@ -325,7 +326,7 @@ class BillingGroupController extends Controller
             // PIC: hanya field yang dikirim dan berubah. Email/telepon dari user tanpa izin
             // PIC Info diabaikan (field-nya tersembunyi); bila ia mengganti kontak PIC, email/
             // telepon diambil dari kontak itu di server.
-            foreach (['pic_name', 'pic_address'] as $field) {
+            foreach (['pic_name', 'pic_address', 'branch_id'] as $field) {
                 if ($changed($field)) {
                     $attributes[$field] = $request->input($field);
                 }
@@ -1212,6 +1213,7 @@ class BillingGroupController extends Controller
                 'pic_phone' => 'nullable|string|max:20',
                 'pic_email' => 'nullable|email|max:255',
                 'pic_address' => 'nullable|string',
+                'branch_id' => 'nullable|exists:branches,id',
                 // NPWP Information
                 'npwp_number' => 'nullable|string|max:255',
                 'npwp_name' => 'nullable|string|max:255',
@@ -1259,6 +1261,7 @@ class BillingGroupController extends Controller
                     'pic_phone' => $existingBg->pic_phone,
                     'pic_email' => $existingBg->pic_email,
                     'pic_address' => $existingBg->pic_address,
+                    'branch_id' => $existingBg->branch_id,
                     // NPWP Information
                     'npwp_number' => $existingBg->npwp_number,
                     'npwp_name' => $existingBg->npwp_name,
@@ -1369,6 +1372,7 @@ class BillingGroupController extends Controller
                     'pic_phone' => $request->pic_phone,
                     'pic_email' => $request->pic_email,
                     'pic_address' => $request->pic_address,
+                    'branch_id' => $request->branch_id,
                     // NPWP Information
                     'npwp_number' => $request->npwp_number, // Not in form yet but good to have
                     'npwp_name' => $request->npwp_name,
@@ -1463,6 +1467,7 @@ class BillingGroupController extends Controller
                 'billing_end_date' => $billingGroup->billing_end_date,
                 'billing_amount' => $billingGroup->billing_amount,
                 'is_active' => $billingGroup->is_active,
+                'branch_id' => $billingGroup->branch_id,
                 // Salinan ikut membawa Invoice Type sumbernya (dulu jatuh ke default kolom DB soft_copy).
                 'invoice_type' => $billingGroup->invoice_type ?: 'hard_copy',
                 'created_by' => auth()->id() ?? 1,

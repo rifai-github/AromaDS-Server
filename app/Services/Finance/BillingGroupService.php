@@ -138,12 +138,7 @@ class BillingGroupService
         $totalAmount = round($billingGroup->billing_amount + $taxAmount, 2);
 
         $invoice = Invoice::create([
-            'invoice_number' => $this->documentNumberService->generate(
-                'invoice',
-                null,
-                null,
-                $contract->id
-            ),
+            'invoice_number' => $this->documentNumberService->generateInvoiceNumber($billingGroup, $contract->id),
             'contract_id' => $billingGroup->contract_id,
             'contract_number' => $contract->contract_number,
             'po_number' => $contract->po_number, // Mapped from Contract

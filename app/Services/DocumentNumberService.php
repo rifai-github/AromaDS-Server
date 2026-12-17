@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Building;
 use App\Models\City;
 use App\Models\Contract;
+use App\Models\Finance\BillingGroup;
 use App\Models\Quotation;
 use App\Models\JobAdvice;
 use App\Models\OperationalArea;
@@ -258,6 +259,33 @@ class DocumentNumberService
         ]);
         
         return $documentNumber;
+    }
+
+    /**
+     * Nomor invoice. DR 17 Des 2026 14.31 (aturan Catalyst): kode cabang ikut Billing Group /
+     * alamat penagihan, bukan cabang gedung pemasangan. $userBranchId hanya dipakai bila invoice
+     * tidak punya Billing Group maupun kontrak.
+     */
+    public function generateInvoiceNumber(?BillingGroup $billingGroup, ?int $contractId, ?int $userBranchId = null): string
+    {
+        return $this->generate(
+            'invoice',
+            $this->invoiceBranchCode($billingGroup, $contractId),
+            contractId: $contractId,
+            branchId: $userBranchId
+        );
+    }
+
+    public function invoiceBranchCode(?BillingGroup $billingGroup, ?int $contractId): ?string
+    {
+        if ($branch = $billingGroup?->invoiceBranch()) {
+            return $branch->code;
+        }
+
+        // Cabang kontrak = awalan nomornya; kontrak Catalyst Jakarta berawalan ADS.
+        $prefix = strtok((string) DB::table('contracts')->where('id', $contractId)->value('contract_number'), '-');
+
+        return Branch::where('code', $prefix === 'ADS' ? 'JKT' : $prefix)->where('is_active', true)->value('code');
     }
 
     /**

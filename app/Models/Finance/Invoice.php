@@ -1118,14 +1118,9 @@ class Invoice extends Model
                     $contractId = Contract::where('contract_number', $invoice->contract_number)->value('id');
                 }
 
-                $invoice->invoice_number = app(DocumentNumberService::class)->generate(
-                    'invoice',
-                    null,
-                    null,
+                $invoice->invoice_number = app(DocumentNumberService::class)->generateInvoiceNumber(
+                    $invoice->billingGroup,
                     $contractId,
-                    null,
-                    null,
-                    null,
                     auth()->user()?->branch_id
                 );
             }

@@ -122,6 +122,7 @@ class CatalystBillingGroupSplitRepair
                     'pic_phone' => $this->clean($legacy->Telp ?? null) ?? $this->clean($legacy->Phone ?? null),
                     'pic_email' => $this->clean($legacy->EmailBilling ?? null),
                     'pic_address' => $this->clean($legacy->Address ?? null),
+                    'branch_id' => null,
                     'created_by' => $userId,
                     'updated_by' => $userId,
                     'created_at' => now(),

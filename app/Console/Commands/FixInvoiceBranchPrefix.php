@@ -3,18 +3,16 @@
 namespace App\Console\Commands;
 
 use App\Models\Finance\Invoice;
+use App\Models\TaxFileExport;
 use App\Services\DocumentNumberService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Renames auto-generated invoice numbers whose branch prefix no longer
- * matches the contract's actual building location — the symptom of the
- * branch-location corruption fixed by branches:fix-corrupted-locations.
- * Run that command first (or confirm the branch data is already correct)
- * before renumbering invoices, since the expected prefix here is resolved
- * live from the current branches table.
+ * Renames auto-generated invoice numbers whose branch prefix differs from the
+ * billing group's branch (DR 17 Dec 2026: DocumentNumberService::invoiceBranchCode()).
+ * Run billing-groups:backfill-branch first so Catalyst branches are known.
  *
  * Only touches invoices that are still safe to renumber: draft status, not
  * printed, not emailed, no faktur pajak recorded, and no denormalized copy
@@ -27,7 +25,7 @@ class FixInvoiceBranchPrefix extends Command
                             {--contract-number=* : Only process invoices for this contract number, repeatable}
                             {--apply : Apply the fix. Default is dry-run}';
 
-    protected $description = 'Realign auto-generated invoice number prefixes to the contract building\'s actual branch';
+    protected $description = 'Samakan kode cabang nomor invoice draft dengan cabang Billing Group / alamat penagihan';
 
     public function handle(DocumentNumberService $documentNumberService): int
     {
@@ -55,7 +53,7 @@ class FixInvoiceBranchPrefix extends Command
                 }
                 [, $currentBranch, $typeCode, $year, $month] = $m;
 
-                $expectedBranch = $documentNumberService->getBranchCodeFromContract($invoice->contract_id);
+                $expectedBranch = $documentNumberService->invoiceBranchCode($invoice->billingGroup ?: $invoice->contract?->billingGroup, $invoice->contract_id);
                 if (!$expectedBranch || $expectedBranch === $currentBranch) {
                     $skipped++;
                     continue;
@@ -135,6 +133,9 @@ class FixInvoiceBranchPrefix extends Command
         }
         if ($invoice->is_emailed) {
             $reasons[] = 'emailed';
+        }
+        if ($invoice->is_tax_exported || isset(TaxFileExport::activeExportsByInvoice()[$invoice->id])) {
+            $reasons[] = 'Tax File Export';
         }
         if (!empty($invoice->faktur_pajak)) {
             $reasons[] = 'has faktur_pajak';

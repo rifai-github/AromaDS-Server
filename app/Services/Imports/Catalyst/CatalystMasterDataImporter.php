@@ -3652,6 +3652,20 @@ class CatalystMasterDataImporter
         return $this->sourceBillingGroupsByCode = $lookup;
     }
 
+    /** @return array<string, int> Kode Billing Group Catalyst (huruf besar) => branches.id */
+    public function billingGroupBranchIds(): array
+    {
+        $ids = [];
+        foreach ($this->sourceBillingGroupsByCode() as $row) {
+            $branchId = $this->findMappedTargetId('MsBranch', $this->makeKey($row->Branch ?? null), 'branches');
+            if ($branchId) {
+                $ids[mb_strtoupper(trim((string) $row->BillingCode))] = (int) $branchId;
+            }
+        }
+
+        return $ids;
+    }
+
     /**
      * Kontak Finance per customer dari MsCustContact (Type "Finance", aktif, ItemNo terkecil),
      * cadangan PIC billing group bila MsBillingGroup kosong.
@@ -6065,6 +6079,10 @@ class CatalystMasterDataImporter
                 'invoice_type' => $this->findMappedTargetId('MKTContractDt_billing', $this->makeKey([$contractNo, $billingCode]), 'billing_groups')
                     ? ''
                     : 'hard_copy',
+                // DR 17 Des 2026: cabang nomor invoice. Hanya BG baru, pilihan manual tidak ditimpa.
+                'branch_id' => $this->findMappedTargetId('MKTContractDt_billing', $this->makeKey([$contractNo, $billingCode]), 'billing_groups')
+                    ? ''
+                    : ($this->findMappedTargetId('MsBranch', $this->makeKey($legacyBilling->Branch ?? null), 'branches') ?? ''),
                 // Pak Hengky 27 Nov 2026: Bank Payment kontrak (MKTContractHd.BankPayment ->
                 // MsPayType -> bank_payments, step bank_payments) tampil di detail billing group.
                 'payment_method' => $bankFields['payment_method'] ?? null,

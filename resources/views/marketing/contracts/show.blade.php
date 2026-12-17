@@ -1518,6 +1518,7 @@
                                              {{-- Alamat tujuan penagihan (billing_groups.pic_address); inilah
                                                   yang dipakai jadi Billing Address di invoice. --}}
                                              <th data-column="Alamat Penagihan">Alamat Penagihan</th>
+                                             <th data-column="Cabang Invoice">Cabang Invoice</th>
                                              <th data-column="Alamat Penagihan Pajak">Alamat Penagihan Pajak</th>
                                             <th data-column="PIC Finance">PIC Finance</th>
                                             @if($canSeePicInfo)
@@ -1542,6 +1543,7 @@
                                         </tr>
                                         <tr class="filter-row">
                                             <th></th>
+                                            <th><input type="text" class="form-control form-control-sm" placeholder="Filter"></th>
                                             <th><input type="text" class="form-control form-control-sm" placeholder="Filter"></th>
                                             <th><input type="text" class="form-control form-control-sm" placeholder="Filter"></th>
                                             <th><input type="text" class="form-control form-control-sm" placeholder="Filter"></th>
@@ -1757,6 +1759,7 @@
                                                 <td>{{ $nitku }}</td>
                                                  <td>{{ $nik }}</td>
                                                  <td>{{ $alamatTagihan }}</td>
+                                                 <td>{{ app(\App\Services\DocumentNumberService::class)->invoiceBranchCode($billingGroup, $contract->id) ?? '-' }}</td>
                                                  <td>{{ $alamatPenagihan }}</td>
                                                 <td>{{ $picFinance }}</td>
                                                 @if($canSeePicInfo)
@@ -1798,7 +1801,7 @@
                                             </tr>
                                         @empty
                                             <tr>
-                                                 <td colspan="26" class="text-center text-muted">
+                                                 <td colspan="27" class="text-center text-muted">
                                                     <i class="fas fa-info-circle fa-2x mb-2"></i>
                                                     <p>No billing groups found. <a href="{{ route('finance.billing-groups.add', $contract->id) }}">Add new billing group</a></p>
                                                 </td>

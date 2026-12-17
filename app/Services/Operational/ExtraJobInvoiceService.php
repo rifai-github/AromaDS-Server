@@ -129,7 +129,7 @@ class ExtraJobInvoiceService
                 $billingGroup = $contract->billingGroup;
 
                 $invoice = Invoice::create([
-                    'invoice_number' => $this->documentNumberService->generate('invoice', null, null, $contract->id),
+                    'invoice_number' => $this->documentNumberService->generateInvoiceNumber($billingGroup, $contract->id),
                     'customer_id' => $contract->customer_id,
                     'billing_group_id' => $billingGroup->id ?? null,
                     'contract_id' => $contract->id,
