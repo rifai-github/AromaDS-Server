@@ -1437,6 +1437,11 @@
                                         // same product category (all aromas, all packaging sizes). Rows with
                                         // no brand_line fall back to the per-aroma base-name grouping.
                                         $filteredProducts = $products->filter(function($p) use ($isAromaType, $currentVariant, $normalizedCurrentVariant, $normalizedCurrentBaseName, $normalizedCurrentBrandLine, $hasSpecificVariant, $hasStrictAllowedProductList, $hasBrandFamilyScope, $hasCategoryFamilyScope, $currentCategoryId, $currentProductIsUnit, $item, $allowedProductIds, $rentalDetailId, $sqAromaEmpty, $explicitExtraAllowedProductIds) {
+                                            // Produk nonaktif tidak ditawarkan (kembarannya yang aktif yang punya stok).
+                                            if (!$p->is_active && (int) $p->id !== (int) $item->product_id) {
+                                                return false;
+                                            }
+
                                             if (in_array((int) $p->id, $explicitExtraAllowedProductIds, true)) {
                                                 return true;
                                             }
@@ -1592,6 +1597,9 @@
                                                     $displayName .= " [{$product->packagingSize->name}]";
                                                 } elseif ($product->packagingSize) {
                                                     $displayName .= " [{$product->packagingSize->name}]";
+                                                }
+                                                if (!$product->is_active) {
+                                                    $displayName .= ' (nonaktif)';
                                                 }
                                             @endphp
                                             <option value="{{ $product->id }}" 
@@ -3811,7 +3819,7 @@ function setupProductPriceAutofill() {
 }
 
 // Store all products for reset functionality
-const allProducts = @json($products ?? []);
+const allProducts = @json(collect($products ?? [])->where('is_active', true)->values());
 let currentProducts = allProducts; // Track current products in dropdown
 
 // Auto-fill team and products when job assign schedule is selected

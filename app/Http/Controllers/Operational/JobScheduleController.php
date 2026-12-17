@@ -272,7 +272,9 @@ class JobScheduleController extends Controller
             $allowedBranchCodes = empty($branchIds)
                 ? []
                 : Branch::whereIn('id', $branchIds)->pluck('code')->filter()->map(fn ($code) => strtoupper(trim($code)))->unique()->values()->all();
-            $jobAccess = function ($q) use ($accessibleUserIds, $userTeamIds, $branchIds, $branchCityIds, $inAllowedBranch, $allowedBranchCodes) {
+            // Hirarki + Cabang di-set bersamaan: job dari JA bawahan ikut terlihat (Pak Hengky 17 Des 2026).
+            $teamUserIds = empty($branchIds) ? [] : $this->explicitTeamUserIds($user);
+            $jobAccess = function ($q) use ($teamUserIds, $accessibleUserIds, $userTeamIds, $branchIds, $branchCityIds, $inAllowedBranch, $allowedBranchCodes) {
                 if (!empty($branchIds) || !empty($branchCityIds)) {
                     $q->where(function ($branchJobQ) use ($inAllowedBranch, $allowedBranchCodes) {
                         $branchJobQ->where(function ($unnumberedQ) use ($inAllowedBranch) {
@@ -295,6 +297,12 @@ class JobScheduleController extends Controller
                       ->orWhereHas('jobAssignSchedules', function ($assignQ) use ($userTeamIds) {
                           $assignQ->whereIn('team_id', $userTeamIds);
                       });
+
+                    if (!empty($teamUserIds)) {
+                        $q->orWhereHas('jobAdvice', fn ($adviceQ) => $adviceQ->where(fn ($ownerQ) => $ownerQ
+                            ->whereIn('created_by', $teamUserIds)
+                            ->orWhereIn('request_by', $teamUserIds)));
+                    }
 
                     return;
                 }

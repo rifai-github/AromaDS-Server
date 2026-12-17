@@ -212,12 +212,15 @@ trait AccessControlFilterTrait
      * Filter untuk user ber-Hirarki Data Cabang (keputusan klien 26 Nov 2026):
      *  - data yang cabangnya termasuk cabang yang dipilih: terlihat (siapa pun pembuatnya);
      *  - data TANPA cabang: hanya terlihat oleh pembuatnya / bawahannya (perilaku lama);
-     *  - data cabang lain: tidak terlihat;
+     *  - data cabang lain: tidak terlihat, kecuali user itu JUGA di-set Hierarki/Peer, maka data
+     *    bawahan/peer (dan miliknya sendiri) ikut terlihat di cabang mana pun (Pak Hengky & DR
+     *    17 Des 2026, kasus Indra Setiawan);
      *  - akses khusus modul (gudang yang dikelola, logika tambahan seperti tim job) tetap berlaku.
      */
     protected function applyStrictBranchFilter($query, User $user, array $branchIds, $createdByField, $marketingField, string $branchField, $extraAccessLogic, $warehouseField)
     {
         $accessibleUserIds = $this->dataAccessibleUserIds($user);
+        $teamUserIds = $this->explicitTeamUserIds($user);
         $managedWarehouseIds = \App\Models\Warehouse::where(function ($q) use ($user) {
             $q->where('manager', $user->id)
                 ->orWhereHas('admins', fn ($sq) => $sq->where('user_id', $user->id));
@@ -226,16 +229,15 @@ trait AccessControlFilterTrait
             ->pluck('id')
             ->toArray();
 
-        $query->where(function ($containerQ) use ($branchIds, $branchField, $accessibleUserIds, $createdByField, $marketingField, $extraAccessLogic, $managedWarehouseIds, $warehouseField) {
-            $containerQ->where(function ($q) use ($branchIds, $branchField, $accessibleUserIds, $createdByField, $marketingField, $managedWarehouseIds, $warehouseField) {
-                $ownRecord = function ($ownQ) use ($accessibleUserIds, $createdByField, $marketingField) {
-                    $ownQ->where(function ($creatorQ) use ($accessibleUserIds, $createdByField, $marketingField) {
-                        $creatorQ->whereIn($createdByField, $accessibleUserIds);
-                        if ($marketingField && $marketingField !== $createdByField) {
-                            $creatorQ->orWhereIn($marketingField, $accessibleUserIds);
-                        }
-                    });
+        $query->where(function ($containerQ) use ($branchIds, $branchField, $accessibleUserIds, $teamUserIds, $createdByField, $marketingField, $extraAccessLogic, $managedWarehouseIds, $warehouseField) {
+            $containerQ->where(function ($q) use ($branchIds, $branchField, $accessibleUserIds, $teamUserIds, $createdByField, $marketingField, $managedWarehouseIds, $warehouseField) {
+                $ownedBy = fn (array $userIds) => function ($creatorQ) use ($userIds, $createdByField, $marketingField) {
+                    $creatorQ->whereIn($createdByField, $userIds);
+                    if ($marketingField && $marketingField !== $createdByField) {
+                        $creatorQ->orWhereIn($marketingField, $userIds);
+                    }
                 };
+                $ownRecord = fn ($ownQ) => $ownQ->where($ownedBy($accessibleUserIds));
 
                 if (str_contains($branchField, '.')) {
                     [$relation, $column] = explode('.', $branchField, 2);
@@ -254,6 +256,10 @@ trait AccessControlFilterTrait
                             $noBranchQ->whereNull($table.'.'.$branchField);
                             $ownRecord($noBranchQ);
                         });
+                }
+
+                if (! empty($teamUserIds)) {
+                    $q->orWhere($ownedBy($teamUserIds));
                 }
 
                 if (! empty($managedWarehouseIds) && $warehouseField) {
@@ -319,8 +325,16 @@ trait AccessControlFilterTrait
         // Keputusan klien 26 Nov 2026: cabang adalah BATAS. Kontrak cabang lain tidak terlihat;
         // kontrak tanpa cabang hanya oleh pembuatnya/marketingnya.
         if (! empty($branchIds)) {
-            return $query->where(function ($q) use ($accessibleUserIds, $contractRelation, $branchIds) {
-                $q->whereHas($contractRelation.'.quotation', fn ($quotationQuery) => $quotationQuery->whereIn('branch_id', $branchIds))
+            $teamUserIds = $this->explicitTeamUserIds($user);
+
+            return $query->where(function ($q) use ($accessibleUserIds, $teamUserIds, $contractRelation, $branchIds) {
+                if (! empty($teamUserIds)) {
+                    $q->whereHas($contractRelation, fn ($contractQuery) => $contractQuery->where(fn ($ownerQ) => $ownerQ
+                        ->whereIn('created_by', $teamUserIds)
+                        ->orWhereIn('marketing_id', $teamUserIds)));
+                }
+
+                $q->orWhereHas($contractRelation.'.quotation', fn ($quotationQuery) => $quotationQuery->whereIn('branch_id', $branchIds))
                     ->orWhere(function ($noBranchQ) use ($accessibleUserIds, $contractRelation) {
                         $noBranchQ->whereDoesntHave($contractRelation.'.quotation', fn ($quotationQuery) => $quotationQuery->whereNotNull('branch_id'))
                             ->whereHas($contractRelation, function ($contractQuery) use ($accessibleUserIds) {
@@ -376,6 +390,22 @@ trait AccessControlFilterTrait
         }
 
         return array_values(array_filter(array_map('intval', (array) $ids)));
+    }
+
+    /**
+     * User + bawahan/peer-nya bila Hierarki atau Peer di-set aktif bersama Hirarki Cabang; kosong
+     * bila hanya Cabang yang di-set (Cabang tetap batas, keputusan 26 Nov 2026).
+     *
+     * @return array<int, int>
+     */
+    private function explicitTeamUserIds(User $user): array
+    {
+        $hasTeamAccess = $user->accessLevels()
+            ->whereIn('access_type', ['hierarchical', 'peer'])
+            ->where('is_active', true)
+            ->exists();
+
+        return $hasTeamAccess ? array_values(array_map('intval', $this->getAccessibleUserIds($user))) : [];
     }
 
     /**

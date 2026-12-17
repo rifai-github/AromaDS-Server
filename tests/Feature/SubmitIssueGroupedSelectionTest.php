@@ -822,6 +822,12 @@ class SubmitIssueGroupedSelectionTest extends TestCase
         $errors = $this->validateBomTargets(40);
 
         $this->assertSame([], $errors);
+
+        // Pak Hengky 17 Des 2026 (BTM-IF/26-12/0004): boleh kurang, tapi tidak boleh 0.
+        DB::table('material_issue_items')->where('id', 80)->update(['quantity' => 0]);
+        $errors = $this->validateBomTargets(40);
+        $this->assertCount(1, $errors);
+        $this->assertStringContainsString('tidak boleh 0', $errors[0]);
     }
 
     public function test_material_issue_over_bom_target_still_blocked_for_install_free_job(): void

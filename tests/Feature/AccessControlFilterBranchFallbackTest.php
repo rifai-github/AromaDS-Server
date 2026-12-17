@@ -270,4 +270,26 @@ class AccessControlFilterBranchFallbackTest extends TestCase
 
         $this->assertSame([300, 302], $visibleIds);
     }
+
+    /** Pak Hengky & DR 17 Des 2026 (Indra Setiawan): Hirarki + Cabang di-set bersamaan = keduanya berlaku. */
+    public function test_hierarchy_combined_with_branch_also_shows_team_records_from_other_branches(): void
+    {
+        DB::table('users')->insert(['id' => 5, 'name' => 'Supervisor', 'branch_id' => 24]);
+        DB::table('users')->insert(['id' => 6, 'name' => 'Bawahan Jakarta', 'branch_id' => 31]);
+        DB::table('users')->insert(['id' => 7, 'name' => 'Orang lain', 'branch_id' => 31]);
+        foreach (['branch' => ['allowed_branches' => [24]], 'hierarchical' => ['subordinates' => [6]]] as $type => $config) {
+            DB::table('user_access_levels')->insert(['user_id' => 5, 'access_type' => $type, 'access_config' => json_encode($config), 'is_active' => true]);
+        }
+        DB::table('records')->insert([
+            ['id' => 300, 'created_by' => 7, 'branch_id' => 24], // cabang yang dipilih
+            ['id' => 301, 'created_by' => 6, 'branch_id' => 31], // bawahan di cabang lain
+            ['id' => 302, 'created_by' => 7, 'branch_id' => 31], // orang lain di cabang lain
+        ]);
+
+        $this->mock(\App\Services\AccessControlService::class)->shouldReceive('getAllSubordinateIds')->andReturn([6]);
+
+        $visibleIds = $this->filterAsController($this->recordModel()->newQuery(), User::findOrFail(5))->orderBy('id')->pluck('id')->all();
+
+        $this->assertSame([300, 301], $visibleIds);
+    }
 }

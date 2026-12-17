@@ -330,6 +330,19 @@ class JobAssignMaterialIssueController extends Controller
         $bomUnderIssueExemptTypes = ['install_free', 'extra', 'complain'];
 
         foreach ($groups as $group) {
+            // Pak Hengky 17 Des 2026 (BTM-IF/26-12/0004): Install Free boleh kurang dari target, tapi tidak boleh 0.
+            if ($jobType === 'install_free' && $group['total_bom_qty'] <= 0) {
+                $errors[] = sprintf(
+                    'Material issue %s (Job %s, Room %s - %s): Qty Issue tidak boleh 0. Install Free boleh kurang dari target, minimal 1.',
+                    $issueNumber,
+                    $jobNumber,
+                    $group['room_name'],
+                    $group['product_type']
+                );
+
+                continue;
+            }
+
             $diff = $group['total_bom_qty'] - $group['target_bom_qty'];
 
             if (abs($diff) <= 0.01) {
@@ -791,8 +804,17 @@ class JobAssignMaterialIssueController extends Controller
         // yang ia ikuti), bukan buatannya sendiri di cabang lain.
         $explicitBranchIds = $this->explicitAccessBranchIds($user);
         if (!empty($explicitBranchIds)) {
-            return $query->where(function ($q) use ($userTeamIds, $explicitBranchIds) {
-                $q->whereHas('jobAssignSchedule.jobSchedule.building', function ($subQ) use ($explicitBranchIds) {
+            $teamUserIds = $this->explicitTeamUserIds($user);
+
+            return $query->where(function ($q) use ($userTeamIds, $explicitBranchIds, $teamUserIds) {
+                // Hirarki + Cabang di-set bersamaan: job dari JA bawahan ikut terlihat (Pak Hengky 17 Des 2026).
+                if (!empty($teamUserIds)) {
+                    $q->whereHas('jobAssignSchedule.jobSchedule.jobAdvice', fn ($adviceQ) => $adviceQ->where(fn ($ownerQ) => $ownerQ
+                        ->whereIn('created_by', $teamUserIds)
+                        ->orWhereIn('request_by', $teamUserIds)));
+                }
+
+                $q->orWhereHas('jobAssignSchedule.jobSchedule.building', function ($subQ) use ($explicitBranchIds) {
                     $subQ->whereIn('branch_id', $explicitBranchIds);
                 })->orWhereHas('materialIssue.warehouse', function ($subQ) use ($explicitBranchIds) {
                     $subQ->whereIn('branch_id', $explicitBranchIds);
@@ -1078,7 +1100,7 @@ class JobAssignMaterialIssueController extends Controller
         });
 
         $products = MasterProduct::query()
-            ->select('id', 'name', 'sku', 'product_type_id', 'product_category_id', 'packaging_size_id', 'bom_quantity', 'variant_name', 'brand_line', 'last_unit_price')
+            ->select('id', 'name', 'sku', 'product_type_id', 'product_category_id', 'packaging_size_id', 'bom_quantity', 'variant_name', 'brand_line', 'last_unit_price', 'is_active')
             ->with([
                 'productType:id,name,is_unit',
                 'productCategory:id,name,is_unit',
@@ -1142,7 +1164,7 @@ class JobAssignMaterialIssueController extends Controller
             ->orderBy('created_at', 'desc')
             ->get();
         $teams = Team::orderBy('team_name')->get();
-        $products = MasterProduct::orderBy('name')->get();
+        $products = MasterProduct::where('is_active', true)->orderBy('name')->get();
         $warehouses = Warehouse::orderBy('name')->get();
 
         // Return JSON for AJAX requests (modal system)
@@ -2208,13 +2230,16 @@ class JobAssignMaterialIssueController extends Controller
         // rows. Swapping a unit still requires the change-reason note (see
         // handleRentalProductChange / checkProductChanges).
         // MOM12: Include product_type_id untuk filter berdasarkan component
+        // Produk nonaktif tidak ditawarkan, kecuali yang sudah terpasang di MA ini.
+        $savedProductIds = $jobAssignMaterialIssue->materialIssue?->items()->pluck('product_id') ?? collect();
         $products = MasterProduct::with(['productCategory', 'productType', 'packagingSize'])
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $savedProductIds))
             ->orderBy('name')
             ->get()
             ->map(function($product) {
                 return [
                     'id' => $product->id,
-                    'name' => $product->name,
+                    'name' => $product->name . ($product->is_active ? '' : ' (nonaktif)'),
                     'sku' => $product->sku,
                     'brand_line' => $product->brand_line,
                     'variant_name' => $product->variant_name,
@@ -4085,6 +4110,7 @@ class JobAssignMaterialIssueController extends Controller
                                 }
                             })
                             ->where('id', '!=', $product->id)
+                            ->where('is_active', true)
                             ->whereNotNull('packaging_size_id')
                             ->with(['productCategory', 'productType', 'packagingSize'])
                             ->get();
@@ -6041,6 +6067,12 @@ class JobAssignMaterialIssueController extends Controller
             $productChanged = (int) $request->product_id !== (int) $item->product_id;
             $rentalDetailId = $this->extractSavedItemComponentId($item->notes);
             $isAllowedProductForRentalDetail = false;
+
+            // Pak Hengky 17 Des 2026 (Freesiae Pyruz 50 ml): produk kembar yang sudah dinonaktifkan
+            // tetap bisa dipilih sehingga stoknya terbaca OUT OF STOCK.
+            if ($productChanged && !$newProduct->is_active) {
+                return $this->rejectMaterialUpdate($item, $request->product_id, 'Produk ini sudah nonaktif. Pilih produk yang masih aktif.', 422);
+            }
 
             // Klien 24 Nov 2026: ruangan yang aroma SQ-nya kosong (SQ import Catalyst) boleh
             // memilih aroma apa pun di kategori yang sama, lepas dari daftar material rental
