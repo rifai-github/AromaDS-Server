@@ -2198,7 +2198,7 @@ class JobController extends Controller
             // behavior that must not apply to Complain). Checked separately here so this
             // merge stays in sync with the mobile button's own gate without widening
             // isServiceLikeJob() itself.
-            if ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job)) {
+            if ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job, $roomName)) {
                 $swapUnitOnWallQuery = \App\Models\UnitOnWall::where('status', 'active')
                     ->where('customer_id', $job->jobAdvice->customer_id)
                     ->where('building_id', $job->building_id);
@@ -3625,8 +3625,10 @@ class JobController extends Controller
      * Job yang mendatangi unit yang SUDAH terpasang tanpa material dari gudang: semua Complain,
      * dan Extra dengan "With Materials = No" (Tim 2 Des 2026). Tidak ada inventory issuing
      * untuk dicocokkan, jadi SN unit dicocokkan ke Unit On Wall di ruangan job itu.
+     * Extra dengan material tapi tanpa unit di ruangan itu (cuma aroma/cleaner) juga memakai unit
+     * yang terpasang (Topan 17 Des 2026): dulu APK minta SN, tapi SN terpasang selalu ditolak.
      */
-    private function usesInstalledUnitWithoutMaterial($job): bool
+    private function usesInstalledUnitWithoutMaterial($job, ?string $roomName = null): bool
     {
         if ($this->isComplainJobType($job)) {
             return true;
@@ -3638,7 +3640,21 @@ class JobController extends Controller
 
         $jobAdvice = $job->jobAdvice ?? null;
 
-        return $jobAdvice !== null && ! $jobAdvice->with_materials;
+        if ($jobAdvice === null || ! $jobAdvice->with_materials) {
+            return $jobAdvice !== null;
+        }
+
+        $materialIssueIds = $this->materialIssuesForJob($job)->pluck('id');
+        $roomName = strtolower(trim((string) $roomName));
+
+        return $materialIssueIds->isNotEmpty() && ! \App\Models\MaterialIssueItem::whereIn('material_issue_id', $materialIssueIds)
+            ->where('quantity', '>', 0)
+            ->whereHas('product.productCategory', fn ($query) => $query->where('is_unit', true))
+            ->when($roomName !== '', fn ($query) => $query->where(fn ($q) => $q
+                ->whereRaw('LOWER(TRIM(room_name)) = ?', [$roomName])
+                ->orWhereNull('room_name')
+                ->orWhere('room_name', '')))
+            ->exists();
     }
 
     private function isComplainJobType($jobOrType): bool
@@ -4198,7 +4214,7 @@ class JobController extends Controller
 
         // Topan 16 Des 2026 (MARS-NR/26-12/0001): Complain/Extra tanpa material tak punya issuing,
         // jadi slot = 0 dan ruangan qty 2 selesai setelah 1 SN. Slot ikut qty rental JA.
-        if ($this->usesInstalledUnitWithoutMaterial($job)) {
+        if ($this->usesInstalledUnitWithoutMaterial($job, $roomName ?: $room->room_name)) {
             $qty = $this->jobAdviceRoomRequiresUnit($room) ? $this->jobAdviceRoomUnitQuantity($room) : 0;
 
             return $qty > 1 ? $qty : 0;
@@ -4231,7 +4247,7 @@ class JobController extends Controller
     /** Slot unit untuk job yang mengerjakan unit yang SUDAH terpasang; 0 untuk job lain (pakai issuing). */
     private function installedUnitSlotCountForRoom(JobSchedule $job, \App\Models\JobAdviceRoom $room): int
     {
-        return $this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job)
+        return $this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job, $room->room_name)
             ? $this->requiredUnitSlotCountForRoom($job, $room, $room->room_name)
             : 0;
     }
@@ -5333,7 +5349,7 @@ class JobController extends Controller
         ?string $roomName = null
     ): array {
         // Complain/Extra tanpa material ikut: APK memakai daftar ini untuk membuka rental pemilik SN.
-        if (!$this->isServiceLikeJob($job) && !$this->usesInstalledUnitWithoutMaterial($job)) {
+        if (!$this->isServiceLikeJob($job) && !$this->usesInstalledUnitWithoutMaterial($job, $roomName ?: $room?->room_name)) {
             return [];
         }
 
@@ -8605,7 +8621,7 @@ class JobController extends Controller
         // terdaftar untuk job ini" (confirmed live on QA 3 Sep 2026, job 725
         // SBY-NR/26-08/0004, SN DW300W2606017 which is active on the wall in the job's own
         // room). The customer/building/room/room-name checks below still apply unchanged.
-        if (!$serialNumber && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job))) {
+        if (!$serialNumber && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job, $request->room_name))) {
             // Web Alignment: Even for fallback, we must stay within the job's registered rooms
             $jobAdvice = $job->jobAdvice;
             $roomIds = [];
@@ -8765,7 +8781,7 @@ class JobController extends Controller
         // punya SN tercatat, SN yang diinput teknisi langsung dicatat dan pekerjaan bisa
         // dimulai. Bila ruangan itu sudah punya SN, atau SN-nya sudah terdaftar di tempat lain,
         // validasi tetap berlaku seperti biasa.
-        if (! $request->boolean('resolve_only') && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job))) {
+        if (! $request->boolean('resolve_only') && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job, $request->room_name))) {
             $recorded = $this->recordSerialForUnitWithoutSn($job, $serialNumberInput, $selectedRoomName, $request->filled('room_id') ? (int) $request->room_id : null);
             if ($recorded instanceof \Illuminate\Http\JsonResponse) {
                 return $recorded;
@@ -8803,7 +8819,7 @@ class JobController extends Controller
         // ruangan dari daftar, lalu scan di dalam ruangan (SN dicatat otomatis di sana).
         $roomPickerHint = null;
         if ($request->boolean('resolve_only') && ! $teamHeldRejection
-            && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job))) {
+            && ($this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job, $request->room_name))) {
             $roomPickerHint = $this->roomPickerHintForUnknownSerial(trim($serialNumberInput));
         }
 

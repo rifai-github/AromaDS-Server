@@ -521,6 +521,48 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
         $this->assertSame(404, $status);
     }
 
+    /** Topan 17 Des 2026: Extra "With Materials = Yes" yang materialnya cuma aroma tetap memakai unit terpasang. */
+    public function test_extra_job_with_material_but_no_unit_accepts_the_serial_number_on_the_wall(): void
+    {
+        $job = $this->seedNoMaterialFixture('extra');
+        JobAdvice::whereKey($job->job_advice_id)->update(['with_materials' => true]);
+        Schema::create('product_categories', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_unit')->nullable();
+            $table->softDeletes();
+        });
+        Schema::create('material_issue_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('material_issue_id');
+            $table->unsignedBigInteger('product_id');
+            $table->string('room_name')->nullable();
+            $table->decimal('quantity')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::table('master_products', fn (Blueprint $table) => $table->unsignedBigInteger('product_category_id')->nullable());
+        DB::table('product_categories')->insert([['id' => 3, 'is_unit' => false], ['id' => 4, 'is_unit' => true]]);
+        DB::table('master_products')->update(['product_category_id' => 4]);
+        $aroma = DB::table('master_products')->insertGetId(['name' => 'Aroma', 'sku' => 'ARM', 'product_category_id' => 3]);
+        $issue = DB::table('material_issues')->insertGetId(['issue_number' => 'SBY-MI/26-12/0001', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_assign_material_issues')->insert(['job_assign_schedule_id' => DB::table('job_assign_schedules')->value('id'), 'material_issue_id' => $issue]);
+        DB::table('material_issue_items')->insert([
+            ['material_issue_id' => $issue, 'product_id' => $aroma, 'room_name' => 'Ruang Extra', 'quantity' => 2],
+            ['material_issue_id' => $issue, 'product_id' => self::PRODUCT_ID, 'room_name' => 'Ruang Lain', 'quantity' => 1],
+        ]);
+
+        [$status, $payload] = $this->validate($job->fresh(), self::SERIAL);
+        $this->assertSame(200, $status, json_encode($payload));
+
+        // Unit baru dikeluarkan gudang untuk ruangan ini: SN harus dari material, bukan unit lama.
+        DB::table('material_issue_items')->update(['room_name' => 'Ruang Extra']);
+        [$status] = $this->validate($job->fresh(), self::SERIAL);
+        $this->assertSame(404, $status);
+
+        Schema::dropIfExists('material_issue_items');
+        Schema::dropIfExists('product_categories');
+    }
+
     public function test_install_job_without_material_still_rejects_an_installed_serial_number(): void
     {
         $job = $this->seedNoMaterialFixture('install');
