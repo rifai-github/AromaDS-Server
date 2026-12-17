@@ -292,4 +292,25 @@ class AccessControlFilterBranchFallbackTest extends TestCase
 
         $this->assertSame([300, 301], $visibleIds);
     }
+
+    /** Pipeline diurutkan "Updated By" (user 823, 17 Des 2026): join ke users membuat created_by ambigu. */
+    public function test_filter_works_when_the_list_is_joined_for_sorting(): void
+    {
+        Schema::table('users', fn (Blueprint $table) => $table->unsignedBigInteger('created_by')->nullable());
+        DB::table('users')->insert(['id' => 5, 'name' => 'Sales', 'branch_id' => 24, 'created_by' => 1]);
+        DB::table('users')->insert(['id' => 6, 'name' => 'Tanpa cabang', 'branch_id' => null, 'created_by' => 1]);
+        DB::table('user_access_levels')->insert(['user_id' => 5, 'access_type' => 'branch', 'access_config' => json_encode(['allowed_branches' => [24]]), 'is_active' => true]);
+        DB::table('records')->insert(['id' => 300, 'created_by' => 5, 'branch_id' => null]);
+        DB::table('records')->insert(['id' => 301, 'created_by' => 6, 'branch_id' => null]);
+
+        foreach ([5 => [300], 6 => [301]] as $userId => $expected) {
+            $visibleIds = $this->filterAsController($this->recordModel()->newQuery(), User::findOrFail($userId))
+                ->leftJoin('users as creator', 'records.created_by', '=', 'creator.id')
+                ->orderBy('creator.name')
+                ->pluck('records.id')
+                ->all();
+
+            $this->assertSame($expected, $visibleIds);
+        }
+    }
 }

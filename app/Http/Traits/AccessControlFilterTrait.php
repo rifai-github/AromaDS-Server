@@ -78,6 +78,10 @@ trait AccessControlFilterTrait
             return $query;
         }
 
+        // Beri nama tabel: daftar yang diurutkan lewat join (Pipeline, Contract) punya created_by ganda.
+        $createdByField = $query->qualifyColumn($createdByField);
+        $marketingField = $marketingField ? $query->qualifyColumn($marketingField) : $marketingField;
+
         // Keputusan klien 26 Nov 2026: Hirarki Data tipe Cabang adalah BATAS, bukan tambahan.
         // User yang di-set "Cabang: Bali" hanya melihat data cabang Bali — data cabang Bandung
         // tidak muncul walau ia sendiri yang membuatnya. Dulu cabang di-OR dengan data

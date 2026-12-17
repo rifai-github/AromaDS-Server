@@ -140,15 +140,15 @@ class ContractController extends Controller
         }
 
         if ($request->filled('customer_id')) {
-            $query->where('customer_id', $request->customer_id);
+            $query->where('contracts.customer_id', $request->customer_id);
         }
 
         if ($request->filled('quotation_id')) {
-            $query->where('quotation_id', $request->quotation_id);
+            $query->where('contracts.quotation_id', $request->quotation_id);
         }
 
         if ($request->filled('marketing_id')) {
-            $query->where('marketing_id', $request->marketing_id);
+            $query->where('contracts.marketing_id', $request->marketing_id);
         }
 
         if ($request->filled('date_from')) {
