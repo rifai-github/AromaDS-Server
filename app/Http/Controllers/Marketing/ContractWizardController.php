@@ -320,6 +320,7 @@ class ContractWizardController extends Controller
             'billing_addresses' => 'nullable|array',
             'billing_addresses.*.billing_group_id' => 'nullable|exists:billing_groups,id', // For reuse existing billing group
             'billing_addresses.*.pic_address' => 'nullable|string|max:1000',
+            'billing_addresses.*.branch_id' => 'nullable|exists:branches,id',
             'billing_addresses.*.buildings' => 'nullable|array',
             'billing_addresses.*.buildings.*' => 'nullable|exists:buildings,id',
             'source_contract_ids' => 'nullable|array',
@@ -796,6 +797,7 @@ class ContractWizardController extends Controller
                         'nik' => $nik,
                         'npwp_address' => $taxAddress, // NEW: Save the tax address
                         'pic_address' => $billingAddressText,
+                        'branch_id' => $billingAddress['branch_id'] ?? null,
                         'pic_name' => $picName,
                         'pic_email' => $picEmail ?? $billingEmail,
                         'pic_phone' => $picPhone,

@@ -2724,6 +2724,16 @@ function addBillingAddress() {
             <textarea name="billing_addresses[${addressIndex}][pic_address]" id="billingAddressText_${addressIndex}" class="form-control" rows="2" maxlength="1000" placeholder="Contoh: Jl. Sudirman No. 1, Jakarta"></textarea>
             <small class="text-gray-500 text-xs mt-1 block">Isi bila invoice dikirim ke alamat lain. Kosong = alamat gedung pertama yang dipilih di atas.</small>
         </div>
+        <div class="form-group">
+            <label class="form-label" for="billingBranch_${addressIndex}">Cabang Invoice</label>
+            <select name="billing_addresses[${addressIndex}][branch_id]" id="billingBranch_${addressIndex}" class="form-control">
+                <option value="">Otomatis (ikut alamat penagihan)</option>
+                @foreach(\App\Models\Branch::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']) as $branch)
+                <option value="{{ $branch->id }}">{{ $branch->code }} - {{ $branch->name }}</option>
+                @endforeach
+            </select>
+            <small class="text-gray-500 text-xs mt-1 block">Kode cabang di nomor invoice. Otomatis: cabang gedung yang alamatnya dipakai sebagai alamat penagihan; kalau bukan alamat gedung, cabang kontrak.</small>
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="form-group">
                 <label class="form-label">PIC Finance</label>
@@ -3197,6 +3207,7 @@ function updateBillingAddressData() {
             
             address.tax_id = element.querySelector('input[name*="[tax_id]"]')?.value || '';
             address.pic_address = element.querySelector('textarea[name*="[pic_address]"]')?.value.trim() || '';
+            address.branch_name = element.querySelector('select[name*="[branch_id]"]')?.selectedOptions[0]?.textContent.trim() || '';
             
             // Capture PIC Finance and Email
             const picFinanceSelect = element.querySelector('select[name*="[pic_finance]"]');
@@ -3298,6 +3309,10 @@ function loadBuildingSelection() {
                         <div class="flex items-start">
                             <div class="w-1/3 text-sm font-medium text-gray-700 pr-4">Alamat Penagihan</div>
                             <div class="w-2/3 text-sm text-gray-900">: ${address.pic_address ? $('<div>').text(address.pic_address).html() : 'Sama dengan alamat gedung pertama'}</div>
+                        </div>
+                        <div class="flex items-start">
+                            <div class="w-1/3 text-sm font-medium text-gray-700 pr-4">Cabang Invoice</div>
+                            <div class="w-2/3 text-sm text-gray-900">: ${$('<div>').text(address.branch_name || '-').html()}</div>
                         </div>
                     </div>
                 </div>
