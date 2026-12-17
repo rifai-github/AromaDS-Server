@@ -235,7 +235,8 @@ class BuildingController extends Controller
             // Use output buffering to catch view errors
             ob_start();
             try {
-                $view = view('operational.buildings.index', compact('buildings', 'provinces', 'cities', 'districts', 'subdistricts', 'customers'));
+                $branches = Branch::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']);
+                $view = view('operational.buildings.index', compact('buildings', 'provinces', 'cities', 'districts', 'subdistricts', 'customers', 'branches'));
                 $content = $view->render();
                 ob_end_clean();
                 return response($content);
@@ -314,6 +315,7 @@ class BuildingController extends Controller
         'fax' => 'nullable|string|max:20',
         'email' => 'nullable|email|max:100',
         'status_update' => 'boolean',
+        'branch_id' => 'nullable|exists:branches,id',
     ]);
 
     if ($validator->fails()) {
@@ -341,6 +343,7 @@ class BuildingController extends Controller
             'city_id' => $request->city_id,
             'district_id' => $request->district_id,
             'subdistrict_id' => $request->subdistrict_id,
+            'branch_id' => $request->branch_id ?: null,
             'kode_pos' => $request->kode_pos ?? $request->postal_code,
             'postal_code' => $request->postal_code ?: $request->kode_pos,
             'phone_1' => $request->phone_1,

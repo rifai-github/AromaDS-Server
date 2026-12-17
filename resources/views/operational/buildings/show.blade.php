@@ -363,6 +363,8 @@
                                     <span class="text-xs text-gray-500">(diatur manual)</span>
                                 @elseif($effectiveBranch)
                                     <span class="text-xs text-gray-500">(dari area operasional)</span>
+                                @elseif($building->city_id)
+                                    <span class="text-xs" style="color: #b45309;">(lokasi belum dalam cakupan cabang)</span>
                                 @endif
                             </div>
                         </div>
@@ -585,13 +587,14 @@
                              setelah diganti yang memakai branch baru. --}}
                         <div class="form-group col-span-2">
                             <label class="form-label">Branch</label>
-                            <select name="branch_id" class="form-input select2">
+                            <select name="branch_id" class="form-input" data-no-select2>
                                 <option value="">Ikut area operasional{{ $operationalBranch ? ' ('.$operationalBranch->name.')' : '' }}</option>
                                 @foreach($branches as $branchOption)
                                     <option value="{{ $branchOption->id }}" {{ (int) $building->branch_id === (int) $branchOption->id ? 'selected' : '' }}>{{ $branchOption->name }}{{ $branchOption->code ? ' ('.$branchOption->code.')' : '' }}</option>
                                 @endforeach
                             </select>
                             <small class="text-gray-500">Job berikutnya di gedung ini mengikuti branch ini. Job yang sudah ada tidak berubah.</small>
+                            @include('operational.buildings.partials.branch-warning', ['show' => $building->city_id && ! $operationalBranch && ! $building->branch_id])
                         </div>
                     </div>
                 </div>
@@ -635,10 +638,12 @@
     </div>
 </div>
 
+@include('operational.buildings.partials.branch-coverage-script')
 <script>
     function openEditModal() {
         document.getElementById('editModalOverlay').classList.add('show');
         document.body.style.overflow = 'hidden';
+        bindEditForm();
         
         // Initialize Select2 with proper width and parent
         if (typeof jQuery !== 'undefined' && jQuery.fn.select2) {
@@ -655,15 +660,25 @@
     // tinggal di form (tampak "tersimpan" saat Edit dibuka lagi dan ikut terkirim saat Update).
     // Perubahan yang dibatalkan dibuang dengan memuat ulang data dari server.
     let editFormDirty = false;
-    document.addEventListener('DOMContentLoaded', function () {
+    let boundEditForm = null;
+    // Dipasang saat modal dibuka: layout meng-clone semua modal overlay sesudah load, jadi
+    // listener yang dipasang di DOMContentLoaded hilang.
+    function bindEditForm() {
         const form = document.getElementById('editForm');
+        if (boundEditForm === form) return;
+        boundEditForm = form;
         const markDirty = () => { editFormDirty = true; };
         form.addEventListener('input', markDirty);
         form.addEventListener('change', markDirty);
         if (typeof jQuery !== 'undefined') {
             jQuery(form).on('select2:select select2:unselect', markDirty);
+            const regions = ['province_id', 'city_id', 'district_id', 'subdistrict_id'];
+            const refreshBranch = () => refreshBranchCoverage(form.elements.branch_id,
+                Object.fromEntries(regions.map(name => [name, form.elements[name].value])), 'Ikut area operasional');
+            regions.forEach(name => jQuery(form.elements[name]).on('change', refreshBranch));
+            refreshBranch();
         }
-    });
+    }
 
     function closeEditModal() {
         document.getElementById('editModalOverlay').classList.remove('show');

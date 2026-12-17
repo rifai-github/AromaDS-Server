@@ -937,6 +937,7 @@
     </div>
 </div>
 
+@include('operational.buildings.partials.branch-coverage-script')
 <script>
 // Global variables
 let selectedIdsForRetry = [];
@@ -1002,6 +1003,19 @@ function closeModal() {
     document.getElementById('modalFooter').innerHTML = '';
     window.initialLocationValues = null;
 }
+
+// Branch gedung, sama dengan form Edit di detail gedung (Pak Hengky 17 Des 2026 18.04).
+const branchFieldHtml = `
+    <div class="form-group">
+        <label class="form-label">Branch</label>
+        <select name="branch_id" class="form-input" data-no-select2>
+            <option value="">Ikut area operasional</option>
+            @foreach($branches as $branchOption)
+            <option value="{{ $branchOption->id }}">{{ $branchOption->name }}{{ $branchOption->code ? ' ('.$branchOption->code.')' : '' }}</option>
+            @endforeach
+        </select>
+        @include('operational.buildings.partials.branch-warning')
+    </div>`;
 
 // CRUD Modal functions
 function openCreateModal() {
@@ -1110,6 +1124,7 @@ function openCreateModal() {
                             <label class="form-label">Postal Code</label>
                             <input type="text" name="kode_pos" class="form-input" placeholder="Auto-fill dari kelurahan" readonly>
                         </div>
+                        ${branchFieldHtml}
                     </div>
                 </div>
             </div>
@@ -1415,6 +1430,7 @@ function openEditModal(id) {
                                     <label class="form-label">Postal Code</label>
                                     <input type="text" name="kode_pos" class="form-input" value="${data.kode_pos || ''}" placeholder="Auto-fill dari kelurahan" readonly>
                                 </div>
+                                ${branchFieldHtml}
                             </div>
                         </div>
                     </div>
@@ -1465,6 +1481,8 @@ function openEditModal(id) {
                 <button type="submit" form="form" class="btn btn-primary">Update Building</button>
             `;
             
+            document.querySelector('#modalBody select[name="branch_id"]').value = data.branch_id || '';
+
             // Setup location cascade for edit modal - wait a bit for DOM to be ready
             setTimeout(async function() {
                 // Initialize Select2 and Listeners FIRST
@@ -1918,6 +1936,11 @@ function setupLocationCascade() {
                 $postalCode.val('');
             }
         });
+
+        const refreshBranch = () => refreshBranchCoverage($modal.find('select[name="branch_id"]')[0], {
+            province_id: $province.val() || '', city_id: $city.val() || '', district_id: $district.val() || '', subdistrict_id: $subdistrict.val() || '',
+        }, 'Ikut area operasional');
+        $modal.find('select[name$="_id"]').not('[name="branch_id"]').off('change.branch').on('change.branch', refreshBranch);
 
         console.log('Location cascade setup completed (jQuery Optimized)');
         

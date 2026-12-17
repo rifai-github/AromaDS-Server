@@ -42,10 +42,12 @@
             @endforeach
         </select>
         <small class="text-muted text-gray-500">Menentukan kode cabang di nomor invoice.</small>
+        @include('operational.buildings.partials.branch-warning', ['show' => $region->city_id && ! $autoBranch && ! $value('branch_id')])
     </div>
 </div>
 @once
 @push('scripts')
+@include('operational.buildings.partials.branch-coverage-script')
 <script>
 jQuery(document).on('change', '.billing-region select', function () {
     const levels = ['province', 'city', 'district', 'subdistrict'];
@@ -76,11 +78,7 @@ jQuery(document).on('change', '.billing-region select', function () {
         getJson('/api/subdistricts/' + picked + '/postal-code').then(data => { if (stillPicked()) field('postal').value = data.postal_code || ''; }).catch(console.error);
     }
 
-    const query = new URLSearchParams(levels.map(name => [name + '_id', field(name).value]));
-    getJson('/api/operational-branch?' + query).then(data => {
-        if (! stillPicked()) return;
-        field('branch').options[0].textContent = data.name ? 'Ikut area operasional (' + data.name + ')' : 'Otomatis (ikut alamat penagihan)';
-    }).catch(console.error);
+    refreshBranchCoverage(field('branch'), Object.fromEntries(levels.map(name => [name + '_id', field(name).value])), 'Otomatis (ikut alamat penagihan)');
 });
 </script>
 @endpush

@@ -10,7 +10,8 @@ use App\Models\OperationalArea;
 /**
  * Tim 30 Nov 2026 (jawaban 1 Des): cabang sebuah gedung.
  *
- * - Default: cabang dari Area Operasional lokasi gedung (kelurahan → kecamatan → kota → provinsi).
+ * - Default: cabang dari Area Operasional lokasi gedung (kelurahan → kecamatan → kota → provinsi
+ *   bila areanya memang seprovinsi); tidak tercakup = null, form menampilkan peringatan.
  * - Bisa diganti manual di detail gedung (buildings.branch_id), mis. gedung Jakarta dilayani Bali.
  *
  * Yang ikut cabang gedung: nomor job yang BARU dibuat. Nomor job yang sudah terbit tidak diubah.
@@ -57,6 +58,9 @@ class BuildingBranchResolver
 
             $area = OperationalArea::with('branch')
                 ->where($column, $value)
+                // Area per kota hanya mencakup kota itu, bukan seluruh provinsinya (Bolaang Mongondow dulu
+                // ikut MANADO karena area Manado satu provinsi - Pak Hengky 17 Des 2026 18.10).
+                ->when($column === 'province_id', fn ($q) => $q->whereNull('city_id'))
                 ->where('is_active', true)
                 ->whereHas('branch', fn ($q) => $q->where('is_active', true))
                 ->first();

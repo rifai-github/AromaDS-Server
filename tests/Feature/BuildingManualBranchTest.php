@@ -105,6 +105,19 @@ class BuildingManualBranchTest extends TestCase
         $this->assertSame('JKT', $numbers->getBranchCodeFromOperationalArea(7));
     }
 
+    /** Pak Hengky 17 Des 2026 18.10: Bolaang Mongondow belum dicentang cabang mana pun, jangan ikut Manado. */
+    public function test_city_outside_every_operational_area_has_no_branch(): void
+    {
+        DB::table('operational_areas')->insert(['branch_id' => 2, 'city_id' => 358, 'province_id' => 39, 'is_active' => true]);
+        $branchOf = fn (array $region) => app(BuildingBranchResolver::class)->operationalAreaBranch(new Building($region))?->code;
+
+        $this->assertSame('BAL', $branchOf(['province_id' => 39, 'city_id' => 358]));
+        $this->assertNull($branchOf(['province_id' => 39, 'city_id' => 349]));
+
+        DB::table('operational_areas')->insert(['branch_id' => 1, 'city_id' => null, 'province_id' => 39, 'is_active' => true]);
+        $this->assertSame('JKT', $branchOf(['province_id' => 39, 'city_id' => 349]), 'Area seprovinsi tetap berlaku');
+    }
+
     public function test_survey_branch_follows_service_branch_not_administrative_province(): void
     {
         // Tim 7 Des 2026 (BDG-SR/26-12/0001): Kota Bekasi (Jawa Barat) dilayani Jakarta.
