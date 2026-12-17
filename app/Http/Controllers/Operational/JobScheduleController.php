@@ -5853,16 +5853,26 @@ class JobScheduleController extends Controller
                 $service->handlePartialCompletion($jobSchedule, now(), Auth::id());
                 $jobSchedule->save();
 
-                DB::commit();
+                // Job sekunjungan yang ruangannya sudah selesai semua tetap ditutup dengan BA ini (sama seperti APK).
+                $finishedJob = app(\App\Http\Controllers\Api\Mobile\JobController::class)
+                    ->finishedScheduleAfterPartialCompletion($jobSchedule);
 
-                return response()->json([
-                    'status' => 'success',
-                    'message' => 'Job ditandai meninggalkan lokasi dengan Berita Acara. Room yang belum selesai dipindahkan ke Job baru (outstanding).',
-                    'data' => [
-                        'ba_number' => $meta['ba_number'] ?? null,
-                        'ba_date' => $meta['ba_date'] ?? null,
-                    ],
-                ]);
+                if (!$finishedJob) {
+                    DB::commit();
+
+                    return response()->json([
+                        'status' => 'success',
+                        'message' => 'Job ditandai meninggalkan lokasi dengan Berita Acara. Room yang belum selesai dipindahkan ke Job baru (outstanding).',
+                        'data' => [
+                            'ba_number' => $meta['ba_number'] ?? null,
+                            'ba_date' => $meta['ba_date'] ?? null,
+                        ],
+                    ]);
+                }
+
+                $service->shareVisitReportWithSiblings($jobSchedule, [$finishedJob], Auth::id());
+                $finishedJob->fill(array_filter($meta));
+                $jobSchedule = $finishedJob;
             }
 
             // Move to done_job + propagate via the shared automation (single state machine).

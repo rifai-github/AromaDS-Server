@@ -5529,7 +5529,7 @@ class JobController extends Controller
             if (!$this->partialCompletionFollowUpsResolved($job)) {
                 return [
                     'ok' => false,
-                    'message' => 'Job lanjutan untuk room yang belum selesai masih New Job. Admin perlu set Suspend atau DPF sebelum verifikasi pekerjaan.',
+                    'message' => 'Room yang belum selesai sudah dipindahkan ke job lanjutan. Selesaikan job lanjutannya dulu, job ini menyusul Done.',
                 ];
             }
         }
@@ -5578,6 +5578,30 @@ class JobController extends Controller
             ], true));
     }
 
+    /** Job sekunjungan (nomor & tipe sama) yang semua ruangannya selesai dan siap ditutup; job yang dibuka didahulukan. */
+    public function finishedScheduleAfterPartialCompletion(JobSchedule $job): ?JobSchedule
+    {
+        $visit = collect([$job->id]);
+        if ($job->job_number) {
+            $visit = $visit->concat(JobSchedule::where('job_number', $job->job_number)
+                ->where('job_advice_id', $job->job_advice_id)
+                ->where('building_id', $job->building_id)
+                ->where('type', $job->type)
+                ->where('id', '!=', $job->id)
+                ->whereNotIn('status', ['done_job', 'completed', 'selesai', 'cancelled', 'undone', 'suspend', 'dpf'])
+                ->orderBy('id')
+                ->pluck('id'));
+        }
+
+        return $visit
+            ->map(fn ($id) => JobSchedule::find($id))
+            ->first(fn ($schedule) => $schedule
+                && $schedule->jobScheduleRooms()->exists()
+                && $schedule->areAllRoomsCompleted()
+                && $this->validateJobReadyForMobileCompletion($schedule)['ok']
+                && !$this->checkJobDependency($schedule)['is_blocked']);
+    }
+
     private function partialCompletionFollowUpsResolved(JobSchedule $job): bool
     {
         $partialRooms = $this->getPartialCompletionSourceRooms($job);
@@ -5589,7 +5613,7 @@ class JobController extends Controller
         foreach ($partialRooms as $room) {
             $followUp = $this->findPartialCompletionFollowUpForRoom($job, $room);
 
-            if (!$followUp || !in_array($followUp->status, ['suspend', 'dpf'], true)) {
+            if (!$followUp || !in_array($followUp->status, ['suspend', 'dpf', 'done_job', 'completed'], true)) {
                 return false;
             }
         }
@@ -7017,9 +7041,25 @@ class JobController extends Controller
             // Handle checkbox "Tidak dapat menyelesaikan semua ruangan"
             $cannotCompleteAllRooms = $this->requestIndicatesCannotCompleteAllRooms($request);
             
+            $finishedJob = $job;
             if ($cannotCompleteAllRooms) {
                 $this->handleCannotCompleteAllRooms($job, now());
-            } else {
+                $job->save();
+
+                // Ruangan yang tersisa sudah pindah; kartu yang ruangannya sudah selesai tetap ditutup
+                // dengan BA ini (JKT-CSR/26-12/0529 dulu nyangkut In Progress).
+                $finishedJob = $this->finishedScheduleAfterPartialCompletion($job);
+                if ($finishedJob && (int) $finishedJob->id !== (int) $job->id) {
+                    $finishedJob->ba_date = $finishedJob->ba_date ?: $job->ba_date;
+                    $finishedJob->ba_number = $finishedJob->ba_number ?: $job->ba_number;
+                    $finishedJob->updated_by = Auth::id();
+                    app(\App\Services\Operational\JobWebCompletionService::class)
+                        ->shareVisitReportWithSiblings($job, [$finishedJob], Auth::id());
+                    $job = $finishedJob;
+                }
+            }
+
+            if ($finishedJob) {
                 // Re-check room completion with a fresh query right before flipping to done_job.
                 // The earlier readiness check (validateJobReadyForMobileCompletion) can be stale if
                 // a concurrent complete_room request is still in flight (offline-sync replay can fire
@@ -7323,19 +7363,19 @@ class JobController extends Controller
             
             \DB::commit();
 
-            $this->recordMobileSync($request, 'verify_job', $job->id);
+            $this->recordMobileSync($request, 'verify_job', (int) $jobScheduleId);
             
             $message = $cannotCompleteAllRooms
-                ? 'Room yang belum selesai berhasil dipindahkan menjadi job outstanding. Verifikasi final bisa dilakukan setelah admin set Suspend atau DPF.'
+                ? 'Room yang belum selesai berhasil dipindahkan ke job lanjutan.'
                 : 'Pekerjaan berhasil diverifikasi';
             
             return response()->json([
                 'status' => 'success',
                 'message' => $message,
                 'data' => [
-                    'job_schedule_id' => $job->id,
+                    'job_schedule_id' => (int) $jobScheduleId,
                     'job_report_id' => $jobReport->id,
-                    'job_status' => $job->status,
+                    'job_status' => JobSchedule::whereKey($jobScheduleId)->value('status'),
                     'cannot_complete_all_rooms' => $cannotCompleteAllRooms,
                 ]
             ]);

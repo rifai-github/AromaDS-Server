@@ -1172,6 +1172,46 @@ class MobilePartialCompletionReturnTest extends TestCase
         $this->assertSame('in_progress', DB::table('job_schedules')->where('id', 12)->value('status'));
     }
 
+    /** Pak Hengky 17 Des 2026 18.26 (JKT-CSR/26-12/0529): satu kunjungan, satu ruangan selesai, satu pindah. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('tappedScheduleProvider')]
+    public function test_partial_completion_closes_the_finished_schedule_of_the_same_visit(int $tapped): void
+    {
+        $this->seedPartialCompletionScenario();
+        $now = ['created_at' => now(), 'updated_at' => now()];
+
+        DB::table('job_advices')->insert(['id' => 70] + $now);
+        DB::table('job_advice_rooms')->insert([['id' => 80, 'job_advice_id' => 70] + $now, ['id' => 81, 'job_advice_id' => 70] + $now]);
+        DB::table('job_schedules')->where('id', 10)->update(['job_advice_id' => 70, 'status' => 'in_progress', 'type' => 'Install (IR)']);
+        DB::table('job_schedules')->insert(['id' => 11, 'job_number' => 'BDG-IR/26-05/0002', 'type' => 'Install (IR)', 'status' => 'in_progress', 'job_advice_id' => 70, 'building_id' => 10, 'branch_id' => 1] + $now);
+        DB::table('job_schedule_rooms')->insert([
+            ['id' => 90, 'job_schedule_id' => 10, 'job_advice_room_id' => 80, 'room_name' => 'Ruang Komisaris', 'room_id' => 800, 'status' => 'completed'] + $now,
+            ['id' => 91, 'job_schedule_id' => 11, 'job_advice_room_id' => 81, 'room_name' => 'Private Room', 'room_id' => 801, 'status' => 'pending'] + $now,
+        ]);
+        DB::table('job_assign_schedules')->insert(['id' => 21, 'job_schedule_id' => 11, 'team_id' => 12, 'status' => 'assigned'] + $now);
+        foreach (['Before Work', 'After Work'] as $type) {
+            DB::table('job_photos')->insert(['job_schedule_id' => 10, 'job_schedule_room_id' => 90, 'photo_path' => "job-verifications/{$type}.jpg", 'photo_type' => $type] + $now);
+        }
+
+        $response = app(JobController::class)->verifyJob(Request::create("/api/v1/mobile/jobs/{$tapped}/verify", 'POST', [
+            'pic_name' => 'Bapak Patra',
+            'cannot_complete_all_rooms' => '1',
+            'signature' => 'data:image/png;base64,'.base64_encode('test-signature'),
+        ], [], ['pic_photo' => UploadedFile::fake()->image('pic.jpg')]), $tapped);
+
+        $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+        $this->assertSame('done_job', DB::table('job_schedules')->where('id', 10)->value('status'));
+        $this->assertNotNull(DB::table('job_schedules')->where('id', 10)->value('ba_number'));
+        $this->assertSame('Bapak Patra', DB::table('job_reports')->where('job_schedule_id', 10)->value('pic_name'));
+        $this->assertSame('meninggalkan_lokasi', DB::table('job_schedules')->where('id', 11)->value('status'));
+        $this->assertSame('cancelled', DB::table('job_schedule_rooms')->where('id', 91)->value('status'));
+        $this->assertSame($tapped, json_decode($response->getContent(), true)['data']['job_schedule_id']);
+    }
+
+    public static function tappedScheduleProvider(): array
+    {
+        return ['kartu yang selesai' => [10], 'kartu yang ruangannya pindah' => [11]];
+    }
+
     public function test_csr_final_verification_waits_until_ir_is_done_job(): void
     {
         DB::table('job_advices')->insert([
@@ -1336,7 +1376,7 @@ class MobilePartialCompletionReturnTest extends TestCase
 
         $waitingResult = $validateMethod->invoke($controller, JobSchedule::findOrFail(10));
         $this->assertFalse($waitingResult['ok']);
-        $this->assertStringContainsString('masih New Job', $waitingResult['message']);
+        $this->assertStringContainsString('Selesaikan job lanjutannya dulu', $waitingResult['message']);
 
         $followUpJob = DB::table('job_schedules')
             ->where('id', '!=', 10)

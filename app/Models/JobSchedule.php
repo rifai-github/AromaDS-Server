@@ -359,6 +359,8 @@ class JobSchedule extends Model
                 && str_contains((string) $room->notes, 'Pekerjaan tidak selesai'));
     }
 
+    public const PARTIAL_SOURCE_STATUSES = ['meninggalkan_lokasi', 'teknisi_tiba_dilokasi', 'in_progress'];
+
     /**
      * Reconcile stale 'meninggalkan_lokasi' jobs left behind by the partial-completion
      * flow (handleCannotCompleteAllRooms): once every room moved to a follow-up job
@@ -369,8 +371,9 @@ class JobSchedule extends Model
     {
         $terminalStatuses = ['done_job', 'completed', 'cancelled', 'terminated', 'suspend', 'dpf'];
 
+        // 'Tiba di Lokasi'/'Mulai' yang ditekan lagi setelah ruangannya pindah menimpa meninggalkan_lokasi.
         $staleJobs = self::where('contract_number', $contractNumber)
-            ->where('status', 'meninggalkan_lokasi')
+            ->whereIn('status', self::PARTIAL_SOURCE_STATUSES)
             ->get();
 
         foreach ($staleJobs as $sourceJob) {
