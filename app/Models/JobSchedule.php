@@ -347,6 +347,19 @@ class JobSchedule extends Model
     }
 
     /**
+     * "Tidak bisa menyelesaikan semua pekerjaan" memindahkan SEMUA ruangan job ini ke job lanjutan,
+     * jadi tidak ada lagi yang bisa dikerjakan atau ditagih di job ini.
+     */
+    public function allRoomsMovedToFollowUp(): bool
+    {
+        $this->loadMissing('jobScheduleRooms');
+
+        return $this->jobScheduleRooms->isNotEmpty()
+            && $this->jobScheduleRooms->every(fn ($room) => $room->status === JobScheduleRoom::STATUS_CANCELLED
+                && str_contains((string) $room->notes, 'Pekerjaan tidak selesai'));
+    }
+
+    /**
      * Reconcile stale 'meninggalkan_lokasi' jobs left behind by the partial-completion
      * flow (handleCannotCompleteAllRooms): once every room moved to a follow-up job
      * ("Lanjutan dari Job {job_number}") has reached a terminal status, the source job

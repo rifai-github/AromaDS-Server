@@ -1615,7 +1615,7 @@
                                                     {{ $statusText }}
                                                 </span>
                                             </td>
-                                            <td>{{ $sn->warehouse->name ?? '-' }}</td>
+                                            <td>{{ $sn->status === 'in_use' && ($sn->masterProduct?->productCategory?->is_unit ?? $sn->masterProduct?->productType?->is_unit) ? 'On Wall' : ($sn->warehouse->name ?? '-') }}</td>
                                             <td>{{ $sn->notes ?? '-' }}</td>
                                         </tr>
                                         @empty

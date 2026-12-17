@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Contract;
 use App\Models\JobSchedule;
+use App\Services\Finance\InvoiceGenerationService;
 use Illuminate\Console\Command;
 
 class RepairStalePartialCompletionSourceJobs extends Command
@@ -35,7 +37,14 @@ class RepairStalePartialCompletionSourceJobs extends Command
 
         foreach ($contractNumbers as $number) {
             if ($apply) {
+                $pending = fn () => JobSchedule::where('contract_number', $number)->where('status', 'meninggalkan_lokasi')->count();
+                $before = $pending();
                 JobSchedule::reconcilePartialCompletionSourceJobs($number);
+
+                // Job asal yang menggantung tadi menahan invoice periode itu.
+                if ($pending() < $before && $contractId = Contract::where('contract_number', $number)->value('id')) {
+                    app(InvoiceGenerationService::class)->attemptAutoInvoiceForContract($contractId);
+                }
             } else {
                 $this->line("- would check contract {$number}");
             }

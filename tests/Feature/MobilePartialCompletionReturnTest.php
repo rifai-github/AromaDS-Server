@@ -548,6 +548,29 @@ class MobilePartialCompletionReturnTest extends TestCase
         ]);
     }
 
+    public function test_arrival_rejects_job_whose_rooms_all_moved_to_a_follow_up(): void
+    {
+        $this->seedPartialCompletionScenario();
+        DB::table('job_schedules')->where('id', 10)->update(['status' => 'meninggalkan_lokasi']);
+        DB::table('job_schedule_rooms')->where('job_schedule_id', 10)->delete();
+        DB::table('job_schedule_rooms')->insert([
+            'job_schedule_id' => 10,
+            'room_name' => 'VIP ROOM',
+            'status' => 'cancelled',
+            'notes' => 'Pekerjaan tidak selesai, dipindahkan ke Job baru.',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $request = Request::create('/api/v1/mobile/jobs/10/arrived-at-location', 'POST');
+        $request->setUserResolver(fn () => User::find(1));
+
+        $response = app(JobController::class)->arrivedAtLocation($request, 10);
+
+        $this->assertSame(409, $response->getStatusCode());
+        $this->assertStringContainsString('job lanjutan', $response->getContent());
+        $this->assertDatabaseHas('job_schedules', ['id' => 10, 'status' => 'meninggalkan_lokasi']);
+    }
+
     public function test_arrival_rejects_assigned_service_job_with_no_material_issue_created_yet(): void
     {
         $this->seedPartialCompletionScenario();

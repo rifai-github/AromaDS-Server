@@ -247,6 +247,8 @@ class BillingGroupInvoiceRegenerationTest extends TestCase
             $table->date('ba_date')->nullable();
             $table->text('internal_notes')->nullable();
             $table->timestamp('catalyst_backfill_at')->nullable();
+            $table->timestamp('completed_at')->nullable();
+            $table->string('contract_number')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -2923,6 +2925,44 @@ class BillingGroupInvoiceRegenerationTest extends TestCase
         $service->attemptAutoInvoiceForContract($contract->id);
         $invoice = LegacyInvoice::where('contract_id', $contract->id)->first();
         $this->assertSame(['Ruang-A', 'Ruang-B'], $this->invoiceLineRooms($invoice->id));
+        Carbon::setTestNow();
+    }
+
+    /** Pak Hengky 17 Des 2026 (JKT-CSR/26-12/0429 -> 0566): semua ruangan pindah ke job lanjutan. */
+    public function test_source_job_with_all_rooms_moved_is_closed_and_does_not_hold_the_invoice(): void
+    {
+        Carbon::setTestNow('2026-06-25');
+        [$contract, $jobs] = $this->makeClientRuleContract('After Service', [
+            'A' => ['building' => 1, 'status' => 'done_job', 'ba' => '2026-06-24'],
+        ]);
+        $contract->refresh();
+        $jobs['A']->update(['internal_notes' => 'Lanjutan dari Job JKT-JOB/ASAL (Pekerjaan tidak selesai). Room: Ruang-A.']);
+        $source = JobSchedule::create([
+            'job_number' => 'JKT-JOB/ASAL',
+            'contract_number' => $contract->contract_number,
+            'type' => $jobs['A']->type,
+            'status' => 'meninggalkan_lokasi',
+            'job_advice_id' => $jobs['A']->job_advice_id,
+            'building_id' => $jobs['A']->building_id,
+            'period' => 1,
+            'service_frequency' => 1,
+            'schedule_date' => '2026-06-21',
+            'ba_date' => '2026-06-21',
+        ]);
+        $source->jobScheduleRooms()->create([
+            'job_advice_room_id' => 9551,
+            'room_id' => 9511,
+            'room_name' => 'Ruang-A',
+            'status' => 'cancelled',
+            'notes' => 'Pekerjaan tidak selesai, dipindahkan ke Job baru.',
+        ]);
+
+        $this->makeCountingInvoiceService()->attemptAutoInvoiceForContract($contract->id);
+
+        $invoice = LegacyInvoice::where('contract_id', $contract->id)->sole();
+        $this->assertSame(['Ruang-A'], $this->invoiceLineRooms($invoice->id));
+        $this->assertSame('2026-06-24', Carbon::parse($invoice->ba_date)->toDateString());
+        $this->assertSame('done_job', $source->refresh()->status);
         Carbon::setTestNow();
     }
 

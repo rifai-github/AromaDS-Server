@@ -483,7 +483,10 @@ class InvoiceGenerationService
             )
         );
 
+        // Pak Hengky 17 Des 2026 (JKT-CSR/26-12/0429): job yang semua ruangannya sudah pindah ke job
+        // lanjutan tidak menahan invoice; penagihannya ikut job lanjutan itu.
         return $candidates
+            ->reject(fn (JobSchedule $jobSchedule) => $jobSchedule->allRoomsMovedToFollowUp())
             ->filter(fn (JobSchedule $jobSchedule) => $this->jobMatchesRentalInvoiceTrigger($contract, $jobSchedule, $periodHasInstallTrigger))
             ->values();
     }
@@ -2035,6 +2038,11 @@ class InvoiceGenerationService
             $contract = Contract::with(['billingGroups.buildings', 'contractRooms.room'])->find($contractId);
             if (! $contract) {
                 return;
+            }
+
+            // Job asal "meninggalkan lokasi" ditutup begitu semua job lanjutannya selesai.
+            if ($contract->contract_number) {
+                JobSchedule::reconcilePartialCompletionSourceJobs($contract->contract_number);
             }
 
             $activeBillingGroups = $contract->billingGroups->where('is_active', true)->values();

@@ -7692,6 +7692,14 @@ class JobController extends Controller
             return $closed;
         }
         
+        // Pak Hengky 17 Des 2026 (JKT-CSR/26-12/0429): semua ruangan sudah pindah ke job lanjutan.
+        if ($job->allRoomsMovedToFollowUp()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Semua pekerjaan di job ini sudah dipindahkan ke job lanjutan. Silakan kerjakan job lanjutannya.',
+            ], 409);
+        }
+
         // MOM 19 Nov 2026 p6: room kontrak yang di-SUSPEND tidak boleh dikerjakan.
         if ($suspendReason = app(\App\Services\Operational\ContractRoomSuspensionService::class)->jobBlockReason($job, true)) {
             return response()->json(['status' => 'error', 'message' => $suspendReason], 423);

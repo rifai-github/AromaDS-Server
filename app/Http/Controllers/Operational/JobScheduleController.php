@@ -1871,7 +1871,9 @@ class JobScheduleController extends Controller
                 if (in_array($jobCheck->status, $activeStatuses)) {
                     return response()->json([
                         'status' => 'error',
-                        'message' => "Tidak dapat unassign team: Teknisi untuk job {$jobCheck->job_number} sudah berada di lokasi / sedang mengerjakan. Pembatalan (melewatkan pekerjaan) harus dilakukan oleh teknisi melalui aplikasi mobile."
+                        'message' => $jobCheck->allRoomsMovedToFollowUp()
+                            ? "Job {$jobCheck->job_number} tidak perlu di-unassign: semua ruangannya sudah dipindahkan ke job lanjutan. Job ini otomatis menjadi Done setelah job lanjutannya selesai."
+                            : "Tidak dapat unassign team: Teknisi untuk job {$jobCheck->job_number} sudah berada di lokasi / sedang mengerjakan. Bila pekerjaan tidak bisa diselesaikan, teknisi membuka job ini di aplikasi mobile, centang \"Tidak bisa menyelesaikan semua pekerjaan\", lalu tekan \"Selesaikan Pekerjaan\"."
                     ], 422);
                 }
                 
