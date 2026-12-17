@@ -362,4 +362,58 @@ class CatalystMissingJobAdviceScheduleTest extends TestCase
         $this->assertSame('2026-09-01', substr($this->jobs()->first()->schedule_date, 0, 10), 'jadwal yang sudah dipakai tidak diubah');
         $this->assertSame(6, DB::table('job_schedules')->count());
     }
+
+    /** DR 17 Des 2026 (SBY-SQ/26-04/0266): ruangan yang rentalnya belum berfrekuensi saat backfill. */
+    public function test_rooms_left_out_of_the_backfill_join_the_outstanding_jobs(): void
+    {
+        Schema::create('job_assign_schedules', fn (Blueprint $t) => [$t->id(), $t->unsignedBigInteger('job_schedule_id'), $t->softDeletes()]);
+        Schema::create('job_assign_material_issues', fn (Blueprint $t) => [$t->id(), $t->unsignedBigInteger('job_assign_schedule_id'), $t->unsignedBigInteger('material_issue_id'), $t->softDeletes()]);
+        Schema::create('material_issues', fn (Blueprint $t) => [$t->id(), $t->string('status')]);
+        DB::table('contract_rooms')->insert(['id' => 202, 'contract_id' => 100, 'room_id' => 11]);
+
+        $this->artisan('catalyst:generate-service-schedules', ['--create-missing-job-advice' => true, '--apply' => true])->assertSuccessful();
+        $missing = DB::table('job_advice_rooms')->where('contract_rental_id', 302)->value('id');
+        DB::table('job_advice_rooms')->where('id', $missing)->update(['contract_room_id' => 202]);
+        $jobs = $this->jobs();
+        // Desember: material sudah keluar -> dilewati. Januari: Material Assign belum diproses -> ikut.
+        DB::table('job_schedules')->whereIn('id', [$jobs[3]->id, $jobs[4]->id])->update(['status' => 'assign_material']);
+        DB::table('job_assign_schedules')->insert([['id' => 1, 'job_schedule_id' => $jobs[3]->id], ['id' => 2, 'job_schedule_id' => $jobs[4]->id]]);
+        DB::table('job_assign_schedules')->insert(['id' => 3, 'job_schedule_id' => $jobs[4]->id, 'deleted_at' => now()]);
+        DB::table('material_issues')->insert([['id' => 1, 'status' => 'issued'], ['id' => 2, 'status' => 'pending']]);
+        DB::table('job_assign_material_issues')->insert([['job_assign_schedule_id' => 1, 'material_issue_id' => 1], ['job_assign_schedule_id' => 2, 'material_issue_id' => 2],
+            ['job_assign_schedule_id' => 3, 'material_issue_id' => 1]]);
+
+        $this->artisan('catalyst:schedule-missing-rooms')->assertSuccessful();
+        $this->assertNull(DB::table('job_advice_rooms')->where('id', $missing)->value('service_job_schedule_id'), 'tanpa frekuensi: tidak berubah');
+
+        DB::table('master_rentals')->where('id', 6)->update(['service_frequency_id' => 1]);
+        $this->artisan('catalyst:schedule-missing-rooms')->assertSuccessful();
+        $this->assertSame(12, DB::table('job_schedule_rooms')->count(), 'dry-run tidak menulis');
+
+        $this->artisan('catalyst:schedule-missing-rooms', ['--apply' => true])->assertSuccessful();
+        $this->assertSame(
+            [$jobs[4]->id, $jobs[5]->id],
+            DB::table('job_schedule_rooms')->where('job_advice_room_id', $missing)->orderBy('job_schedule_id')->pluck('job_schedule_id')->all()
+        );
+        $this->assertEquals($jobs[4]->id, DB::table('job_advice_rooms')->where('id', $missing)->value('service_job_schedule_id'));
+        $this->assertSame(6, DB::table('job_schedules')->count());
+
+        $this->artisan('catalyst:schedule-missing-rooms', ['--apply' => true])->assertSuccessful();
+        $this->assertSame(14, DB::table('job_schedule_rooms')->count(), 'run kedua tidak menambah lagi');
+    }
+
+    public function test_room_with_its_own_frequency_gets_a_new_schedule(): void
+    {
+        $this->artisan('catalyst:generate-service-schedules', ['--create-missing-job-advice' => true, '--apply' => true])->assertSuccessful();
+        DB::table('rental_service_frequencies')->insert(['id' => 2, 'name' => '2 Bulanan', 'frequency_months' => 2, 'frequency_times_per_month' => 1]);
+        DB::table('master_rentals')->where('id', 6)->update(['service_frequency_id' => 2]);
+        Carbon::setTestNow('2026-12-17 09:00:00');
+
+        $this->artisan('catalyst:schedule-missing-rooms', ['--apply' => true, '--since' => '2026-10-15'])->assertSuccessful();
+
+        $new = DB::table('job_schedules')->where('service_period_type', '2 Bulanan')->orderBy('schedule_date')->get();
+        $this->assertSame(['2026-09-01', '2026-11-01', '2027-01-01'], $new->map(fn ($job) => substr($job->schedule_date, 0, 10))->all());
+        $this->assertSame(['done_job', 'scheduled', 'scheduled'], $new->pluck('status')->all());
+        $this->assertSame(9, DB::table('job_schedules')->count());
+    }
 }
