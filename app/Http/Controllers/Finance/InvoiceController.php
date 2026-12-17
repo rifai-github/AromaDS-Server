@@ -604,7 +604,7 @@ class InvoiceController extends Controller
                 'invoice_number' => $invoiceNumber,
                 'po_number' => $request->po_number,
                 'customer_id' => $request->customer_id,
-                'billing_address' => $request->billing_address ?: $billingGroup?->pic_address,
+                'billing_address' => $request->billing_address ?: $billingGroup?->billingAddressText(),
                 'period_invoice' => $request->period_invoice,
                 'invoice_status' => $request->invoice_status,
                 'invoice_date' => $request->invoice_date,
@@ -2346,7 +2346,7 @@ class InvoiceController extends Controller
                 // identitas pajaknya saja sementara Billing Address tetap memakai
                 // nilai yang ter-stempel saat invoice dibuat -- untuk billing group
                 // yang pic_address-nya baru diisi, itu masih alamat customer.
-                'billing_address' => $billingGroup?->pic_address
+                'billing_address' => $billingGroup?->billingAddressText()
                     ?: ($invoice->contract?->customer?->address ?? $invoice->billing_address),
                 'subtotal_after_discount' => $taxPayload['subtotal_after_discount'],
                 'tax_amount' => $taxPayload['tax_amount'],

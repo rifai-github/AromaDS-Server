@@ -321,6 +321,7 @@ class ContractWizardController extends Controller
             'billing_addresses.*.billing_group_id' => 'nullable|exists:billing_groups,id', // For reuse existing billing group
             'billing_addresses.*.pic_address' => 'nullable|string|max:1000',
             'billing_addresses.*.branch_id' => 'nullable|exists:branches,id',
+            ...collect(\App\Models\Finance\BillingGroup::ADDRESS_REGION_RULES)->mapWithKeys(fn ($rule, $field) => ["billing_addresses.*.$field" => $rule])->all(),
             'billing_addresses.*.buildings' => 'nullable|array',
             'billing_addresses.*.buildings.*' => 'nullable|exists:buildings,id',
             'source_contract_ids' => 'nullable|array',
@@ -778,7 +779,14 @@ class ContractWizardController extends Controller
                             $billingEmail = $firstBuilding->email;
                             // DR 10 Des 2026 10.32 (MKS-CA/26-12/0003): Alamat Penagihan = alamat gedung
                             // yang ditagih. Dulu kosong sehingga jatuh ke alamat customer (= alamat pajak).
-                            $billingAddressText ??= trim((string) $firstBuilding->address) ?: null;
+                            // Wilayah dan branch manualnya ikut gedung itu juga.
+                            if ($billingAddressText === null) {
+                                $billingAddressText = trim((string) $firstBuilding->address) ?: null;
+                                $billingAddress = array_merge($billingAddress, $firstBuilding->only(['province_id', 'city_id', 'district_id', 'subdistrict_id']), [
+                                    'postal_code' => $firstBuilding->kode_pos ?: $firstBuilding->postal_code,
+                                    'branch_id' => ($billingAddress['branch_id'] ?? null) ?: $firstBuilding->branch_id,
+                                ]);
+                            }
                         }
                     }
                     
@@ -798,6 +806,7 @@ class ContractWizardController extends Controller
                         'npwp_address' => $taxAddress, // NEW: Save the tax address
                         'pic_address' => $billingAddressText,
                         'branch_id' => $billingAddress['branch_id'] ?? null,
+                        ...\Illuminate\Support\Arr::only($billingAddress, array_keys(\App\Models\Finance\BillingGroup::ADDRESS_REGION_RULES)),
                         'pic_name' => $picName,
                         'pic_email' => $picEmail ?? $billingEmail,
                         'pic_phone' => $picPhone,

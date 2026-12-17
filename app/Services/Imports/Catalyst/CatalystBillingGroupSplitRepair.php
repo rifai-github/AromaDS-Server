@@ -28,6 +28,7 @@ class CatalystBillingGroupSplitRepair
 
     /** Kolom billing_groups yang TIDAK disalin dari billing group contoh. */
     private const NOT_COPIED = ['id', 'billing_group_name', 'billing_amount', 'pic_name', 'pic_phone', 'pic_email', 'pic_address',
+        'province_id', 'city_id', 'district_id', 'subdistrict_id', 'postal_code',
         'created_at', 'updated_at', 'deleted_at', 'created_by', 'updated_by', 'update_by_1', 'update_at_1', 'update_by_2', 'update_at_2', 'delete_by', 'delete_at'];
 
     /**

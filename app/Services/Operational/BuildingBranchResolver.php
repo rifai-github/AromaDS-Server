@@ -4,6 +4,7 @@ namespace App\Services\Operational;
 
 use App\Models\Branch;
 use App\Models\Building;
+use App\Models\Finance\BillingGroup;
 use App\Models\OperationalArea;
 
 /**
@@ -35,7 +36,8 @@ class BuildingBranchResolver
         return Branch::where('id', $building->branch_id)->where('is_active', true)->first();
     }
 
-    public function operationalAreaBranch(?Building $building): ?Branch
+    /** Juga dipakai untuk wilayah alamat penagihan Billing Group (kolom wilayahnya sama). */
+    public function operationalAreaBranch(Building|BillingGroup|null $building): ?Branch
     {
         if (! $building) {
             return null;

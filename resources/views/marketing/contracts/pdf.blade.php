@@ -714,7 +714,7 @@
                     'npwp_name' => ($npwpName !== '' && strcasecmp($npwpName, $name) !== 0) ? $npwpName : null,
                     'tax_label' => $taxLabel,
                     'tax_number' => $taxNumber,
-                    'address' => trim((string) ($group->pic_address ?? '')) ?: ($billToAddress ?: '-'),
+                    'address' => trim((string) $group->billingAddressText()) ?: ($billToAddress ?: '-'),
                     'tax_address' => trim((string) ($group->npwp_address ?? '')) ?: '-',
                     'buildings' => $buildingRowsOf($roomsByBillingGroup->get($group->id)),
                     'is_fallback' => false,

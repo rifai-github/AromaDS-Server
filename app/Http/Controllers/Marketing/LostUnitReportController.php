@@ -1586,7 +1586,7 @@ class LostUnitReportController extends Controller
                 'billing_group_id' => $billingGroup->id ?? null, // Added
                 'contract_number' => $contract->contract_number,
                 'po_number' => $contract->po_number,
-                'billing_address' => $billingGroup->pic_address ?? $contract->customer->address ?? '',
+                'billing_address' => $billingGroup?->billingAddressText() ?? $contract->customer->address ?? '',
                 'pic_finance' => $billingGroup->pic_name ?? '',
                 'email' => $billingGroup->pic_email ?? $contract->customer->email ?? '',
                 'invoice_date' => $invoiceDate,

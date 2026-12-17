@@ -2342,6 +2342,13 @@ Route::prefix('api')->middleware(['auth'])->group(function () {
         return response()->json($subdistricts);
     });
 
+    // Cabang menurut Area Operasional wilayah yang dipilih (form alamat penagihan Billing Group).
+    Route::get('/operational-branch', function (\Illuminate\Http\Request $request) {
+        $region = new \App\Models\Finance\BillingGroup($request->only(['province_id', 'city_id', 'district_id', 'subdistrict_id']));
+
+        return response()->json(['name' => app(\App\Services\Operational\BuildingBranchResolver::class)->operationalAreaBranch($region)?->name]);
+    });
+
     Route::get('/subdistricts/{subdistrictId}/postal-code', function ($subdistrictId) {
         $subdistrict = \App\Models\Subdistrict::find($subdistrictId);
 

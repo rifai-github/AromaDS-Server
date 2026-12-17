@@ -470,7 +470,7 @@
 
         /* ===== Bill To / Shipment addresses ===== */
         $billToName = trim((string) ($invoice->bill_to_name ?: ($invoice->customer->name ?? '-')));
-        $invoiceBillingAddress = trim((string) ($invoice->billing_address ?: $billingGroup?->pic_address ?: $invoice->customer?->address ?: '-'));
+        $invoiceBillingAddress = trim((string) ($invoice->billing_address ?: $billingGroup?->billingAddressText() ?: $invoice->customer?->address ?: '-'));
         // Training 9 Des 2026: Bill To = Alamat Penagihan Pajak (NPWP) billing group kontrak,
         // Invoice Shipment to = Alamat Penagihan billing group (bukan alamat gedung).
         $billToAddress = trim((string) ($billingGroup?->npwp_address ?: $invoiceBillingAddress));

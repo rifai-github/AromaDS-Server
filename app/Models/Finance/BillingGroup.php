@@ -34,6 +34,11 @@ class BillingGroup extends Model
         'pic_phone',
         'pic_email',
         'pic_address',
+        'province_id',      // Wilayah alamat penagihan (Pak Hengky 17 Des 2026), lihat ADDRESS_REGION_RULES
+        'city_id',
+        'district_id',
+        'subdistrict_id',
+        'postal_code',
         'npwp_number',
         'npwp_name',
         'npwp_address',
@@ -49,6 +54,15 @@ class BillingGroup extends Model
         'bank_name',
         'created_by',
         'updated_by',
+    ];
+
+    /** Wilayah alamat penagihan, isiannya sama dengan master Building. */
+    public const ADDRESS_REGION_RULES = [
+        'province_id' => 'nullable|exists:provinces,id',
+        'city_id' => 'nullable|exists:cities,id',
+        'district_id' => 'nullable|exists:districts,id',
+        'subdistrict_id' => 'nullable|exists:subdistricts,id',
+        'postal_code' => 'nullable|string|max:10',
     ];
 
     protected $casts = [
@@ -151,6 +165,11 @@ class BillingGroup extends Model
             return $this->branch;
         }
 
+        $resolver = app(\App\Services\Operational\BuildingBranchResolver::class);
+        if ($regionBranch = $resolver->operationalAreaBranch($this)) {
+            return $regionBranch;
+        }
+
         $address = mb_strtolower((string) $this->pic_address);
         $building = $this->buildings->first(function ($building) use ($address) {
             $buildingAddress = mb_strtolower(trim((string) $building->address));
@@ -159,7 +178,47 @@ class BillingGroup extends Model
             return mb_strlen($buildingAddress) > 3 && str_contains($address, $buildingAddress);
         });
 
-        return app(\App\Services\Operational\BuildingBranchResolver::class)->effectiveBranch($building);
+        return $resolver->effectiveBranch($building);
+    }
+
+    /** Alamat penagihan untuk dicetak: wilayah yang belum tertulis di alamatnya ditambahkan di belakang. */
+    public function billingAddressText(): ?string
+    {
+        $address = trim((string) $this->pic_address);
+        if ($address === '') {
+            return null;
+        }
+
+        $typed = $address;
+        foreach ([$this->subdistrict?->name, $this->district?->name, $this->city?->name, $this->province?->name, $this->postal_code] as $part) {
+            $name = preg_replace('/^(KOTA|KABUPATEN|KAB\.?)\s+/i', '', trim((string) $part));
+            // "Jl. Raya Manyar" adalah nama jalan, bukan kecamatan Manyar.
+            if ($name !== '' && ! preg_match('/(?<!\w)(?<!jl )(?<!jl\. )(?<!jln )(?<!jln\. )(?<!jalan )(?<!raya )'.preg_quote($name, '/').'(?!\w)/iu', $typed)) {
+                $address .= ', '.trim((string) $part);
+            }
+        }
+
+        return $address;
+    }
+
+    public function province()
+    {
+        return $this->belongsTo(\App\Models\Province::class);
+    }
+
+    public function city()
+    {
+        return $this->belongsTo(\App\Models\City::class);
+    }
+
+    public function district()
+    {
+        return $this->belongsTo(\App\Models\District::class);
+    }
+
+    public function subdistrict()
+    {
+        return $this->belongsTo(\App\Models\Subdistrict::class);
     }
 
     public function creator()

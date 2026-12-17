@@ -1625,7 +1625,7 @@
                                                 // Alamat tujuan penagihan: sumber yang sama dengan
                                                 // invoices.billing_address, jadi apa yang terlihat di sini
                                                 // persis yang akan tercetak di invoice.
-                                                $alamatTagihan = $billingGroup->pic_address ?: ($customer->address ?? '-');
+                                                $alamatTagihan = $billingGroup->billingAddressText() ?: ($customer->address ?? '-');
 
                                                 // Alamat kantor pajak (npwp_address), bukan alamat penagihan.
                                                 $alamatPenagihan = '-';

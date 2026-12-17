@@ -36,7 +36,9 @@ class InvoiceNumberBillingBranchTest extends TestCase
         Schema::create('contracts', function (Blueprint $t) { $t->id(); $t->string('contract_number'); $t->timestamps(); $t->softDeletes(); });
         Schema::create('billing_groups', function (Blueprint $t) {
             $t->id(); $t->string('billing_group_name')->nullable(); $t->foreignId('contract_id')->nullable();
-            $t->foreignId('branch_id')->nullable(); $t->text('pic_address')->nullable(); $t->timestamps(); $t->softDeletes();
+            $t->foreignId('branch_id')->nullable(); $t->text('pic_address')->nullable();
+            foreach (['subdistrict_id', 'district_id', 'city_id', 'province_id'] as $c) { $t->foreignId($c)->nullable(); }
+            $t->string('postal_code')->nullable(); $t->timestamps(); $t->softDeletes();
         });
         Schema::create('billing_group_buildings', function (Blueprint $t) {
             $t->id(); $t->foreignId('billing_group_id'); $t->foreignId('building_id'); $t->decimal('billing_amount', 15, 2)->nullable();
@@ -93,6 +95,33 @@ class InvoiceNumberBillingBranchTest extends TestCase
 
         DB::table('branches')->where('id', 5)->update(['is_active' => false]);
         $this->assertSame('SBY-INV', $this->number('Jl. Darmo', [3], 1, 5), 'cabang nonaktif dilewati');
+    }
+
+    public function test_region_of_the_billing_address_decides_the_branch_and_is_printed(): void
+    {
+        // Pak Hengky 17 Des 2026 15.14: wilayah alamat penagihan seperti master Building; branch ikut area operasional.
+        foreach (['provinces', 'cities', 'districts', 'subdistricts'] as $table) {
+            Schema::create($table, function (Blueprint $t) { $t->id(); $t->string('name'); $t->timestamps(); $t->softDeletes(); });
+        }
+        DB::table('provinces')->insert(['id' => 7, 'name' => 'JAWA TIMUR']);
+        DB::table('cities')->insert(['id' => 70, 'name' => 'KOTA SURABAYA']);
+        DB::table('subdistricts')->insert(['id' => 700, 'name' => 'SUCI']);
+
+        $group = BillingGroup::withoutEvents(fn () => BillingGroup::create(['contract_id' => 1, 'pic_address' => 'Jl. Gatot Subroto Medan',
+            'province_id' => 7, 'city_id' => 70, 'subdistrict_id' => 700, 'postal_code' => '61151']));
+        DB::table('billing_group_buildings')->insert(['billing_group_id' => $group->id, 'building_id' => 2]);
+
+        $this->assertSame('SBY', $group->fresh()->invoiceBranch()->code, 'wilayah mengalahkan kecocokan alamat gedung');
+        $this->assertSame('Jl. Gatot Subroto Medan, SUCI, KOTA SURABAYA, JAWA TIMUR, 61151', $group->fresh()->billingAddressText());
+
+        $group->update(['pic_address' => 'Jl. Darmo, Suci, Surabaya, Jawa Timur 61151']);
+        $this->assertSame('Jl. Darmo, Suci, Surabaya, Jawa Timur 61151', $group->fresh()->billingAddressText(), 'tidak ditulis dua kali');
+
+        $group->update(['pic_address' => 'Jl. Raya Surabaya 9']);
+        $this->assertStringContainsString('Surabaya 9, SUCI, KOTA SURABAYA', $group->fresh()->billingAddressText(), 'nama jalan bukan kota');
+
+        $group->update(['branch_id' => 5]);
+        $this->assertSame('DIY', $group->fresh()->invoiceBranch()->code, 'branch yang dipilih manual menang');
     }
 
     public function test_invoice_list_date_filter_sends_the_picked_date(): void

@@ -143,7 +143,7 @@ class BillingGroupService
             'contract_number' => $contract->contract_number,
             'po_number' => $contract->po_number, // Mapped from Contract
             'customer_id' => $contract->customer_id,
-            'billing_address' => $billingGroup->pic_address ?? $contract->customer->address ?? '',
+            'billing_address' => $billingGroup?->billingAddressText() ?? $contract->customer->address ?? '',
             'pic_finance' => $billingGroup->pic_name ?? '',
             'email' => $billingGroup->pic_email ?? $contract->customer->email ?? '',
             'invoice_date' => $billingDate->toDateString(),

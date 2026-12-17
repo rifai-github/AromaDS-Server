@@ -870,7 +870,7 @@ class InvoiceGenerationService
             'contract_id' => $contract->id,
             'po_number' => $contract->po_number,
             'customer_id' => $contract->customer_id,
-            'billing_address' => $billingGroup->pic_address ?? $contract->customer->address ?? '',
+            'billing_address' => $billingGroup?->billingAddressText() ?? $contract->customer->address ?? '',
             'period_invoice' => $rentalPeriod,
             'invoice_status' => Invoice::STATUS_DRAFT,
             'status' => Invoice::STATUS_DRAFT,

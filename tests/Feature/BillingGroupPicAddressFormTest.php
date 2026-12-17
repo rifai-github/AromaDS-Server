@@ -65,7 +65,7 @@ class BillingGroupPicAddressFormTest extends TestCase
         $this->assertStringContainsString("'pic_address' => 'nullable|string'", $update);
         // Pak Hengky 27 Nov: PIC kini hanya ditulis bila dikirim dan berubah (lihat
         // BillingGroupEditPreservesStoredValuesTest), pic_address tetap termasuk.
-        $this->assertStringContainsString("foreach (['pic_name', 'pic_address', 'branch_id'] as \$field)", $update);
+        $this->assertStringContainsString("foreach (['pic_name', 'pic_address', 'branch_id', ...array_keys(BillingGroup::ADDRESS_REGION_RULES)] as \$field)", $update);
     }
 
     public function test_reload_tax_also_refreshes_the_billing_address(): void
@@ -77,6 +77,6 @@ class BillingGroupPicAddressFormTest extends TestCase
         $reload = substr($source, strpos($source, 'public function reloadTaxData(Invoice $invoice)'));
         $reload = substr($reload, 0, strpos($reload, 'public function ', 10));
 
-        $this->assertStringContainsString("'billing_address' => \$billingGroup?->pic_address", $reload);
+        $this->assertStringContainsString("'billing_address' => \$billingGroup?->billingAddressText()", $reload);
     }
 }

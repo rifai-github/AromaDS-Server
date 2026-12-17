@@ -289,6 +289,7 @@ class BillingGroupController extends Controller
             'pic_name' => 'nullable|string|max:255',
             'pic_address' => 'nullable|string',
             'branch_id' => 'nullable|exists:branches,id',
+            ...BillingGroup::ADDRESS_REGION_RULES,
             // Tax Information (NEW: individual fields)
             'npwp' => 'nullable|string|max:30',
             'nitku' => 'nullable|string|max:30',
@@ -326,7 +327,7 @@ class BillingGroupController extends Controller
             // PIC: hanya field yang dikirim dan berubah. Email/telepon dari user tanpa izin
             // PIC Info diabaikan (field-nya tersembunyi); bila ia mengganti kontak PIC, email/
             // telepon diambil dari kontak itu di server.
-            foreach (['pic_name', 'pic_address', 'branch_id'] as $field) {
+            foreach (['pic_name', 'pic_address', 'branch_id', ...array_keys(BillingGroup::ADDRESS_REGION_RULES)] as $field) {
                 if ($changed($field)) {
                     $attributes[$field] = $request->input($field);
                 }
@@ -1214,6 +1215,7 @@ class BillingGroupController extends Controller
                 'pic_email' => 'nullable|email|max:255',
                 'pic_address' => 'nullable|string',
                 'branch_id' => 'nullable|exists:branches,id',
+                ...BillingGroup::ADDRESS_REGION_RULES,
                 // NPWP Information
                 'npwp_number' => 'nullable|string|max:255',
                 'npwp_name' => 'nullable|string|max:255',
@@ -1262,6 +1264,7 @@ class BillingGroupController extends Controller
                     'pic_email' => $existingBg->pic_email,
                     'pic_address' => $existingBg->pic_address,
                     'branch_id' => $existingBg->branch_id,
+                    ...$existingBg->only(array_keys(BillingGroup::ADDRESS_REGION_RULES)),
                     // NPWP Information
                     'npwp_number' => $existingBg->npwp_number,
                     'npwp_name' => $existingBg->npwp_name,
@@ -1373,6 +1376,7 @@ class BillingGroupController extends Controller
                     'pic_email' => $request->pic_email,
                     'pic_address' => $request->pic_address,
                     'branch_id' => $request->branch_id,
+                    ...$request->only(array_keys(BillingGroup::ADDRESS_REGION_RULES)),
                     // NPWP Information
                     'npwp_number' => $request->npwp_number, // Not in form yet but good to have
                     'npwp_name' => $request->npwp_name,

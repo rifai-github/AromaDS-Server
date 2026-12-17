@@ -1035,6 +1035,13 @@ function validateCurrentStep() {
                     return false;
                 }
 
+                // Alamat dan wilayahnya harus lengkap berpasangan: wilayah menentukan cabang invoice.
+                const { pic_address: billingText, region = [] } = billingAddresses[i];
+                if (billingText ? region.length < 4 : region.length > 0) {
+                    alert(`Mohon lengkapi Alamat Penagihan beserta Province, City, District, dan Subdistrict untuk Billing Group ${i + 1}`);
+                    return false;
+                }
+
                 const buildings = billingAddresses[i].buildings || [];
                 if (buildings.length === 0) {
                     alert(`Mohon pilih minimal satu building untuk Billing Group ${i + 1}`);
@@ -2722,18 +2729,9 @@ function addBillingAddress() {
         <div class="form-group">
             <label class="form-label" for="billingAddressText_${addressIndex}">Alamat Penagihan (tujuan kirim invoice)</label>
             <textarea name="billing_addresses[${addressIndex}][pic_address]" id="billingAddressText_${addressIndex}" class="form-control" rows="2" maxlength="1000" placeholder="Contoh: Jl. Sudirman No. 1, Jakarta"></textarea>
-            <small class="text-gray-500 text-xs mt-1 block">Isi bila invoice dikirim ke alamat lain. Kosong = alamat gedung pertama yang dipilih di atas.</small>
+            <small class="text-gray-500 text-xs mt-1 block">Isi bila invoice dikirim ke alamat lain, lalu pilih wilayahnya di bawah. Kosong = alamat dan wilayah gedung pertama yang dipilih di atas.</small>
         </div>
-        <div class="form-group">
-            <label class="form-label" for="billingBranch_${addressIndex}">Cabang Invoice</label>
-            <select name="billing_addresses[${addressIndex}][branch_id]" id="billingBranch_${addressIndex}" class="form-control">
-                <option value="">Otomatis (ikut alamat penagihan)</option>
-                @foreach(\App\Models\Branch::where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']) as $branch)
-                <option value="{{ $branch->id }}">{{ $branch->code }} - {{ $branch->name }}</option>
-                @endforeach
-            </select>
-            <small class="text-gray-500 text-xs mt-1 block">Kode cabang di nomor invoice. Otomatis: cabang gedung yang alamatnya dipakai sebagai alamat penagihan; kalau bukan alamat gedung, cabang kontrak.</small>
-        </div>
+        @include('finance.billing-groups.partials.address-region', ['prefix' => 'billing_addresses[${addressIndex}]', 'suffix' => '_${addressIndex}', 'required' => true])
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="form-group">
                 <label class="form-label">PIC Finance</label>
@@ -3207,6 +3205,12 @@ function updateBillingAddressData() {
             
             address.tax_id = element.querySelector('input[name*="[tax_id]"]')?.value || '';
             address.pic_address = element.querySelector('textarea[name*="[pic_address]"]')?.value.trim() || '';
+            const regionText = field => {
+                const select = element.querySelector(`select[name*="[${field}_id]"]`);
+                return select?.value ? select.selectedOptions[0].textContent.trim() : '';
+            };
+            address.region = ['subdistrict', 'district', 'city', 'province'].map(regionText).filter(Boolean);
+            address.postal_code = element.querySelector('input[name*="[postal_code]"]')?.value || '';
             address.branch_name = element.querySelector('select[name*="[branch_id]"]')?.selectedOptions[0]?.textContent.trim() || '';
             
             // Capture PIC Finance and Email
@@ -3308,10 +3312,10 @@ function loadBuildingSelection() {
                         </div>
                         <div class="flex items-start">
                             <div class="w-1/3 text-sm font-medium text-gray-700 pr-4">Alamat Penagihan</div>
-                            <div class="w-2/3 text-sm text-gray-900">: ${address.pic_address ? $('<div>').text(address.pic_address).html() : 'Sama dengan alamat gedung pertama'}</div>
+                            <div class="w-2/3 text-sm text-gray-900">: ${address.pic_address ? $('<div>').text([address.pic_address, ...address.region, address.postal_code].filter(Boolean).join(', ')).html() : 'Sama dengan alamat gedung pertama'}</div>
                         </div>
                         <div class="flex items-start">
-                            <div class="w-1/3 text-sm font-medium text-gray-700 pr-4">Cabang Invoice</div>
+                            <div class="w-1/3 text-sm font-medium text-gray-700 pr-4">Branch</div>
                             <div class="w-2/3 text-sm text-gray-900">: ${$('<div>').text(address.branch_name || '-').html()}</div>
                         </div>
                     </div>
