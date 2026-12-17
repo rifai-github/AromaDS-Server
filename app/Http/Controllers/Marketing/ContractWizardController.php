@@ -319,6 +319,7 @@ class ContractWizardController extends Controller
             'company_signing_4' => 'nullable|exists:customer_contacts,id',
             'billing_addresses' => 'nullable|array',
             'billing_addresses.*.billing_group_id' => 'nullable|exists:billing_groups,id', // For reuse existing billing group
+            'billing_addresses.*.pic_address' => 'nullable|string|max:1000',
             'billing_addresses.*.buildings' => 'nullable|array',
             'billing_addresses.*.buildings.*' => 'nullable|exists:buildings,id',
             'source_contract_ids' => 'nullable|array',
@@ -768,14 +769,15 @@ class ContractWizardController extends Controller
                     
                     // Get billing email from first building
                     $billingEmail = null;
-                    $billingAddressText = null;
+                    // Pak Hengky 17 Des 2026: alamat kirim invoice bisa beda kota dengan gedung pemasangan.
+                    $billingAddressText = trim((string) ($billingAddress['pic_address'] ?? '')) ?: null;
                     if (isset($billingAddress['buildings']) && is_array($billingAddress['buildings']) && count($billingAddress['buildings']) > 0) {
                         $firstBuilding = \App\Models\Building::find($billingAddress['buildings'][0]);
                         if ($firstBuilding) {
                             $billingEmail = $firstBuilding->email;
                             // DR 10 Des 2026 10.32 (MKS-CA/26-12/0003): Alamat Penagihan = alamat gedung
                             // yang ditagih. Dulu kosong sehingga jatuh ke alamat customer (= alamat pajak).
-                            $billingAddressText = trim((string) $firstBuilding->address) ?: null;
+                            $billingAddressText ??= trim((string) $firstBuilding->address) ?: null;
                         }
                     }
                     

@@ -681,6 +681,10 @@
                         <li>Billing Address 1: untuk Gedung A & Gedung C</li>
                         <li>Billing Address 2: untuk Gedung B</li>
                     </ul>
+                    <p class="text-gray-600 mb-4">
+                        Gedung yang dipilih adalah lokasi pemasangan yang ditagihkan. Alamat tujuan kirim invoice diisi di
+                        <strong>Alamat Penagihan</strong>, satu untuk setiap Billing Address.
+                    </p>
                 </div>
                 
                 <div id="billingAddresses">
@@ -2222,7 +2226,7 @@ function openAddressModal(addressIndex) {
                 }
                 
                 // Clear all existing options first - IMPORTANT: Do this BEFORE checking excludedIds
-                addressSelect.innerHTML = '<option value="">Pilih atau ketik disini...</option>';
+                addressSelect.innerHTML = '';
                 
                 let shownCount = 0;
                 let hiddenCount = 0;
@@ -2703,10 +2707,9 @@ function addBillingAddress() {
                 </div>
             </div>
             <div class="form-group">
-                <label class="form-label">Billing Address (Buildings)</label>
+                <label class="form-label">Gedung yang Ditagihkan (lokasi pemasangan)</label>
                 <div class="flex">
                     <select name="billing_addresses[${addressIndex}][address_id]" id="addressSelect_${addressIndex}" class="form-control" multiple onchange="validateBuildingDuplicates(${addressIndex})">
-                        <option value="">Pilih atau ketik disini...</option>
                     </select>
                     <button type="button" class="btn btn-add ml-2" onclick="openAddressModal(${addressIndex})" title="Reload Building Data">
                         <i class="fas fa-sync-alt"></i>
@@ -2715,6 +2718,11 @@ function addBillingAddress() {
                 <small class="text-gray-500 text-xs mt-1 block">Pilih satu atau lebih building (Ctrl+Click untuk multiple selection)</small>
                 <div id="duplicateWarning_${addressIndex}" class="text-red-500 text-xs mt-1" style="display: none;"></div>
             </div>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="billingAddressText_${addressIndex}">Alamat Penagihan (tujuan kirim invoice)</label>
+            <textarea name="billing_addresses[${addressIndex}][pic_address]" id="billingAddressText_${addressIndex}" class="form-control" rows="2" maxlength="1000" placeholder="Contoh: Jl. Sudirman No. 1, Jakarta"></textarea>
+            <small class="text-gray-500 text-xs mt-1 block">Isi bila invoice dikirim ke alamat lain. Kosong = alamat gedung pertama yang dipilih di atas.</small>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="form-group">
@@ -2870,7 +2878,7 @@ function handleBillingGroupChange(addressIndex) {
         // Create new billing group
         billingGroupInfo.style.display = 'none';
         addressSelect.disabled = false;
-        addressSelect.innerHTML = '<option value="">Pilih atau ketik disini...</option>';
+        addressSelect.innerHTML = '';
         // Reload buildings
         openAddressModal(addressIndex);
     }
@@ -3188,6 +3196,7 @@ function updateBillingAddressData() {
             }
             
             address.tax_id = element.querySelector('input[name*="[tax_id]"]')?.value || '';
+            address.pic_address = element.querySelector('textarea[name*="[pic_address]"]')?.value.trim() || '';
             
             // Capture PIC Finance and Email
             const picFinanceSelect = element.querySelector('select[name*="[pic_finance]"]');
@@ -3285,6 +3294,10 @@ function loadBuildingSelection() {
                          <div class="flex items-start">
                             <div class="w-1/3 text-sm font-medium text-gray-700 pr-4">Tax Info</div>
                             <div class="w-2/3 text-sm text-gray-900">: ${address.tax_display || '-'}</div>
+                        </div>
+                        <div class="flex items-start">
+                            <div class="w-1/3 text-sm font-medium text-gray-700 pr-4">Alamat Penagihan</div>
+                            <div class="w-2/3 text-sm text-gray-900">: ${address.pic_address ? $('<div>').text(address.pic_address).html() : 'Sama dengan alamat gedung pertama'}</div>
                         </div>
                     </div>
                 </div>

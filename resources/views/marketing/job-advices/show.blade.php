@@ -187,6 +187,8 @@
                                     <button class="btn btn-danger btn-sm" onclick="cancelJobRequest()">
                                         <i class="fas fa-times-circle"></i> Cancel
                                     </button>
+                                @else
+                                    <small class="text-white">Unpost/Cancel tidak tersedia karena job-nya sudah diproses. Batalkan dulu prosesnya (hapus Material Assign / batalkan assign team) sampai job kembali Scheduled atau New Job.</small>
                                 @endif
                             @elseif($jobAdvice->status === 'rejected')
                                 <span class="badge bg-danger">Rejected</span>
