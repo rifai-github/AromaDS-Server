@@ -377,6 +377,7 @@ class JobController extends Controller
 
             return $roomId && in_array($roomId, $assignedRoomIds);
         });
+        $targetRooms = $this->rejectForeignRentalsForRemoveJob($job, $targetRooms);
 
         // Count the same way getJobRooms() lists them: a room holding several
         // rentals becomes one task per rental, so the job card's "x of y" matches
@@ -932,6 +933,17 @@ class JobController extends Controller
 
     private function getJobAdviceRoomRentalDisplayName($jobAdviceRoom): string
     {
+        // Dua rental berbeda di satu ruangan bisa beralias sama ("Aroma Delivery Sys Svc"):
+        // pakai nama rental asli supaya kartunya bisa dibedakan.
+        if ($jobAdviceRoom?->rental_name && $jobAdviceRoom->rentalProduct?->rental_name
+            && \App\Models\JobAdviceRoom::where('job_advice_id', $jobAdviceRoom->job_advice_id)
+                ->where('room_name', $jobAdviceRoom->room_name)
+                ->where('rental_name', $jobAdviceRoom->rental_name)
+                ->where('rental_product_id', '!=', $jobAdviceRoom->rental_product_id)
+                ->exists()) {
+            return $jobAdviceRoom->rentalProduct->rental_name;
+        }
+
         if ($jobAdviceRoom?->contract_rental_id) {
             $contractRental = \App\Models\ContractRental::find($jobAdviceRoom->contract_rental_id);
             if ($contractRental && !empty($contractRental->rental_alias)) {
@@ -1972,10 +1984,12 @@ class JobController extends Controller
                         ->pluck('job_advice_room_id')
                 )->pluck('rental_product_id')->filter()->unique()->values()->all();
 
-                if (!empty($removeRentalIds)) {
-                    $scopedUnits = $unitOnWalls->whereIn('rental_id', $removeRentalIds)->values();
+                // Rental kartu ini dulu (ruangan dengan 2 rental = 2 kartu), baru rental sejob.
+                foreach ([$roomGroup->pluck('rental_product_id')->filter()->all(), $removeRentalIds] as $rentalIds) {
+                    $scopedUnits = $unitOnWalls->whereIn('rental_id', $rentalIds)->values();
                     if ($scopedUnits->isNotEmpty()) {
                         $unitOnWalls = $scopedUnits;
+                        break;
                     }
                 }
 

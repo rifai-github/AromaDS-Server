@@ -1051,6 +1051,42 @@ class MobileJobListRoomAssignmentTest extends TestCase
         $this->assertSame(0, DB::table('job_schedule_rooms')->where('job_schedule_id', 61)->where('job_advice_room_id', 120)->count());
     }
 
+    /** Topan 17 Des 2026 (MARS-RV/26-12/0007): JA Remove manual, 1 ruangan 2 rental beralias sama. */
+    public function test_mobile_manual_remove_job_gives_each_rental_its_own_card(): void
+    {
+        $now = ['created_at' => now(), 'updated_at' => now()];
+        DB::table('buildings')->insert(['id' => 9, 'name' => 'Gedung QA'] + $now);
+        DB::table('master_rooms')->insert(['id' => 561, 'room_name' => 'TEST RUANG STORAGE'] + $now);
+        DB::table('contract_rooms')->insert(['id' => 89, 'room_id' => 561] + $now);
+        DB::table('product_types')->insert(['id' => 701, 'name' => 'Unit', 'is_unit' => true, 'has_serial_number' => true] + $now);
+        DB::table('job_schedules')->insert(['id' => 62, 'job_number' => 'MARS-RV/26-12/0007', 'job_advice_id' => 30, 'type' => 'remove', 'status' => 'in_progress', 'building_id' => 9, 'room_id' => 561, 'room_name' => 'TEST RUANG STORAGE', 'schedule_date' => now()->toDateString(), 'material_checked' => true] + $now);
+        DB::table('job_assign_schedules')->insert(['id' => 81, 'job_schedule_id' => 62, 'team_id' => 10, 'status' => 'assigned'] + $now);
+
+        foreach ([[821, 131, 'ADS 005 1Bln', ['a6', 'a8']], [822, 132, 'ADS W600 1Bln', ['c3']]] as [$rentalId, $adviceRoomId, $name, $serials]) {
+            DB::table('master_rentals')->insert(['id' => $rentalId, 'rental_name' => $name, 'rental_type' => 'unit_refill'] + $now);
+            DB::table('master_products')->insert(['id' => $rentalId, 'product_type_id' => 701, 'name' => $name, 'sku' => "P{$rentalId}", 'unit' => 'pcs'] + $now);
+            DB::table('job_advice_rooms')->insert(['id' => $adviceRoomId, 'job_advice_id' => 30, 'contract_room_id' => 89, 'rental_product_id' => $rentalId, 'room_name' => 'TEST RUANG STORAGE', 'rental_name' => 'Aroma Delivery Sys Svc', 'status' => 'pending', 'remove_job_schedule_id' => 62] + $now);
+            foreach ($serials as $serial) {
+                DB::table('unit_on_walls')->insert(['customer_id' => 20, 'building_id' => 9, 'room_id' => 561, 'rental_id' => $rentalId, 'product_id' => $rentalId, 'serial_number' => $serial, 'status' => 'active', 'room_name' => 'TEST RUANG STORAGE'] + $now);
+            }
+        }
+        // Satu baris ruangan untuk dua rental, seperti yang dibuat saat JA di-approve.
+        DB::table('job_schedule_rooms')->insert(['id' => 72, 'job_schedule_id' => 62, 'job_advice_room_id' => 131, 'room_name' => 'TEST RUANG STORAGE', 'room_id' => 561, 'status' => 'pending'] + $now);
+        foreach ([131, 132] as $adviceRoomId) {
+            DB::table('job_schedule_room_rentals')->insert(['job_schedule_room_id' => 72, 'job_advice_room_id' => $adviceRoomId, 'is_primary' => $adviceRoomId === 131] + $now);
+        }
+
+        $this->actingAs(User::find(1));
+        $cards = collect(app(JobController::class)->getJobRooms(62)->getData(true)['data']);
+
+        $this->assertSame([131, 132], $cards->pluck('id')->all());
+        $this->assertSame(['ADS 005 1Bln', 'ADS W600 1Bln'], $cards->pluck('rental_name')->all());
+        $this->assertSame(
+            [['a6', 'a8'], ['c3']],
+            $cards->map(fn ($card) => collect($card['products'])->pluck('serial_number')->all())->all()
+        );
+    }
+
     public function test_mobile_job_rooms_reconcile_install_room_completed_from_active_unit_on_wall(): void
     {
         DB::table('buildings')->insert([

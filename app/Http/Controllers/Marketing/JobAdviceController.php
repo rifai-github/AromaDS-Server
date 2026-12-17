@@ -2934,11 +2934,6 @@ class JobAdviceController extends Controller
                                             $jobsCreated[] = 'check';
                                             $totalJobsCreated += $checkJobs->count();
                                             $createdServiceSchedules = $createdServiceSchedules->merge($checkJobs);
-                                            // Link Check jobs
-                                            foreach ($checkJobs as $idx => $jb) {
-                                                $r = $unitOnlyRooms->values()->get($idx);
-                                                if ($r) $r->update(['service_job_schedule_id' => $jb->id]);
-                                            }
                                             \Log::info("âœ… Created {$checkJobs->count()} Check Jobs (Unit Only)");
                                         }
                                     }
@@ -2954,11 +2949,6 @@ class JobAdviceController extends Controller
                                             $jobsCreated[] = 'service_routine';
                                             $totalJobsCreated += $srvJobs->count();
                                             $createdServiceSchedules = $createdServiceSchedules->merge($srvJobs);
-                                            // Link Service jobs
-                                            foreach ($srvJobs as $idx => $jb) {
-                                                 $r = $otherRooms->values()->get($idx);
-                                                 if ($r) $r->update(['service_job_schedule_id' => $jb->id]);
-                                            }
                                             \Log::info("âœ… Created {$srvJobs->count()} Service Routine Jobs");
                                         }
                                     }
@@ -2979,18 +2969,6 @@ class JobAdviceController extends Controller
                                 if ($typedJobs->isNotEmpty()) {
                                     $jobsCreated[] = $jobAdviceType;
                                     $totalJobsCreated += $typedJobs->count();
-                                    
-                                    // Link each room to its corresponding job schedule
-                                    foreach ($typedJobs as $index => $typedJob) {
-                                        $jaRoom = $buildingRooms->values()->get($index);
-                                        if ($jaRoom) {
-                                            if ($jobAdviceType === 'service') {
-                                                $jaRoom->update(['service_job_schedule_id' => $typedJob->id]);
-                                            } elseif (in_array($actualType, ['remove', 'remove_free', 'removal'])) {
-                                                $jaRoom->update(['remove_job_schedule_id' => $typedJob->id]);
-                                            }
-                                        }
-                                    }
                                     
                                     $sharedNumber = $typedJobs->first()->job_number;
                                     \Log::info("âœ… Created {$typedJobs->count()} {$jobAdviceType} JobSchedule(s) with shared job_number: {$sharedNumber}");
@@ -3687,6 +3665,15 @@ class JobAdviceController extends Controller
             return $item->contract_room_id ? 'c_' . $item->contract_room_id : 'q_' . $item->quotation_room_id;
         });
 
+        // Satu job per ruangan, tapi satu ruangan bisa berisi beberapa rental: tautkan SEMUA rental
+        // ke job ruangannya. Dulu ditautkan menurut urutan, jadi rental kedua dst. tertinggal dan
+        // hilang dari kartu APK (Topan 17 Des 2026, MARS-RV/26-12/0007).
+        $linkColumn = match (true) {
+            $isRemoveType => 'remove_job_schedule_id',
+            in_array($type, ['service', 'service_first', 'service_routine'], true) => 'service_job_schedule_id',
+            default => null,
+        };
+
         foreach ($groupedRooms as $roomGroup) {
             $jaRoom = $roomGroup->first(); // Take first room in group as representative for schedule data
             
@@ -3761,6 +3748,10 @@ class JobAdviceController extends Controller
                     'is_primary' => $isFirst, // Mark first one as primary
                 ]);
                 $isFirst = false;
+
+                if ($linkColumn) {
+                    $rentalItem->update([$linkColumn => $jobSchedule->id]);
+                }
             }
             
             $createdJobSchedules->push($jobSchedule);

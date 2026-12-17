@@ -396,4 +396,24 @@ class JobAdviceRemoveHeaderOnlyTest extends TestCase
             'RV hanya memuat rental yang unitnya masih on wall (dipakai autoRemoveUnitOnWall untuk receiving)'
         );
     }
+
+    /** Topan 17 Des 2026 (MARS-RV/26-12/0007): 1 ruangan 2 rental, rental kedua tak tertaut ke RV. */
+    public function test_approve_links_every_rental_of_the_room_to_its_remove_job(): void
+    {
+        $jobAdvice = $this->draftRemoveJobAdvice();
+        app(JobAdviceController::class)->addRooms($this->jsonRequest('/x', ['rooms' => [['contract_room_id' => 44182]]]), $jobAdvice);
+        foreach ([100 => 9001, 101 => 9002] as $rentalId => $serialId) {
+            DB::table('unit_on_walls')->insert(['customer_id' => 10, 'contract_id' => 20, 'building_id' => 1, 'room_id' => 46192, 'rental_id' => $rentalId, 'serial_number_id' => $serialId, 'status' => 'active']);
+        }
+
+        $jobAdvice = JobAdvice::with(['rooms.contractRoom.room', 'contract'])->findOrFail(70);
+        $create = new \ReflectionMethod(JobAdviceController::class, 'createJobSchedulesPerRoom');
+        $jobs = $create->invoke(app(JobAdviceController::class), $jobAdvice, $jobAdvice->rooms, 'remove', Building::findOrFail(1));
+
+        $this->assertCount(1, $jobs);
+        $this->assertSame(
+            [$jobs->first()->id, $jobs->first()->id],
+            DB::table('job_advice_rooms')->where('job_advice_id', 70)->pluck('remove_job_schedule_id')->map(fn ($id) => (int) $id)->all()
+        );
+    }
 }
