@@ -694,75 +694,7 @@
                                 <th>Notes</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            @forelse($warehouse->inventoryMovements ?? [] as $movement)
-                            <tr>
-                                <td>{{ $movement->created_at ? $movement->created_at->format('d/M/Y H:i') : '-' }}</td>
-                                <td>
-                                    @php
-                                        $typeLabels = [
-                                            'in' => 'In',
-                                            'out' => 'Out',
-                                            'purchase' => 'Purchase',
-                                            'sale' => 'Sale',
-                                            'transfer_in' => 'Transfer In',
-                                            'transfer_out' => 'Transfer Out',
-                                            'adjustment_in' => 'Adjustment In',
-                                            'adjustment_out' => 'Adjustment Out',
-                                            'issue' => 'Issue',
-                                            'return' => 'Return'
-                                        ];
-                                        $typeLabel = $typeLabels[$movement->movement_type ?? ''] ?? ($movement->movement_type ?? 'Unknown');
-                                        $typeClass = in_array($movement->movement_type ?? '', ['in', 'purchase', 'transfer_in', 'adjustment_in', 'return']) ? 'badge-success' : 'badge-danger';
-                                    @endphp
-                                    <span class="badge {{ $typeClass }}">{{ $typeLabel }}</span>
-                                </td>
-                                <td>
-                                    @if($movement->masterProduct && $movement->masterProduct->name)
-                                        <strong>{{ $movement->masterProduct->name }}</strong>
-                                        @if($movement->masterProduct->product_code)
-                                            <br><small class="text-gray-500">{{ $movement->masterProduct->product_code }}</small>
-                                        @endif
-                                    @else
-                                        <span class="text-gray-400">Product ID: {{ $movement->master_product_id ?? '-' }}</span>
-                                    @endif
-                                </td>
-                                <td>
-                                    <span class="badge {{ ($movement->quantity ?? 0) >= 0 ? 'badge-success' : 'badge-danger' }}" style="font-size: 0.9em;">
-                                        {{ ($movement->quantity ?? 0) >= 0 ? '+' : '' }}{{ number_format($movement->quantity ?? 0, 0, ',', '.') }}
-                                    </span>
-                                </td>
-                                <td>
-                                    @if($movement->reference_no)
-                                        <span class="badge badge-info">{{ $movement->reference_no }}</span>
-                                        @if($movement->reference_type)
-                                            <br><small class="text-gray-500">{{ str_replace('_', ' ', ucfirst($movement->reference_type)) }}</small>
-                                        @endif
-                                    @elseif($movement->movement_no)
-                                        <span class="badge badge-info">{{ $movement->movement_no }}</span>
-                                    @else
-                                        <span class="text-gray-400">-</span>
-                                    @endif
-                                </td>
-                                <td style="white-space: normal; word-break: break-word; min-width: 250px;">
-                                    @if($movement->notes && trim($movement->notes) !== '')
-                                        {{ $movement->notes }}
-                                    @else
-                                        <span class="text-gray-400">-</span>
-                                    @endif
-                                </td>
-                            </tr>
-                            @empty
-                            <tr>
-                                <td colspan="6">
-                                    <div class="empty-state">
-                                        <i class="fas fa-exchange-alt"></i>
-                                        <p>No inventory movements found</p>
-                                    </div>
-                                </td>
-                            </tr>
-                            @endforelse
-                        </tbody>
+                        <tbody></tbody>
                     </table>
                 </div>
             </div>
@@ -902,6 +834,11 @@ $(document).ready(function() {
     $('#movementsTable thead tr').clone(true).addClass('filters').appendTo('#movementsTable thead');
 
     var movementsTable = $('#movementsTable').DataTable({
+        "serverSide": true,
+        "processing": true,
+        "ajax": '{{ route('warehouse.warehouses.movements', $warehouse->id) }}',
+        "searchDelay": 400,
+        "columnDefs": [{ "targets": 5, "createdCell": function (td) { td.style.cssText = 'white-space: normal; word-break: break-word; min-width: 250px;'; } }],
         "responsive": false, 
         "lengthChange": true, 
         "autoWidth": false,
@@ -913,7 +850,7 @@ $(document).ready(function() {
         "language": {
             "search": "Search all:",
             "zeroRecords": "No movements found",
-            "info": "Showing page _PAGE_ of _PAGES_",
+            "info": "Showing _START_ to _END_ of _TOTAL_ transactions",
             "infoEmpty": "No movements available",
             "infoFiltered": "(filtered from _MAX_ total records)"
         },

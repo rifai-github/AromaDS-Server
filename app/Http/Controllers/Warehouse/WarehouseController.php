@@ -235,11 +235,6 @@ class WarehouseController extends Controller
         
         // Return view for web requests
         $warehouse->load([
-            'inventoryMovements' => function($query) {
-                $query->with('masterProduct.productCategory')
-                      ->orderBy('created_at', 'desc')
-                      ->limit(100); // Limit to recent 100 movements for performance
-            },
             'stockOpnames',
             'stockAdjustments',
             'serialNumbers.masterProduct'
@@ -257,6 +252,115 @@ class WarehouseController extends Controller
             ->count();
 
         return view('warehouse.warehouses.show', compact('warehouse', 'totalProducts', 'totalStock', 'lowStockProducts', 'outOfStockProducts'));
+    }
+
+    private const MOVEMENT_TYPE_LABELS = [
+        'in' => 'In',
+        'out' => 'Out',
+        'purchase' => 'Purchase',
+        'sale' => 'Sale',
+        'transfer_in' => 'Transfer In',
+        'transfer_out' => 'Transfer Out',
+        'adjustment_in' => 'Adjustment In',
+        'adjustment_out' => 'Adjustment Out',
+        'issue' => 'Issue',
+        'return' => 'Return',
+    ];
+
+    /**
+     * Pak Hengky 17 Des 2026: tab Inventory Movements dulu hanya memuat 100 transaksi terbaru.
+     * Sekarang per halaman dari server, jadi semua transaksi bisa dilihat & dicari.
+     */
+    public function movements(Request $request, Warehouse $warehouse)
+    {
+        $total = $warehouse->inventoryMovements()->count();
+        $query = $warehouse->inventoryMovements()->with('masterProduct:id,name,sku');
+
+        $filters = [
+            'type' => function ($q, $term) {
+                $types = array_keys(array_filter(self::MOVEMENT_TYPE_LABELS, fn ($label) => stripos($label, $term) !== false));
+                $q->whereIn('movement_type', $types);
+            },
+            'product' => fn ($q, $term) => $q->whereHas('masterProduct', fn ($p) => $p
+                ->where(fn ($n) => $n->where('name', 'like', "%{$term}%")->orWhere('sku', 'like', "%{$term}%"))),
+            'quantity' => fn ($q, $term) => $q->where('quantity', 'like', '%'.ltrim($term, '+').'%'),
+            'reference' => fn ($q, $term) => $q->where(fn ($r) => $r
+                ->where('reference_no', 'like', "%{$term}%")->orWhere('movement_no', 'like', "%{$term}%")),
+            'notes' => fn ($q, $term) => $q->where('notes', 'like', "%{$term}%"),
+        ];
+        $columns = ['date', 'type', 'product', 'quantity', 'reference', 'notes'];
+
+        $search = trim((string) $request->input('search.value'));
+        if ($search !== '') {
+            $query->where(function ($any) use ($filters, $search) {
+                foreach ($filters as $filter) {
+                    $any->orWhere(fn ($q) => $filter($q, $search));
+                }
+            });
+        }
+
+        foreach ($columns as $index => $column) {
+            $term = trim((string) $request->input("columns.{$index}.search.value"));
+            if ($term === '') {
+                continue;
+            }
+            if ($column === 'date') {
+                // Datepicker memakai nama bulan Indonesia (17/Des/2026).
+                $term = strtr($term, ['Mei' => 'May', 'Agu' => 'Aug', 'Okt' => 'Oct', 'Des' => 'Dec']);
+                $date = \Carbon\Carbon::canBeCreatedFromFormat($term, 'd/M/Y') ? \Carbon\Carbon::createFromFormat('d/M/Y', $term) : null;
+                $date ? $query->whereDate('created_at', $date->toDateString()) : $query->whereRaw('1 = 0');
+            } else {
+                $query->where(fn ($q) => $filters[$column]($q, $term));
+            }
+        }
+
+        $filtered = (clone $query)->count();
+
+        $direction = $request->input('order.0.dir') === 'asc' ? 'asc' : 'desc';
+        match ($columns[(int) $request->input('order.0.column')] ?? 'date') {
+            'type' => $query->orderBy('movement_type', $direction),
+            'product' => $query->orderBy(
+                \App\Models\MasterProduct::select('name')->whereColumn('master_products.id', 'inventory_movements.master_product_id')->limit(1),
+                $direction
+            ),
+            'quantity' => $query->orderBy('quantity', $direction),
+            'reference' => $query->orderBy('reference_no', $direction),
+            'notes' => $query->orderBy('notes', $direction),
+            default => $query->orderBy('created_at', $direction),
+        };
+
+        $rows = $query->orderBy('id', $direction)
+            ->skip(max(0, (int) $request->input('start')))
+            ->take(min(100, max(1, (int) $request->input('length', 25))))
+            ->get();
+
+        return response()->json([
+            'draw' => (int) $request->input('draw'),
+            'recordsTotal' => $total,
+            'recordsFiltered' => $filtered,
+            'data' => $rows->map(function ($movement) {
+                $incoming = in_array($movement->movement_type, ['in', 'purchase', 'transfer_in', 'adjustment_in', 'return'], true);
+                $quantity = (int) $movement->quantity;
+                $product = $movement->masterProduct;
+                $reference = $movement->reference_no ?: $movement->movement_no;
+
+                return [
+                    e($movement->created_at?->format('d/M/Y H:i') ?? '-'),
+                    '<span class="badge '.($incoming ? 'badge-success' : 'badge-danger').'">'
+                        .e(self::MOVEMENT_TYPE_LABELS[$movement->movement_type] ?? ($movement->movement_type ?: 'Unknown')).'</span>',
+                    $product
+                        ? '<strong>'.e($product->name).'</strong>'.($product->sku ? '<br><small class="text-gray-500">'.e($product->sku).'</small>' : '')
+                        : '<span class="text-gray-400">Product ID: '.e($movement->master_product_id ?? '-').'</span>',
+                    '<span class="badge '.($quantity >= 0 ? 'badge-success' : 'badge-danger').'" style="font-size: 0.9em;">'
+                        .($quantity >= 0 ? '+' : '').number_format($quantity, 0, ',', '.').'</span>',
+                    $reference
+                        ? '<span class="badge badge-info">'.e($reference).'</span>'
+                            .($movement->reference_no && $movement->reference_type ? '<br><small class="text-gray-500">'.e(str_replace('_', ' ', ucfirst($movement->reference_type))).'</small>' : '')
+                        : '<span class="text-gray-400">-</span>',
+                    e(trim((string) $movement->notes) ?: '-'),
+                ];
+            }),
+        ]);
     }
 
     public function edit(Warehouse $warehouse)

@@ -1372,6 +1372,7 @@ Route::middleware(['auth', 'download.logging', 'upload.logging', 'pageview.loggi
         Route::match(['put', 'patch'], 'warehouses/{warehouse}', [WarehouseController::class, 'update'])->name('warehouses.update')->middleware('permission:warehouse.warehouses.update');
         Route::post('warehouses/{warehouse}/set-default', [WarehouseController::class, 'setDefault'])->name('warehouses.set-default')->middleware('permission:warehouse.warehouses.update');
         Route::delete('warehouses/{warehouse}', [WarehouseController::class, 'destroy'])->name('warehouses.destroy')->middleware('permission:warehouse.warehouses.delete');
+        Route::get('warehouses/{warehouse}/movements', [WarehouseController::class, 'movements'])->name('warehouses.movements')->middleware('permission:warehouse.warehouses.view');
         Route::get('warehouses/{warehouse}/export-stock', [WarehouseController::class, 'exportStock'])->name('warehouses.export-stock')->middleware('permission:warehouse.warehouses.view');
         Route::get('warehouses/{warehouse}/detail-stock/{product}', [WarehouseController::class, 'detailStock'])->name('warehouses.detail-stock')->middleware('permission:warehouse.warehouses.view');
         Route::post('warehouses/bulk-delete', [WarehouseController::class, 'bulkDelete'])->name('warehouses.bulk-delete')->middleware('permission:warehouse.warehouses.delete');
