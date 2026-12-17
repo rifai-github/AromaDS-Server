@@ -4217,6 +4217,14 @@ class JobController extends Controller
             return 0;
         }
 
+        // Topan 17 Des 23.34: Remove tak punya issuing, jadi kartu tak pernah menampilkan
+        // "x dari y selesai". Slot = unit yang sudah dituntut getWallUnitsNotScannedForRemoveRoom (2+).
+        if ($this->isRemoveJobType($job)) {
+            $wallCount = $this->wallUnitsForRemoveRoom($job, $room)->count();
+
+            return $wallCount > 1 ? $wallCount : 0;
+        }
+
         if ($this->isServiceLikeJob($job)) {
             $wallCount = $this->wallUnitsForServiceRoom($job, $room, $masterRoom, $roomName)->count();
             // Hengky 15 Des 2026: ruangan qty 4 yang unitnya belum tercatat semua cuma minta 1 scan.
@@ -4261,7 +4269,7 @@ class JobController extends Controller
     /** Slot unit untuk job yang mengerjakan unit yang SUDAH terpasang; 0 untuk job lain (pakai issuing). */
     private function installedUnitSlotCountForRoom(JobSchedule $job, \App\Models\JobAdviceRoom $room): int
     {
-        return $this->isServiceLikeJob($job) || $this->usesInstalledUnitWithoutMaterial($job, $room->room_name)
+        return $this->isServiceLikeJob($job) || $this->isRemoveJobType($job) || $this->usesInstalledUnitWithoutMaterial($job, $room->room_name)
             ? $this->requiredUnitSlotCountForRoom($job, $room, $room->room_name)
             : 0;
     }
@@ -4907,7 +4915,7 @@ class JobController extends Controller
             : (\App\Models\JobAdviceRoom::find($unitRoomId) ?? $adviceRoom);
         $roomName = $unitRoom->room_name ?: $scheduleRoom->room_name;
 
-        if ($this->isServiceLikeJob($job)) {
+        if ($this->isServiceLikeJob($job) || $this->isRemoveJobType($job)) {
             $expected = collect($this->serviceUnitsForRoom($job, $unitRoom, null, $roomName))
                 ->map(fn ($unit) => [
                     'serial_number' => trim((string) $unit['serial_number']),
@@ -5363,11 +5371,13 @@ class JobController extends Controller
         ?string $roomName = null
     ): array {
         // Complain/Extra tanpa material ikut: APK memakai daftar ini untuk membuka rental pemilik SN.
-        if (!$this->isServiceLikeJob($job) && !$this->usesInstalledUnitWithoutMaterial($job, $roomName ?: $room?->room_name)) {
+        // Remove ikut juga (Topan 17 Des 23.34): daftar unit yang akan dibongkar per rental.
+        $isRemove = $this->isRemoveJobType($job);
+        if (!$isRemove && !$this->isServiceLikeJob($job) && !$this->usesInstalledUnitWithoutMaterial($job, $roomName ?: $room?->room_name)) {
             return [];
         }
 
-        return $this->wallUnitsForServiceRoom($job, $room, $masterRoom, $roomName)
+        return ($isRemove ? $this->wallUnitsForRemoveRoom($job, $room) : $this->wallUnitsForServiceRoom($job, $room, $masterRoom, $roomName))
             ->map(function ($unit) {
                 return [
                     'unit_on_wall_id' => $unit->id,
@@ -5449,36 +5459,7 @@ class JobController extends Controller
      */
     private function getWallUnitsNotScannedForRemoveRoom(JobSchedule $job, ?\App\Models\JobAdviceRoom $room): array
     {
-        if (!$room || !$this->isRemoveJobType($job)) {
-            return [];
-        }
-
-        $masterRoomId = $room->contractRoom?->room_id;
-        $query = \App\Models\UnitOnWall::where('status', 'active')
-            ->where('customer_id', $job->jobAdvice->customer_id ?? 0);
-
-        if ($job->building_id) {
-            $query->where('building_id', $job->building_id);
-        }
-
-        if ($masterRoomId) {
-            $query->where('room_id', $masterRoomId);
-        } elseif ($room->room_name) {
-            $query->where('room_name', $room->room_name);
-        } else {
-            return [];
-        }
-
-        if ($room->rental_product_id) {
-            $query->where('rental_id', $room->rental_product_id);
-        }
-
-        $contractId = $room->contractRoom?->contract_id;
-        if ($contractId) {
-            $query->scopedToContracts(\App\Models\Contract::renewalLineageIds($contractId));
-        }
-
-        $wallUnits = $query->with('serialNumber')->get();
+        $wallUnits = $this->wallUnitsForRemoveRoom($job, $room);
         if ($wallUnits->count() < 2) {
             return [];
         }
@@ -5500,6 +5481,41 @@ class JobController extends Controller
         }
 
         return $missing;
+    }
+
+    /** Unit aktif rental ini di ruangan ini yang harus dibongkar job Remove (kosong untuk job lain). */
+    private function wallUnitsForRemoveRoom(JobSchedule $job, ?\App\Models\JobAdviceRoom $room): \Illuminate\Support\Collection
+    {
+        if (!$room || !$this->isRemoveJobType($job)) {
+            return collect();
+        }
+
+        $masterRoomId = $room->contractRoom?->room_id;
+        $query = \App\Models\UnitOnWall::where('status', 'active')
+            ->where('customer_id', $job->jobAdvice->customer_id ?? 0);
+
+        if ($job->building_id) {
+            $query->where('building_id', $job->building_id);
+        }
+
+        if ($masterRoomId) {
+            $query->where('room_id', $masterRoomId);
+        } elseif ($room->room_name) {
+            $query->where('room_name', $room->room_name);
+        } else {
+            return collect();
+        }
+
+        if ($room->rental_product_id) {
+            $query->where('rental_id', $room->rental_product_id);
+        }
+
+        $contractId = $room->contractRoom?->contract_id;
+        if ($contractId) {
+            $query->scopedToContracts(\App\Models\Contract::renewalLineageIds($contractId));
+        }
+
+        return $query->with(['serialNumber', 'product'])->get();
     }
 
     private function getUnitsMissingPhotosForRoom(int $jobScheduleId, int $jobAdviceRoomId, int $jobScheduleRoomId): array

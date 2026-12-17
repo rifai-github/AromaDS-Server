@@ -111,6 +111,12 @@ class RemoveJobMultiUnitRentalScanTest extends TestCase
 
         $this->assertSame(['HIKV-1'], array_keys($this->missing($job, $room)));
 
+        // Topan 17 Des 23.34: kartu Remove menampilkan "x dari 2 selesai" + daftar unitnya.
+        $slots = new \ReflectionMethod(JobController::class, 'requiredUnitSlotCountForRoom');
+        $slots->setAccessible(true);
+        $this->assertSame(2, $slots->invoke(app(JobController::class), $job, $room));
+        $this->assertSame(0, $slots->invoke(app(JobController::class), $job, JobAdviceRoom::findOrFail($otherRentalRoomId)));
+
         DB::table('job_schedule_units')->insert(['job_schedule_id' => $jobId, 'job_advice_room_id' => $roomId, 'mac' => 'HIKV-1']);
         $this->assertSame([], $this->missing($job, $room));
 
