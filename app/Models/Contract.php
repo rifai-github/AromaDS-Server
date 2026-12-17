@@ -1221,7 +1221,8 @@ class Contract extends Model
 
         $renewalQuery = $this->renewals()
             ->where('status', \App\Models\ContractRenewal::STATUS_COMPLETED)
-            ->whereNotNull('new_contract_id');
+            // Kontrak renewal yang sudah dihapus bukan penerus lagi (JKT-SQ/26-12/0020, Pak Hengky 17 Des 2026).
+            ->whereHas('newContract');
 
         if ($exceptContractId) {
             $renewalQuery->where('new_contract_id', '!=', $exceptContractId);

@@ -375,7 +375,10 @@ class ContractRenewalController extends Controller
             // branch with 316 contracts and time out completely without a branch filter.
             $window = $query->limit(max($limit * 4, 100))->get()->values();
 
-            if ($includeId && ! $window->contains(fn ($contract) => $contract->id == $includeId)) {
+            // Selalu paling depan: di urutan belakang window ia terpotong batas halaman dan SQ yang
+            // diedit/direvisi tampil tanpa kontrak lamanya (JKT-SQ/26-12/0020).
+            if ($includeId) {
+                $window = $window->reject(fn ($contract) => $contract->id == $includeId)->values();
                 $current = Contract::query()
                     ->with(['customer:id,name'])
                     ->withCount('contractRooms')

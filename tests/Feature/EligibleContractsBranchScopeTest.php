@@ -191,6 +191,30 @@ class EligibleContractsBranchScopeTest extends TestCase
         $this->assertContains('SBY-AG/24-11/0009', $numbers);
     }
 
+    /** Pak Hengky 17 Des 2026 19.24 (JKT-SQ/26-12/0020): revisi SQ renewal tampil tanpa kontrak lamanya. */
+    public function test_contract_of_the_edited_quotation_is_returned_even_when_the_page_is_full(): void
+    {
+        for ($i = 1; $i <= 30; $i++) {
+            $this->createContract(sprintf('SBY-AG/24-11/%04d', $i), marketingBranchId: 2, endDate: '2026-10-01');
+        }
+        $own = $this->createContract('SBY-AG/24-11/0099', marketingBranchId: 2, endDate: '2026-12-21');
+
+        $this->assertSame('SBY-AG/24-11/0099', $this->contractNumbersFor(['branch_id' => 2, 'include_id' => $own->id])[0]);
+    }
+
+    public function test_contract_whose_renewal_contract_was_deleted_can_be_picked_again(): void
+    {
+        $old = $this->createContract('SBY-AG/24-11/0001', marketingBranchId: 2);
+        $new = $this->createContract('SBY-CA/26-09/0001', marketingBranchId: 2);
+        DB::table('contract_renewals')->insert(['contract_id' => $old->id, 'new_contract_id' => $new->id, 'status' => 'completed']);
+
+        $this->assertNotContains($old->contract_number, $this->contractNumbersFor(['branch_id' => 2]));
+
+        $new->delete();
+
+        $this->assertContains($old->contract_number, $this->contractNumbersFor(['branch_id' => 2]));
+    }
+
     public function test_results_are_limited_to_one_page(): void
     {
         for ($i = 1; $i <= 30; $i++) {
