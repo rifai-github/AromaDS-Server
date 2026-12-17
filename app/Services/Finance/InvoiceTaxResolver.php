@@ -101,6 +101,10 @@ class InvoiceTaxResolver
             return null;
         }
 
+        // Catalyst menyimpan 3 digit ("070" = kode 07 + status 0), master Kode Pajak 2 digit.
+        // Dulu tidak cocok sehingga semua customer import jatuh ke '01' (Pak Hengky 17 Des 2026).
+        $code = preg_match('/^\d{3}$/', trim($code)) ? substr(trim($code), 0, 2) : trim($code);
+
         return FinanceTaxCode::query()
             ->where('code', $code)
             ->where('is_active', true)

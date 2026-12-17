@@ -248,4 +248,13 @@ class InvoiceTaxResolverTest extends TestCase
         $this->assertSame('01', $context['tax_code']);
         $this->assertTrue($context['applies_ppn']);
     }
+
+    /** Pak Hengky 17 Des 2026: Kode PPN Catalyst 3 digit dulu jatuh ke '01' dan menagih PPN. */
+    public function test_three_digit_catalyst_code_maps_to_the_two_digit_tax_code(): void
+    {
+        $context = $this->resolver->resolve($this->makeCustomer(['ppn_code' => '070']), null, '2026-12-17');
+
+        $this->assertSame('07', $context['tax_code']);
+        $this->assertFalse($context['applies_ppn']);
+    }
 }
