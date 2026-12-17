@@ -422,7 +422,7 @@
         display: flex !important;
         flex-wrap: nowrap !important;
         align-items: stretch !important;
-        gap: 20px !important;
+        gap: 0 !important;
     }
     
     .col-lg-4, .col-md-4 {

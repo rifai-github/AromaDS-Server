@@ -44,7 +44,7 @@
     .step:not(:last-child)::after {
         content: '';
         position: absolute;
-        top: 50%;
+        top: 35px;
         right: -50%;
         width: 100%;
         height: 2px;

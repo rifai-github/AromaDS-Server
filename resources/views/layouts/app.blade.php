@@ -17,6 +17,7 @@
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="{{ asset('theme/css/main.css') }}" rel="stylesheet" />
+    <link href="{{ asset('theme/css/utilities.css') }}?v={{ filemtime(public_path('theme/css/utilities.css')) }}" rel="stylesheet" />
     <!-- SweetAlert2 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
     
@@ -1233,6 +1234,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/airbnb.css">
 
     @stack('styles')
+    <link href="{{ asset('theme/css/tidy.css') }}?v={{ filemtime(public_path('theme/css/tidy.css')) }}" rel="stylesheet" />
 </head>
 <body class="bg-[#dbecfd] min-h-screen">
     <!-- Mobile Menu Toggle -->

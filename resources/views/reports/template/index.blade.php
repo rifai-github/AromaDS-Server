@@ -5,6 +5,10 @@
 
 @section('content')
 <style>
+    .modal-body {
+        padding: 20px;
+    }
+
     /* Responsive Table */
     .table-container {
         overflow-x: auto;

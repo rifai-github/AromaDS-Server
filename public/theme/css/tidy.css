@@ -1,0 +1,142 @@
+/* Perapian tata letak untuk semua halaman (layout saja, tanpa perubahan fungsi).
+   Dimuat setelah CSS halaman di <head>; !important hanya untuk mengalahkan <style> di dalam halaman. */
+
+/* ---------- Tombol dan baris alat ---------- */
+.content-body .btn,
+.modal-overlay .btn,
+.modal .btn { white-space: nowrap; }
+.content-body .btn { justify-content: center; }
+.content-body form .row > div > .btn.w-100 { min-height: 42px; }
+.content-body .flex.flex-row.justify-between { flex-wrap: wrap; gap: 10px; }
+.content-body .flex.flex-row.justify-between > .flex.flex-row { width: auto; min-width: 0; max-width: 100%; }
+.content-body .flex.flex-row.justify-between > .flex.flex-row:first-child { flex: 1 1 auto; }
+.content-body .flex.flex-row.justify-end { flex-wrap: wrap; row-gap: 8px; }
+.content-body .flex.flex-row.justify-end > .btn,
+.content-body .flex.flex-row.justify-end > select { flex: 0 0 auto; width: auto; }
+.content-body .flex.flex-row.justify-end > input[type="text"] { flex: 0 1 auto; width: 320px; }
+.content-body .flex.flex-row.justify-end > .select2-container { flex: 0 0 180px; width: 180px !important; }
+.content-body .wizard-steps .step-number { position: relative; z-index: 2; }
+
+/* ---------- Banner judul di dalam halaman ---------- */
+.content-body .page-header {
+    padding: 22px 26px !important;
+    margin-bottom: 24px !important;
+    border-radius: 10px;
+}
+.content-body .page-header .container,
+.content-body .page-header .container-fluid { padding-left: 0; padding-right: 0; }
+
+/* ---------- Tabel ---------- */
+/* Petunjuk geser ini menimpa baris terakhir; bilah geser di bawah tabel sudah ada. */
+.table-container::after { content: none !important; }
+/* Kolom kotak centang cukup selebar kotaknya. */
+.content-body .responsive-table tr > :first-child:has(> input[type="checkbox"]:only-child),
+.content-body .responsive-table tr.filter-row > th:first-child:empty { width: 44px !important; min-width: 44px !important; text-align: center; }
+/* Baris filter kosong tampil sebagai garis biru tebal. */
+.content-body thead tr.filter-row:not(:has(input, select, button)) { display: none; }
+.content-body thead tr.filter-row > th { background-color: #f8fafc !important; }
+.content-body .dataTables_wrapper > table.dataTable { width: 100% !important; }
+.content-body .dataTables_wrapper > .dataTables_length,
+.content-body .dataTables_wrapper > .dataTables_filter { padding-left: 14px; padding-right: 14px; }
+.content-body .badge > i { margin-right: 4px; }
+.content-body .action-buttons { display: flex; flex-wrap: nowrap; gap: 6px; }
+
+/* ---------- Pagination ---------- */
+.pagination-bar > div { flex-wrap: nowrap; }
+.pagination-bar > div:not(:first-child):not(:last-child),
+.pagination-controls { flex-wrap: wrap; row-gap: 8px; }
+.pagination-bar span { white-space: nowrap; }
+.pagination-bar .select2-container { width: 86px !important; flex: 0 0 auto; }
+.pagination-bar { position: relative; z-index: 2; }
+
+/* ---------- Kotak centang dan pencarian ---------- */
+.content-body .flex.flex-row:has(> input[type="checkbox"]) { flex-wrap: nowrap !important; }
+.content-body .relative > input.pl-10 { padding-left: 38px !important; }
+
+/* ---------- Kartu dan halaman detail ---------- */
+.content-body .card-header > .d-flex.justify-content-between { gap: 8px 14px; }
+.content-body .card-header > .d-flex.justify-content-between > div:has(> .btn:only-child) { flex: 0 0 auto; }
+.content-body .card-header:has(> .card-title + .card-tools) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.content-body .card-header:has(> .card-title + .card-tools) > .card-title { margin: 0; }
+
+/* ---------- Layar sedang dan kecil ---------- */
+@media (max-width: 1024px) {
+    /* Tombol menu sejajar dengan kartu judul, tidak memakan satu baris sendiri. */
+    .main-content { padding: 16px !important; }
+    .content-header { margin-left: 56px; margin-bottom: 16px; min-height: 48px; }
+    .mobile-menu-toggle { top: 22px !important; left: 16px !important; width: 44px; height: 44px; padding: 0 !important; }
+    .content-body .flex.flex-row:not(.pagination-bar) { flex-wrap: wrap; }
+    .content-body .d-flex.gap-2:has(> .btn),
+    .content-body .controls-actions,
+    .pagination-controls > div,
+    .pagination-bar .flex.items-center { flex-wrap: wrap; }
+    .content-body .statistics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .content-body .permission-panel,
+    .content-body .catalyst-panel,
+    .content-body .info-card { min-width: 0; max-width: 100%; overflow-x: auto; }
+    /* Ukuran huruf desain lama turun sampai 5-8px di layar kecil. */
+    .content-body [class*="text-[5px]"],
+    .content-body [class*="text-[6px]"],
+    .content-body [class*="text-[7px]"],
+    .content-body [class*="text-[8px]"] { font-size: 12px !important; line-height: 1.4 !important; }
+}
+
+@media (max-width: 640px) {
+    .content-header .user-info,
+    .content-header .user-menu-caret { display: none; }
+    .content-header .user-menu .user-profile { padding: 2px; }
+    .header-title { font-size: 18px; line-height: 23px; }
+    .header-left { min-width: 0; padding-right: 10px; }
+    .content-body { padding: 12px; }
+    .content-body > * { max-width: 100%; }
+    .content-body [class*="max-w-[96%]"] { max-width: 100%; }
+    .content-body .page-header { padding: 16px !important; flex-wrap: wrap; gap: 10px; }
+    .content-body .flex.flex-row input[type="text"],
+    .content-body .flex.flex-row input[type="date"] { min-width: 130px; }
+    .pagination-bar { justify-content: center !important; }
+
+    /* Halaman detail: kepala biru dan kolom info ikut mengecil. */
+    .content-body .d-flex.justify-content-between,
+    .content-body .flex.justify-between { flex-wrap: wrap; gap: 8px 12px; }
+    .content-body .card-header > .d-flex > div { min-width: 0; overflow-wrap: anywhere; }
+    .content-body [style*="grid-template-columns: repeat(4"],
+    .content-body [style*="grid-template-columns: repeat(3"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; overflow-wrap: anywhere; }
+    .content-body .statistics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .content-body .wizard-steps { justify-content: flex-start; overflow-x: auto; }
+    .content-body .options-table,
+    .content-body .po-table { display: block; overflow-x: auto; }
+    .content-body [style*="justify-content: space-between"],
+    .content-body [style*="gap: 3rem"] { flex-wrap: wrap !important; row-gap: 10px !important; column-gap: 16px !important; }
+    .content-body .table-header,
+    .content-body .tree-header,
+    .content-body .tree-item,
+    .content-body .form-actions,
+    .content-body .actions,
+    .content-body .table-actions,
+    .content-body .tree-item-counts,
+    .content-body .tree-item-actions { flex-wrap: wrap; gap: 8px; }
+    .content-body .tree-item-info { min-width: 0; }
+    .content-body .controls-actions { flex-shrink: 1; }
+    .content-body .min-w-max { min-width: 0; flex-wrap: wrap; row-gap: 8px; }
+    .content-body .controls-left { justify-content: flex-start !important; }
+    .content-body div:has(> .module-sidebar) { flex-direction: column; }
+    .content-body .module-sidebar { width: 100%; max-height: 260px; }
+    .content-body .btn-lg { white-space: normal; max-width: 100%; }
+    .content-body .contract-field-value input[type="number"] { width: 110px !important; }
+}
+
+/* Popup */
+.swal2-popup .swal2-input { max-width: calc(100% - 4em); }
+.swal2-popup th { word-break: normal; overflow-wrap: normal; }
+.modal-overlay textarea,
+.modal textarea { width: 100%; }
+.modal-overlay .flex-grow { min-width: 0; }
+.select2-selection--multiple .select2-selection__choice { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+input[type="color"].form-input,
+input[type="color"].form-control { height: 40px; padding: 4px 6px; }
+@media (max-width: 767px) {
+  .grid.grid-cols-1 > .col-span-2 { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .table-header > div[style*="display: flex"] { flex-wrap: wrap; }
+}

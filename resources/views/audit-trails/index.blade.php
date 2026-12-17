@@ -145,7 +145,7 @@
         padding: 16px 20px;
         border-bottom: 1px solid #e2e8f0;
         display: flex;
-        justify-content: between;
+        justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
         gap: 10px;
@@ -444,7 +444,7 @@
         padding: 16px 20px;
         border-bottom: 1px solid #e2e8f0;
         display: flex;
-        justify-content: between;
+        justify-content: space-between;
         align-items: center;
     }
 

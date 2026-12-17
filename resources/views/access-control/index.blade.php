@@ -134,6 +134,13 @@
         border-right: 1px solid #e2e8f0;
     }
 
+    .data-table tbody td:last-child { min-width: 330px; }
+
+    @media (max-width: 768px) {
+        .data-table .sticky-col-1 { width: 170px; min-width: 170px; max-width: 170px; }
+        .data-table .sticky-col-2 { left: auto; }
+    }
+
     /* Ensure headers stay on top of body sticky columns */
     .data-table thead tr th.sticky-col-1,
     .data-table thead tr th.sticky-col-2 {

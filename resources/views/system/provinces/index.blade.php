@@ -11,16 +11,6 @@
         max-width: 100vw;
     }
     
-    /* Override main-content padding for full width */
-    .main-content {
-        padding: 0 !important;
-        margin-left: 220px !important;
-    }
-    
-    .main-content.sidebar-collapsed {
-        margin-left: 70px !important;
-    }
-    
     /* Full width layout */
     .content-wrapper {
         width: 100%;
@@ -406,7 +396,7 @@
         border-bottom: 1px solid #e5e7eb;
         display: flex;
         align-items: center;
-        justify-content: between;
+        justify-content: space-between;
         gap: 12px;
     }
 

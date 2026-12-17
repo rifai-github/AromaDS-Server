@@ -265,7 +265,7 @@
     @media (max-width: 768px) {
         .form-grid,
         .detail-grid {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
         }
     }
 
