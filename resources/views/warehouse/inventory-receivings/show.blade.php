@@ -323,6 +323,11 @@
                                 <h5 class="card-title mb-0" style="color: #1e3a8a;">
                                     <i class="fas fa-box me-2"></i>Products
                                 </h5>
+                                @if($isPending)
+                                <button type="button" class="btn btn-sm btn-success" onclick="fillAllQtyReceived()" title="Qty Received = Quantity untuk semua produk tanpa SN">
+                                    <i class="fas fa-check-double me-1"></i>Isi Semua Qty Received
+                                </button>
+                                @endif
                             </div>
                         </div>
                         <div class="card-body p-0">
@@ -349,12 +354,17 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        @forelse(($receiving->items ?? []) as $item)
+                                        {{-- Pak Hengky 18 Des 10.15: produk yang sama tampil 1 baris (qty dijumlah). --}}
+                                        @forelse(collect($receiving->items ?? [])->groupBy('master_product_id') as $itemGroup)
                                         @php
+                                            $item = $itemGroup->sortByDesc('updated_at')->first();
+                                            $groupQty = (int) $itemGroup->sum('quantity');
+                                            $groupReceived = (int) $itemGroup->sum(fn ($row) => (int) ($row->quantity_received ?? 0));
+                                            $groupItemIds = $itemGroup->pluck('id')->values();
                                             $snCount = isset($serialNumbers[$item->master_product_id]) ? $serialNumbers[$item->master_product_id]->count() : 0;
                                             $hasSerial = $item->product?->requiresSerialNumber() ?? false;
                                         @endphp
-                                        <tr data-product-row="{{ $item->master_product_id }}" data-item-id="{{ $item->id }}" data-total-qty="{{ (int)$item->quantity }}">
+                                        <tr data-product-row="{{ $item->master_product_id }}" data-item-id="{{ $item->id }}" data-total-qty="{{ $groupQty }}">
                                             <td>
                                                 <strong>{{ $item->product->name ?? '-' }}</strong>
                                                 @if($item->product?->sku)
@@ -365,7 +375,7 @@
                                             <td class="sn-registered-container">
                                                 @php
                                                     // ALWAYS use total requested quantity as the denominator for display
-                                                    $displayDenominator = (int)$item->quantity;
+                                                    $displayDenominator = $groupQty;
                                                 @endphp
 
                                                 @if($snCount > 0)
@@ -382,10 +392,10 @@
                                                     @endif
                                                 @endif
                                             </td>
-                                            <td style="text-align: center;">{{ number_format($item->quantity, 0) }}</td>
+                                            <td style="text-align: center;">{{ number_format($groupQty, 0) }}</td>
                                             <td style="text-align: center;">
-                                                <span class="badge {{ ($item->quantity_received ?? 0) >= $item->quantity ? 'bg-success' : 'bg-primary' }} qty-received-badge" style="padding: 0.5rem 0.75rem; font-size: 0.9rem;">
-                                                    {{ number_format($item->quantity_received ?? 0, 0) }}
+                                                <span class="badge {{ $groupReceived >= $groupQty ? 'bg-success' : 'bg-primary' }} qty-received-badge" style="padding: 0.5rem 0.75rem; font-size: 0.9rem;">
+                                                    {{ number_format($groupReceived, 0) }}
                                                 </span>
                                             </td>
                                             <td>
@@ -398,7 +408,7 @@
                                             <td style="text-align: center;">
                                                 @if(!$hasSerial)
                                                 <button type="button" class="btn btn-sm btn-success me-1"
-                                                    onclick='openUpdateQtyModal({{ $item->id }}, {{ $item->master_product_id }}, @json($item->product->name ?? "-"), {{ (int)$item->quantity }}, {{ (int)($item->quantity_received ?? 0) }})'
+                                                    onclick='openUpdateQtyModal(@json($groupItemIds), {{ $item->master_product_id }}, @json($item->product->name ?? "-"), {{ $groupQty }}, {{ $groupReceived }})'
                                                     title="Update Qty Received">
                                                     <i class="fas fa-edit"></i>
                                                 </button>
@@ -694,7 +704,7 @@ function openUpdateQtyModal(itemId, productId, productName, totalQty, currentQty
                             <div style="font-size: 1.05rem; color: #064e3b; font-weight: 700;">${safeProductName}</div>
                             <div class="mt-1 text-muted">Quantity: ${totalQty}</div>
                         </div>
-                        <input type="hidden" name="item_id" value="${itemId}">
+                        ${[].concat(itemId).map(id => `<input type="hidden" name="item_ids[]" value="${id}">`).join('')}
                         <input type="hidden" id="updateQtyProductId" value="${productId}">
                         <div class="mb-3">
                             <label class="form-label" style="font-weight: 600; color: #374151; margin-bottom: 8px; display: block;">
@@ -725,6 +735,28 @@ function escapeHtml(value) {
     const div = document.createElement('div');
     div.textContent = value ?? '';
     return div.innerHTML;
+}
+
+function fillAllQtyReceived() {
+    if (!confirm('Isi Qty Received = Quantity untuk semua produk tanpa SN?')) return;
+    const body = new FormData();
+    body.append('fill_full', '1');
+    fetch('{{ route("warehouse.inventory-receivings.update-item-quantity", $receiving->id) }}', {
+        method: 'POST',
+        headers: {
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json'
+        },
+        body
+    })
+    .then(response => response.json())
+    .then(result => {
+        if (result.status !== 'success') throw new Error(result.message || 'Gagal mengisi Qty Received');
+        window.location.hash = 'products';
+        window.location.reload();
+    })
+    .catch(error => showErrorDialog('Gagal', error.message));
 }
 
 function closeUpdateQtyModal() {

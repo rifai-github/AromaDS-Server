@@ -1859,10 +1859,55 @@ class InventoryReceivingController extends Controller
      */
     public function updateItemQuantity(Request $request, InventoryReceiving $inventoryReceiving)
     {
+        // Pak Hengky 18 Des 10.15 (JKT-IRC/26-12/0016): "Isi Semua" = Qty Received = Quantity
+        // untuk semua produk tanpa SN (produk ber-SN tetap lewat scan).
+        if ($request->boolean('fill_full')) {
+            $items = $inventoryReceiving->items()->with('product.productCategory')->get()
+                ->reject(fn ($row) => $row->product?->requiresSerialNumber() ?? false);
+            foreach ($items as $row) {
+                $row->update(['quantity_received' => $row->quantity, 'updated_by' => Auth::id()]);
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Qty Received diisi sama dengan Quantity untuk '.$items->count().' baris.',
+            ]);
+        }
+
         $request->validate([
-            'item_id' => 'required|integer',
+            'item_id' => 'required_without:item_ids|integer',
+            'item_ids' => 'required_without:item_id|array',
+            'item_ids.*' => 'integer',
             'quantity_received' => 'required|integer|min:0',
         ]);
+
+        // Produk sama tampil 1 baris (Pak Hengky 18 Des 10.15): total dibagi ke barisnya berurutan.
+        if ($request->filled('item_ids')) {
+            $items = $inventoryReceiving->items()->whereIn('id', $request->input('item_ids'))->orderBy('id')->get();
+            $total = (int) $items->sum('quantity');
+            if ($items->isEmpty()) {
+                return response()->json(['status' => 'error', 'message' => 'Item tidak ditemukan.'], 404);
+            }
+            if ($request->quantity_received > $total) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Quantity Received tidak boleh melebihi Quantity ('.$total.').',
+                ], 422);
+            }
+
+            $left = (int) $request->quantity_received;
+            foreach ($items as $row) {
+                $take = min($left, (int) $row->quantity);
+                $row->update(['quantity_received' => $take, 'updated_by' => Auth::id()]);
+                $left -= $take;
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Quantity Received berhasil diupdate!',
+                'data' => ['quantity_received' => (int) $request->quantity_received],
+            ]);
+        }
 
         try {
             // Find the item
