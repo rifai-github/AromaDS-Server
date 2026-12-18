@@ -48,6 +48,16 @@ class CoreTaxExportService
 
     public const NAMA_SATUAN_UKUR = 'UM.0024';
 
+    /** Topan 18 Des 2026: satuan ikut TOP kontrak - bulanan UM.0024, 2-11 bulan UM.0030, tahunan UM.0023. */
+    public static function namaSatuanUkurForTopMonths(?int $months): string
+    {
+        return match (true) {
+            ($months ?? 1) >= 12 => 'UM.0023',
+            ($months ?? 1) > 1 => 'UM.0030',
+            default => self::NAMA_SATUAN_UKUR,
+        };
+    }
+
     /**
      * Transaction code 04 charges 12% against a reduced base ("DPP Nilai Lain"),
      * which works out to the effective PPN rate against the full DPP.
@@ -215,6 +225,7 @@ class CoreTaxExportService
             'buyer_name' => $customer->name ?? '',
             'buyer_address' => $this->resolveAddress($invoice, $customer, $buyerTax['address']),
             'lines' => $lines,
+            'nama_satuan_ukur' => self::namaSatuanUkurForTopMonths($invoice->resolvedContract()?->top_interval_months),
             'total_dpp' => array_sum(array_column($lines, 'dpp')),
             'total_ppn' => array_sum(array_column($lines, 'ppn')),
         ];
@@ -302,7 +313,7 @@ class CoreTaxExportService
                 $sheet->setCellValue('B'.$rowNumber, self::BARANG_JASA);
                 $this->setText($sheet, 'C'.$rowNumber, self::KODE_BARANG_JASA);
                 $sheet->setCellValue('D'.$rowNumber, $line['name']);
-                $sheet->setCellValue('E'.$rowNumber, self::NAMA_SATUAN_UKUR);
+                $sheet->setCellValue('E'.$rowNumber, $row['nama_satuan_ukur']);
                 $sheet->setCellValue('F'.$rowNumber, $this->numeric($line['unit_price']));
                 $sheet->setCellValue('G'.$rowNumber, $this->numeric($line['quantity']));
                 $sheet->setCellValue('H'.$rowNumber, 0);

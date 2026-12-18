@@ -693,4 +693,16 @@ class TaxFileExportDataTest extends TestCase
             'filter_parameters' => [],
         ]);
     }
+
+    /** Topan 18 Des 2026 13.25: Nama Satuan Ukur ikut TOP - bulanan UM.0024, 2-6 bulan UM.0030, tahunan UM.0023. */
+    public function test_nama_satuan_ukur_follows_top_months(): void
+    {
+        $unit = fn (?int $months) => \App\Services\Finance\CoreTaxExportService::namaSatuanUkurForTopMonths($months);
+
+        $this->assertSame('UM.0024', $unit(null));
+        $this->assertSame('UM.0024', $unit(1));
+        $this->assertSame('UM.0030', $unit(2));
+        $this->assertSame('UM.0030', $unit(6));
+        $this->assertSame('UM.0023', $unit(12));
+    }
 }
