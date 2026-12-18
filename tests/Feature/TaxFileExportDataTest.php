@@ -125,6 +125,7 @@ class TaxFileExportDataTest extends TestCase
             $table->integer('quantity')->default(0);
             $table->decimal('unit_price', 15, 2)->default(0);
             $table->decimal('total_price', 15, 2)->default(0);
+            $table->decimal('discount_amount', 15, 2)->default(0);
             $table->timestamps();
         });
 
@@ -581,8 +582,10 @@ class TaxFileExportDataTest extends TestCase
             'building_name' => 'GROUND',
             'room_name' => 'STORE (STORE - ADS)',
             'quantity' => 1,
-            'unit_price' => 550000,
-            'total_price' => 550000,
+            'unit_price' => 600000,
+            'total_price' => 600000,
+            // Topan 18 Des 2026: diskon tab Rental masuk Total Diskon, DPP = harga - diskon.
+            'discount_amount' => 50000,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -633,6 +636,8 @@ class TaxFileExportDataTest extends TestCase
                 $detail->getCell('D2')->getValue()
             );
             $this->assertSame('UM.0024', $detail->getCell('E2')->getValue());
+            $this->assertSame(600000, $detail->getCell('F2')->getValue());
+            $this->assertSame(50000, $detail->getCell('H2')->getValue());
             $this->assertSame(550000, $detail->getCell('I2')->getValue());
             // Code 04 taxes 12% of 11/12 of the DPP, which nets the 11% effective rate.
             $this->assertEqualsWithDelta(504166.6667, $detail->getCell('J2')->getValue(), 0.001);
@@ -649,6 +654,8 @@ class TaxFileExportDataTest extends TestCase
             $this->assertSame('LT', $legacy->getCell('A5')->getValue());
             $this->assertSame('OF', $legacy->getCell('A6')->getValue());
             $this->assertSame('ADS-AG/26-07/0001', $legacy->getCell('B6')->getValue());
+            $this->assertSame('600000.00', $legacy->getCell('F6')->getValue());
+            $this->assertSame('50000.00', $legacy->getCell('G6')->getValue());
             $this->assertSame('550000.00', $legacy->getCell('H6')->getValue());
             $this->assertSame('60500.00', $legacy->getCell('I6')->getValue());
 

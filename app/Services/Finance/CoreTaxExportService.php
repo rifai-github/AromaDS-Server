@@ -176,7 +176,9 @@ class CoreTaxExportService
         foreach ($invoice->billingLines() as $line) {
             $quantity = $line['quantity'];
             $unitPrice = $line['unit_price'];
-            $dpp = $line['total_price'] ?: ($quantity * $unitPrice);
+            $gross = $line['total_price'] ?: ($quantity * $unitPrice);
+            $discount = min((float) ($line['discount'] ?? 0), $gross);
+            $dpp = $gross - $discount;
 
             // A zero-value line still belongs in the file; a line with no quantity does not.
             if ($quantity <= 0) {
@@ -190,6 +192,8 @@ class CoreTaxExportService
                 'name' => $this->buildItemName($line),
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
+                'gross' => $gross,
+                'discount' => $discount,
                 'dpp' => $dpp,
                 'dpp_nilai_lain' => $dppNilaiLain,
                 'ppn' => $dppNilaiLain * (self::TARIF_PPN / 100),
@@ -316,7 +320,7 @@ class CoreTaxExportService
                 $sheet->setCellValue('E'.$rowNumber, $row['nama_satuan_ukur']);
                 $sheet->setCellValue('F'.$rowNumber, $this->numeric($line['unit_price']));
                 $sheet->setCellValue('G'.$rowNumber, $this->numeric($line['quantity']));
-                $sheet->setCellValue('H'.$rowNumber, 0);
+                $sheet->setCellValue('H'.$rowNumber, $this->numeric($line['discount']));
                 $sheet->setCellValue('I'.$rowNumber, $this->numeric($line['dpp']));
                 $sheet->setCellValue('J'.$rowNumber, $line['dpp_nilai_lain']);
                 $sheet->setCellValue('K'.$rowNumber, self::TARIF_PPN);
@@ -400,8 +404,8 @@ class CoreTaxExportService
                 $sheet->setCellValue('C'.$rowNumber, $line['name']);
                 $this->setText($sheet, 'D'.$rowNumber, $this->money($line['unit_price']));
                 $sheet->setCellValue('E'.$rowNumber, $this->numeric($line['quantity']));
-                $this->setText($sheet, 'F'.$rowNumber, $this->money($line['dpp']));
-                $this->setText($sheet, 'G'.$rowNumber, $this->money(0));
+                $this->setText($sheet, 'F'.$rowNumber, $this->money($line['gross']));
+                $this->setText($sheet, 'G'.$rowNumber, $this->money($line['discount']));
                 $this->setText($sheet, 'H'.$rowNumber, $this->money($line['dpp']));
                 $this->setText($sheet, 'I'.$rowNumber, $this->money($line['ppn']));
                 $sheet->setCellValue('J'.$rowNumber, 0);

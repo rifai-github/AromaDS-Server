@@ -230,7 +230,7 @@ class Invoice extends Model
                 $detail->masterRental?->alias,
             );
         };
-        $line = fn ($detail, bool $isRoom, $quantity, $unitPrice, $totalPrice) => [
+        $line = fn ($detail, bool $isRoom, $quantity, $unitPrice, $totalPrice, $discount = null) => [
             'detail' => $detail,
             'is_room' => $isRoom,
             'item_label' => $labelOf($detail),
@@ -238,6 +238,8 @@ class Invoice extends Model
             'quantity' => (float) $quantity,
             'unit_price' => (float) $unitPrice,
             'total_price' => (float) $totalPrice,
+            // Topan 18 Des 2026: diskon per baris dari tab Rental (dipakai Tax File Export).
+            'discount' => (float) ($discount ?? $detail->discount_amount ?? 0),
         ];
 
         if ($details->isEmpty() || ! $isRoomBasis
@@ -273,7 +275,7 @@ class Invoice extends Model
             ->map(function ($rows) use ($line) {
                 $total = $rows->sum(fn ($detail) => (float) $detail->total_price);
 
-                return $line($rows->first(), true, $rows->sum('quantity') > 0 ? 1 : 0, $total, $total);
+                return $line($rows->first(), true, $rows->sum('quantity') > 0 ? 1 : 0, $total, $total, $rows->sum(fn ($detail) => (float) ($detail->discount_amount ?? 0)));
             })
             ->values();
     }
