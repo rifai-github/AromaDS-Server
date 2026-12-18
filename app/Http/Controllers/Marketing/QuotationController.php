@@ -990,12 +990,12 @@ class QuotationController extends Controller
             
             foreach ($quotations as $quotation) {
                 if ($quotation->status !== 'draft') {
-                    $errors[] = "Quotation '{$quotation->quotation_number}' can only be cancelled if status is Draft.";
+                    $errors[] = "Quotation '{$quotation->quotation_number}' hanya bisa dihapus jika status Draft.";
                     continue;
                 }
                 
                 if ($quotation->contracts()->count() > 0) {
-                    $errors[] = "Quotation '{$quotation->quotation_number}' cannot be cancelled because it has related Contracts.";
+                    $errors[] = "Quotation '{$quotation->quotation_number}' tidak bisa dihapus karena sudah punya Contract.";
                     continue;
                 }
                 

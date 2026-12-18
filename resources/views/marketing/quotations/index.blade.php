@@ -1366,8 +1366,8 @@
                 
                 <!-- Delete Button -->
                 <button class="btn btn-secondary btn-sm ml-4" onclick="deleteSelected()">
-                    <i class="fas fa-ban"></i>
-                    <span>Cancel</span>
+                    <i class="fas fa-trash"></i>
+                    <span>Delete</span>
                 </button>
             </div>
         </div>
@@ -1691,7 +1691,7 @@ document.addEventListener('change', function(e) {
 function deleteSelected() {
     const checkboxes = document.querySelectorAll('.row-checkbox:checked');
     if (checkboxes.length === 0) {
-        showWarningDialog('Perhatian', 'Pilih minimal satu data yang ingin dibatalkan.');
+        showWarningDialog('Perhatian', 'Pilih minimal satu data yang ingin dihapus.');
         return;
     }
     
@@ -3110,12 +3110,12 @@ function submitRenewalForm(event = null) {
 // Delete Modal functions
 function openDeleteModal() {
     const count = selectedIdsForRetry.length;
-    const title = count === 1 ? 'Batalkan 1 Quotation?' : `Batalkan ${count} Quotation?`;
+    const title = count === 1 ? 'Hapus 1 Quotation?' : `Hapus ${count} Quotation?`;
     
     document.getElementById('deleteModalTitle').textContent = title;
     const deleteDescription = document.querySelector('.delete-modal-description');
     if (deleteDescription) {
-        deleteDescription.textContent = `Apakah Anda yakin membatalkan ${count} data ini?`;
+        deleteDescription.textContent = `Apakah Anda yakin menghapus ${count} data ini? Revisi sebelumnya kembali Approved.`;
     }
     document.getElementById('deleteModalOverlay').classList.add('show');
     document.body.style.overflow = 'hidden';
@@ -3153,7 +3153,7 @@ function confirmDelete() {
     })
     .then(result => {
         if (result.status === 'success' || result.success === true) {
-            showSuccessModal('Quotation Berhasil Dibatalkan', `${result.count} quotation berhasil dibatalkan.`);
+            showSuccessModal('Quotation Berhasil Dihapus', `${result.count} quotation berhasil dihapus.`);
         } else {
             // Handle partial success or explicit failure in success response
             showErrorModal('Gagal', result.message || 'Terjadi kesalahan.', result.errors || []);
@@ -3228,7 +3228,7 @@ function showErrorModal(title, message, errors = []) {
 document.addEventListener('DOMContentLoaded', function () {
     const deleteDescription = document.querySelector('.delete-modal-description');
     if (deleteDescription) {
-        deleteDescription.textContent = 'Apakah Anda yakin membatalkan data ini?';
+        deleteDescription.textContent = 'Apakah Anda yakin menghapus data ini?';
     }
 
     const successDescription = document.getElementById('successModalDescription');
@@ -3368,17 +3368,17 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
             
             <!-- Title -->
-            <h2 id="deleteModalTitle" class="delete-modal-title">Batalkan 0 Quotation?</h2>
+            <h2 id="deleteModalTitle" class="delete-modal-title">Hapus 0 Quotation?</h2>
             
             <!-- Description -->
             <p class="delete-modal-description">
-                Apakah Anda yakin membatalkan data ini?
+                Apakah Anda yakin menghapus data ini?
             </p>
             
             <!-- Buttons -->
             <div class="delete-modal-buttons">
                 <button class="btn btn-cancel" onclick="closeDeleteModal()">Batal</button>
-                <button class="btn btn-hide" onclick="confirmDelete()">Ya, Batalkan</button>
+                <button class="btn btn-hide" onclick="confirmDelete()">Ya, Hapus</button>
             </div>
         </div>
     </div>
