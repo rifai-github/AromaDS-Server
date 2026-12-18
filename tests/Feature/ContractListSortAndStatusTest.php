@@ -31,8 +31,10 @@ class ContractListSortAndStatusTest extends TestCase
         Schema::create('job_advices', fn (Blueprint $t) => [$t->id(), $t->unsignedBigInteger('contract_id'), $t->softDeletes()]);
         Schema::create('job_schedules', function (Blueprint $t) {
             $t->id();
-            $t->unsignedBigInteger('job_advice_id');
+            $t->unsignedBigInteger('job_advice_id')->nullable();
+            $t->string('contract_number')->nullable();
             $t->string('type');
+            $t->string('status')->nullable();
             $t->date('ba_date')->nullable();
             $t->softDeletes();
         });
@@ -43,12 +45,15 @@ class ContractListSortAndStatusTest extends TestCase
             ['id' => 1, 'contract_number' => 'C-SBY-BA', 'contract_status' => 'active', 'quotation_id' => 1],
             ['id' => 2, 'contract_number' => 'C-BDG-NOBA', 'contract_status' => 'active', 'quotation_id' => 2],
             ['id' => 3, 'contract_number' => 'C-DONE', 'contract_status' => 'completed', 'quotation_id' => 1],
+            ['id' => 4, 'contract_number' => 'C-CT', 'contract_status' => 'terminated', 'quotation_id' => 1],
         ]);
         DB::table('job_advices')->insert([['id' => 1, 'contract_id' => 1], ['id' => 2, 'contract_id' => 2]]);
         DB::table('job_schedules')->insert([
             ['job_advice_id' => 1, 'type' => 'install', 'ba_date' => '2026-12-01'],
             ['job_advice_id' => 2, 'type' => 'install', 'ba_date' => null],
         ]);
+        // Job Remove hasil CT, belum di-BA (tertaut lewat contract_number).
+        DB::table('job_schedules')->insert(['job_advice_id' => null, 'contract_number' => 'C-CT', 'type' => 'remove', 'status' => 'new_job', 'ba_date' => null]);
     }
 
     private function numbers($query): array
@@ -67,13 +72,22 @@ class ContractListSortAndStatusTest extends TestCase
     {
         request()->merge(['sort' => 'quotation.id) desc, (select 1', 'direction' => 'asc']);
 
-        $this->assertCount(3, Contract::query()->filter([])->get());
+        $this->assertCount(4, Contract::query()->filter([])->get());
     }
 
     public function test_active_without_ba_date_is_labelled_approved(): void
     {
         $this->assertSame('Active', Contract::find(1)->list_status_label);
         $this->assertSame('Approved', Contract::find(2)->list_status_label);
+    }
+
+    /** Pak Hengky 18 Des 2026 (MARS-CA/26-12/0008): CT approved, Remove belum BA = "CT Approved". */
+    public function test_terminated_with_remove_job_without_ba_is_labelled_ct_approved(): void
+    {
+        $this->assertSame('CT Approved', Contract::find(4)->list_status_label);
+
+        DB::table('job_schedules')->where('type', 'remove')->update(['ba_date' => '2026-12-18', 'status' => 'done_job']);
+        $this->assertNotSame('CT Approved', Contract::find(4)->list_status_label);
     }
 
     public function test_status_filter_accepts_indonesian_and_english_labels(): void
@@ -87,7 +101,8 @@ class ContractListSortAndStatusTest extends TestCase
 
         $this->assertSame(['C-SBY-BA'], $filter('aktif'));
         $this->assertSame(['C-SBY-BA'], $filter('Active'));
-        $this->assertSame(['C-BDG-NOBA'], $filter('approved'));
+        $this->assertSame(['C-BDG-NOBA', 'C-CT'], $filter('approved'));
+        $this->assertSame(['C-CT'], $filter('ct approved'));
         $this->assertSame(['C-DONE'], $filter('selesai'));
         $this->assertSame([], $filter('zzz'));
     }

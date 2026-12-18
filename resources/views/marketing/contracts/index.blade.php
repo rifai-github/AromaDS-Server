@@ -984,7 +984,8 @@
                                 $statusLabel = $contract->list_status_label;
                                 $style = $statusLabel === 'Approved'
                                     ? 'background-color: #dbeafe; color: #1e40af;'
-                                    : ($statusColors[$contract->contract_status] ?? 'background-color: #f3f4f6; color: #374151;');
+                                    : ($statusLabel === 'CT Approved' ? 'background-color: #ffedd5; color: #c2410c;' : null)
+                                    ?? ($statusColors[$contract->contract_status] ?? 'background-color: #f3f4f6; color: #374151;');
                             @endphp
                             <span style="padding: 4px 8px; font-size: 12px; border-radius: 9999px; {{ $style }}">
                                 {{ $statusLabel ?: 'N/A' }}

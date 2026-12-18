@@ -1630,7 +1630,26 @@ class Contract extends Model
             return $this->actual_start_date ? 'Active' : 'Approved';
         }
 
+        // Pak Hengky 18 Des 2026 (MARS-CA/26-12/0008): CT sudah di-approve tapi job Remove belum
+        // di-BA = "CT Approved"; baru "Terminated" setelah semua job Remove-nya punya BA Date.
+        if ($this->contract_status === 'terminated' && $this->hasRemoveJobWithoutBa()) {
+            return 'CT Approved';
+        }
+
         return (string) ($this->status_text ?? ucfirst((string) $this->contract_status));
+    }
+
+    public function hasRemoveJobWithoutBa(): bool
+    {
+        return \Illuminate\Support\Facades\DB::table('job_schedules')
+            ->leftJoin('job_advices', 'job_advices.id', '=', 'job_schedules.job_advice_id')
+            ->where(fn ($owner) => $owner->where('job_advices.contract_id', $this->id)
+                ->orWhere('job_schedules.contract_number', $this->contract_number))
+            ->whereIn('job_schedules.type', ['remove', 'remove_free'])
+            ->whereNull('job_schedules.ba_date')
+            ->whereNotIn('job_schedules.status', ['cancelled', 'terminated'])
+            ->whereNull('job_schedules.deleted_at')
+            ->exists();
     }
 
     /**
@@ -1668,7 +1687,20 @@ class Contract extends Model
                 ->whereNull('job_advices.deleted_at');
         };
 
-        $query->where(function ($where) use ($statuses, $wantsActive, $wantsApproved, $hasBaDate) {
+        $wantsCtApproved = $matches(['ct approved']);
+        $removeWithoutBa = function ($exists) {
+            $exists->selectRaw('1')
+                ->from('job_schedules')
+                ->leftJoin('job_advices', 'job_advices.id', '=', 'job_schedules.job_advice_id')
+                ->where(fn ($owner) => $owner->whereColumn('job_advices.contract_id', 'contracts.id')
+                    ->orWhereColumn('job_schedules.contract_number', 'contracts.contract_number'))
+                ->whereIn('job_schedules.type', ['remove', 'remove_free'])
+                ->whereNull('job_schedules.ba_date')
+                ->whereNotIn('job_schedules.status', ['cancelled', 'terminated'])
+                ->whereNull('job_schedules.deleted_at');
+        };
+
+        $query->where(function ($where) use ($statuses, $wantsActive, $wantsApproved, $hasBaDate, $wantsCtApproved, $removeWithoutBa) {
             $where->whereRaw('1 = 0');
             if ($statuses) {
                 $where->orWhereIn('contract_status', $statuses);
@@ -1679,6 +1711,9 @@ class Contract extends Model
                 $where->orWhere(fn ($active) => $active->where('contract_status', 'active')->whereExists($hasBaDate));
             } elseif ($wantsApproved) {
                 $where->orWhere(fn ($approved) => $approved->where('contract_status', 'active')->whereNotExists($hasBaDate));
+            }
+            if ($wantsCtApproved) {
+                $where->orWhere(fn ($ct) => $ct->where('contract_status', 'terminated')->whereExists($removeWithoutBa));
             }
         });
     }
