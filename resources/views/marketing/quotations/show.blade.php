@@ -189,6 +189,11 @@
                                 <button type="button" onclick="openJobAdviceModalFromQuotation({{ $quotation->id }})" class="btn btn-info btn-sm me-2">
                                     <i class="fas fa-tools"></i> CREATE JOB ADVICE (INSTALL FREE)
                                 </button>
+                                @if(! $quotation->contracts()->exists() && auth()->user()->canApproveQuotation($quotation))
+                                    <button class="btn btn-danger btn-sm me-2" onclick="cancelQuotation()">
+                                        <i class="fas fa-times"></i> CANCEL
+                                    </button>
+                                @endif
                             @elseif($quotation->status === 'rejected')
                                 <span class="badge bg-danger">Rejected</span>
                             @elseif($quotation->status === 'cancelled')

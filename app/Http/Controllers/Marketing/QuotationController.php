@@ -618,11 +618,12 @@ class QuotationController extends Controller
 
     public function cancel(Quotation $quotation, Request $request)
     {
-        // Check if quotation can be cancelled (only waiting_for_approval status)
-        if ($quotation->status !== 'waiting_for_approval') {
+        // Pak Hengky 18 Des 2026 11.12: SQ Approved yang belum jadi kontrak juga bisa di-Cancel.
+        if (! in_array($quotation->status, ['waiting_for_approval', 'approved'], true)
+            || $quotation->contracts()->exists()) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Hanya Quotation dengan status Waiting for Approval yang bisa dibatalkan.'
+                'message' => 'Hanya Quotation Waiting for Approval atau Approved (belum jadi Contract) yang bisa dibatalkan.'
             ], 422);
         }
 

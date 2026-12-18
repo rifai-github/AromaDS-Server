@@ -165,4 +165,23 @@ class QuotationCancelledRevisionReleaseTest extends TestCase
         $this->assertSame('approved', DB::table('quotations')->where('id', 29180)->value('status'));
         $this->assertSame('cancelled', DB::table('quotations')->where('id', 29181)->value('status'));
     }
+
+    /** Pak Hengky 18 Des 2026 11.12: SQ Approved tanpa kontrak lolos syarat status Cancel; yang sudah jadi kontrak ditolak. */
+    public function test_cancel_status_guard_accepts_approved_without_contract(): void
+    {
+        $cancel = fn (int $id) => app(\App\Http\Controllers\Marketing\QuotationController::class)
+            ->cancel(Quotation::findOrFail($id), \Illuminate\Http\Request::create('/x', 'POST', ['reason' => 'x']))
+            ->getStatusCode();
+
+        // Lolos syarat status = lanjut ke otorisasi (di sini gagal karena tabel approval tak dibuat), bukan 422.
+        try {
+            $this->assertNotSame(422, $cancel(29181));
+        } catch (\Illuminate\Database\QueryException) {
+            $this->addToAssertionCount(1);
+        }
+
+        DB::table('contracts')->insert(['quotation_id' => 29181]);
+        $this->assertSame(422, $cancel(29181));
+        $this->assertSame(422, $cancel(29182)); // draft
+    }
 }
