@@ -104,6 +104,14 @@ class ContractTerminationController extends Controller
      * Find the first removal job that still blocks rollback of a contract termination.
      * Unpost is only allowed when all generated remove jobs are back to a fresh state.
      */
+    /** Job yang di-Terminate saat approve CT ini (dikenali dari catatannya) kembali ke New Job. */
+    private function restoreTerminatedJobs(ContractTermination $contractTermination): int
+    {
+        return JobSchedule::where('status', 'terminated')
+            ->where('notes', 'Terminated due to contract termination: ' . $contractTermination->termination_number)
+            ->update(['status' => 'new_job', 'notes' => null, 'updated_by' => Auth::id()]);
+    }
+
     private function findBlockingRemoveJob(ContractTermination $contractTermination): ?JobSchedule
     {
         $contract = $contractTermination->contract;
@@ -905,6 +913,9 @@ class ContractTerminationController extends Controller
                     'updated_by' => Auth::id()
                 ]);
             }
+
+            // Topan 18 Des 2026 15.18: job yang di-Terminate oleh CT ini kembali ke New Job.
+            $this->restoreTerminatedJobs($contractTermination);
 
             // 2. Kembalikan status terminasi ke draft
             // Sesuai permintaan USER: Sistem TIDAK melakukan pembersihan job otomatis lagi.

@@ -83,6 +83,7 @@ class ContractTerminationMultiRentalRoomTest extends TestCase
             $t->text('notes')->nullable();
             $t->unsignedBigInteger('assigned_technician_id')->nullable();
             $t->date('ba_date')->nullable();
+            $t->unsignedBigInteger('updated_by')->nullable();
             $t->timestamps();
             $t->softDeletes();
         });
@@ -215,5 +216,24 @@ class ContractTerminationMultiRentalRoomTest extends TestCase
         $this->assertNotSoftDeleted('job_schedules', ['id' => $worked]);
         $this->assertNotSoftDeleted('job_schedules', ['id' => $otherTermination]);
         $this->assertNull(DB::table('job_advice_rooms')->where('id', $room)->value('remove_job_schedule_id'));
+    }
+
+    /** Topan 18 Des 2026 15.18: Unpost CT -> job yang di-Terminate CT itu kembali New Job. */
+    public function test_unpost_restores_jobs_terminated_by_that_termination_only(): void
+    {
+        $contractId = DB::table('contracts')->insertGetId(['contract_number' => 'MARS-CA/26-12/0009']);
+        $terminationId = DB::table('contract_terminations')->insertGetId([
+            'contract_id' => $contractId, 'termination_number' => 'MARS-CT/26-12/0004', 'status' => 'approved',
+        ]);
+        $mine = DB::table('job_schedules')->insertGetId([
+            'type' => 'service', 'status' => 'terminated', 'notes' => 'Terminated due to contract termination: MARS-CT/26-12/0004',
+        ]);
+        $other = DB::table('job_schedules')->insertGetId([
+            'type' => 'service', 'status' => 'terminated', 'notes' => 'Terminated due to contract termination: MARS-CT/26-12/0003',
+        ]);
+
+        $this->assertSame(1, $this->invokeController('restoreTerminatedJobs', ContractTermination::findOrFail($terminationId)));
+        $this->assertSame('new_job', DB::table('job_schedules')->where('id', $mine)->value('status'));
+        $this->assertSame('terminated', DB::table('job_schedules')->where('id', $other)->value('status'));
     }
 }
