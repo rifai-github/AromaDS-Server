@@ -33,7 +33,7 @@ class BuildingController extends Controller
             
             // Step 1: Query with relationships (safely)
             $query = Building::query();
-            $this->applyBuildingBranchVisibility($query);
+            // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
             
             // Eager load relationships safely
             try {
@@ -158,7 +158,7 @@ class BuildingController extends Controller
                 ]);
                 // Fallback: simple query without filters
                 $fallbackQuery = Building::orderBy('created_at', 'desc');
-                $this->applyBuildingBranchVisibility($fallbackQuery);
+                // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
                 $buildings = $fallbackQuery->paginateStd(25);
             }
             
@@ -383,7 +383,7 @@ class BuildingController extends Controller
     public function show(Building $building)
     {
         try {
-            $this->authorizeBuildingBranchVisibility($building);
+            // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
 
             // Load relationships safely - try each one separately
             $relationships = ['province', 'city', 'district', 'subdistrict', 'createdBy', 'updatedBy'];
@@ -606,7 +606,7 @@ class BuildingController extends Controller
     public function dashboard()
     {
         $baseQuery = Building::query();
-        $this->applyBuildingBranchVisibility($baseQuery);
+        // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
 
         $total_buildings = (clone $baseQuery)->count();
         $active_buildings = (clone $baseQuery)->where('status_update', true)->count();
@@ -695,7 +695,7 @@ class BuildingController extends Controller
     {
         try {
             $buildingQuery = Building::whereKey($buildingId);
-            $this->applyBuildingBranchVisibility($buildingQuery);
+            // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
             $building = $buildingQuery->firstOrFail();
             $floors = $building->floors()->active()->orderBy('floor_number')->get();
 
@@ -715,7 +715,7 @@ class BuildingController extends Controller
     {
         try {
             $buildingQuery = Building::whereKey($buildingId);
-            $this->applyBuildingBranchVisibility($buildingQuery);
+            // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
             $buildingQuery->firstOrFail();
 
             $rooms = MasterRoom::where('building_id', $buildingId)
@@ -741,7 +741,7 @@ class BuildingController extends Controller
      */
     public function checkOperationalArea(Building $building)
     {
-        $this->authorizeBuildingBranchVisibility($building);
+        // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
 
         $data = \App\Services\OperationalAreaService::getValidationData($building);
         $data['branches_url'] = route('company.branches.index');
@@ -771,7 +771,7 @@ class BuildingController extends Controller
                 ]);
             }
 
-            $this->authorizeBuildingBranchVisibility($survey->building);
+            // DR 18 Des 10.23: semua building bisa dilihat semua user tanpa batasan branch (edit/hapus tetap dibatasi).
             
             $data = \App\Services\OperationalAreaService::getValidationData($survey->building);
             $data['branches_url'] = route('company.branches.index');
