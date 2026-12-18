@@ -354,9 +354,14 @@
                                     <i class="fas fa-undo"></i> UNPOST
                                 </button>
                             @else
+                                @if($contract->contract_status === 'terminated' && $contract->hasRemoveJobWithoutBa())
+                                    {{-- Topan 18 Des 2026 13.44: samakan dengan list - Remove belum BA = CT Approved. --}}
+                                    <span class="badge badge-warning fs-6">CT Approved</span>
+                                @else
                                 <span class="badge badge-{{ $contract->contract_status == 'active' ? 'success' : ($contract->contract_status == 'running' ? 'primary' : ($contract->contract_status == 'terminated' ? 'danger' : 'secondary')) }} fs-6">
                                     {{ ucfirst(str_replace('_', ' ', $contract->contract_status)) }}
                                 </span>
+                                @endif
                             @endif
                         </div>
                     </div>
@@ -505,17 +510,21 @@
                                         <div class="contract-field-value">
                                             @php
                                                 $contractStatus = $contract->contract_status ?? 'draft';
+                                                if ($contractStatus === 'terminated' && $contract->hasRemoveJobWithoutBa()) {
+                                                    $contractStatus = 'ct_approved';
+                                                }
                                                 $contractStatusClass = match ($contractStatus) {
                                                     'active', 'running' => 'bg-success text-white',
                                                     'contract' => 'bg-primary text-white',
                                                     'draft' => 'bg-warning text-dark',
                                                     'terminated', 'rejected' => 'bg-danger text-white',
                                                     'waiting_for_approval' => 'bg-info text-dark',
+                                                    'ct_approved' => 'bg-warning text-dark',
                                                     default => 'bg-secondary text-white',
                                                 };
                                             @endphp
                                             <span class="badge contract-status-badge {{ $contractStatusClass }}">
-                                                {{ ucwords(str_replace('_', ' ', $contractStatus)) }}
+                                                {{ $contractStatus === 'ct_approved' ? 'CT Approved' : ucwords(str_replace('_', ' ', $contractStatus)) }}
                                             </span>
                                         </div>
                                     </div>
