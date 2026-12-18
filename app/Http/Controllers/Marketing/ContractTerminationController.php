@@ -684,9 +684,13 @@ class ContractTerminationController extends Controller
                 // Link to the JobAdvice room(s) that originally installed this room so the
                 // job is visible in the mobile technician app, which requires
                 // jobAdvice to render customer/room data (see JobController::getTodayJobs).
+                // Topan 18 Des 2026 (MARS-CA/26-12/0009): hanya JA yang approved. Dulu ikut JA Remove
+                // draft, lalu waktu JA draft itu dihapus job Remove CT ikut terhapus.
+                $approvedJobAdvice = fn ($jobAdvice) => $jobAdvice->where('status', 'approved');
                 $jobAdviceRooms = $removableRentals
                     ->map(fn ($rental) => \App\Models\JobAdviceRoom::where('contract_room_id', $contractRoom->id)
                         ->whereNull('deleted_at')
+                        ->whereHas('jobAdvice', $approvedJobAdvice)
                         ->where('rental_product_id', $rental->id)
                         ->latest('id')
                         ->first())
@@ -696,6 +700,7 @@ class ContractTerminationController extends Controller
                 if ($jobAdviceRooms->isEmpty()) {
                     $fallbackJobAdviceRoom = \App\Models\JobAdviceRoom::where('contract_room_id', $contractRoom->id)
                         ->whereNull('deleted_at')
+                        ->whereHas('jobAdvice', $approvedJobAdvice)
                         ->latest('id')
                         ->first();
                     if ($fallbackJobAdviceRoom) {
