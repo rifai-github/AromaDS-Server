@@ -917,8 +917,11 @@ class ContractTerminationController extends Controller
             // Topan 18 Des 2026 15.18: job yang di-Terminate oleh CT ini kembali ke New Job.
             $this->restoreTerminatedJobs($contractTermination);
 
+            // Topan 20 Des 2026: job Remove buatan CT ini (pasti masih New Job, dicek di atas) ikut dihapus;
+            // approve ulang membuatnya lagi.
+            $this->releaseFreshRemoveJobs($contractTermination);
+
             // 2. Kembalikan status terminasi ke draft
-            // Sesuai permintaan USER: Sistem TIDAK melakukan pembersihan job otomatis lagi.
             $contractTermination->update([
                 'status' => 'draft',
                 'approved_by' => null,
