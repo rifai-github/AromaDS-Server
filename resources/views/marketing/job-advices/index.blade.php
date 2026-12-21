@@ -1102,18 +1102,14 @@
                             <td>
                                 @php
                                     $type = strtolower($jobAdvice->type ?? '');
-                                    $refNo = $jobAdvice->reference_number;
-                                    
-                                    if (in_array($type, ['install free', 'install_free'])) {
-                                        $refNo = $jobAdvice->quotation->quotation_number ?? ($jobAdvice->reference_number ?? 'N/A');
-                                    } elseif (in_array($type, ['install'])) {
-                                        $refNo = $jobAdvice->contract->contract_number ?? ($jobAdvice->reference_number ?? 'N/A');
-                                    }
+                                    $refNo = in_array($type, ['install free', 'install_free'])
+                                        ? ($jobAdvice->quotation->quotation_number ?? ($jobAdvice->reference_number ?? 'N/A'))
+                                        : ($jobAdvice->displayReferenceNumber() ?? 'N/A');
                                 @endphp
                                 {{ $refNo }}
                             </td>
                             <td>{{ $jobAdvice->company_name ?? ($jobAdvice->contract->customer->name ?? 'N/A') }}</td>
-                            <td>{{ $jobAdvice->requestedBy->name ?? ($jobAdvice->submittedBy->name ?? 'N/A') }}</td>
+                            <td>{{ $jobAdvice->creator->name ?? ($jobAdvice->requestedBy->name ?? ($jobAdvice->submittedBy->name ?? 'N/A')) }}</td>
                             <td>
                                 {{ $formatJobAdviceDate($jobAdvice->created_at) }}
                             </td>

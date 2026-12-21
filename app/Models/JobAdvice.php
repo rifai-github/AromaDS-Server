@@ -82,6 +82,22 @@ class JobAdvice extends Model
     }
 
     /**
+     * Referensi yang ditampilkan. Pak Hengky & DR 21 Des 2026: JA dari kontrak merujuk ke Contract,
+     * termasuk data lama yang menyimpan nomor SQ asal (atau kosong, mis. CSR otomatis).
+     */
+    public function displayReferenceNumber(): ?string
+    {
+        $contract = $this->contract;
+        $reference = $this->reference_number;
+
+        if ($contract && (blank($reference) || $reference === $contract->quotation?->quotation_number)) {
+            return $contract->contract_number;
+        }
+
+        return $reference ?: $this->quotation?->quotation_number;
+    }
+
+    /**
      * MOM9: Relationship to Quotation (for Install Free flow)
      */
     public function quotation()

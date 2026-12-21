@@ -142,7 +142,7 @@ class JobAdviceController extends Controller
         // Create query WITHOUT global scope to prevent AutoFilterable from processing filters
         // We'll apply filters manually instead
         $query = JobAdvice::withoutGlobalScope('autoFilter')
-            ->with(['contract.customer', 'contract.quotation', 'quotation', 'submittedBy', 'approvedBy', 'updater', 'requestedBy', 'rooms']);
+            ->with(['contract.customer', 'contract.quotation', 'quotation', 'submittedBy', 'approvedBy', 'updater', 'requestedBy', 'creator', 'rooms']);
 
         // Apply access control filter (hierarchical data)
         // Default: Jika tidak set hirarki, hanya bisa lihat data sendiri
@@ -173,6 +173,13 @@ class JobAdviceController extends Controller
                     $subQ->select(DB::raw(1))
                          ->from('users')
                          ->whereColumn('users.id', 'job_advices.request_by')
+                         ->whereRaw("LOWER(users.name) LIKE ?", ["%" . strtolower($term) . "%"]);
+                })
+                // Pak Hengky 21 Des 2026: kolom Created By kini menampilkan pembuat JA (created_by).
+                ->orWhereExists(function($subQ) use ($term) {
+                    $subQ->select(DB::raw(1))
+                         ->from('users')
+                         ->whereColumn('users.id', 'job_advices.created_by')
                          ->whereRaw("LOWER(users.name) LIKE ?", ["%" . strtolower($term) . "%"]);
                 });
             });
@@ -555,16 +562,10 @@ class JobAdviceController extends Controller
                 $customerId = $contract->customer_id;
                 $companyName = $contract->customer->name;
                 
-                // Extra and Remove Job Advices are contract-based, so keep the visible reference
-                // pointing at the Contract (CA) rather than the original Quotation (SQ).
-                // Pak Hengky 14 Des 2026: Complain & Change Rental juga diinput dari kontrak.
-                if (empty($referenceNumber) && (in_array($jaType, ['extra', 'complain', 'change_rental'], true) || str_contains($jaType, 'remove'))) {
+                // JA dari kontrak mereferensikan Contract (CA), bukan SQ asalnya.
+                // Pak Hengky & DR 21 Des 2026: Install/Service juga (sebelumnya cuma Extra/Remove/Complain/Change Rental).
+                if (empty($referenceNumber)) {
                     $referenceNumber = $contract->contract_number;
-                }
-
-                // Auto-set reference_number from quotation if not provided
-                if (empty($referenceNumber) && $contract->quotation) {
-                    $referenceNumber = $contract->quotation->quotation_number;
                 }
             }
 
@@ -1821,7 +1822,7 @@ class JobAdviceController extends Controller
                 'customer_id' => $contract->customer_id,
                 'company_name' => $contract->customer?->name,
                 'type' => 'Install',
-                'reference_number' => $contract->quotation?->quotation_number ?? $contract->contract_number,
+                'reference_number' => $contract->contract_number,
                 'request_by' => $actorId,
                 'expected_date' => \Carbon\Carbon::parse($installDate)->toDateString(),
                 'status' => 'approved',

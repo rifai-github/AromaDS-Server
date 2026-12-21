@@ -285,9 +285,16 @@
                                         <div class="info-field-value">{{ $jobAdvice->type ?? 'N/A' }}</div>
                                     </div>
                                     <div class="info-field">
-                                        @php $referenceIsContract = $jobAdvice->contract && $jobAdvice->reference_number === $jobAdvice->contract->contract_number; @endphp
-                                        <div class="info-field-label">Reference No ({{ $referenceIsContract ? 'Contract' : 'Quotation' }})</div>
-                                        <div class="info-field-value">{{ $jobAdvice->reference_number ?? ($jobAdvice->contract->quotation->quotation_number ?? 'N/A') }}</div>
+                                        @php
+                                            $displayReference = $jobAdvice->displayReferenceNumber();
+                                            $referenceSource = match (true) {
+                                                $displayReference !== null && $displayReference === $jobAdvice->contract?->contract_number => ' (Contract)',
+                                                $displayReference !== null && $displayReference === $jobAdvice->quotation?->quotation_number => ' (Quotation)',
+                                                default => '',
+                                            };
+                                        @endphp
+                                        <div class="info-field-label">Reference No{{ $referenceSource }}</div>
+                                        <div class="info-field-value">{{ $displayReference ?? 'N/A' }}</div>
                                     </div>
                                     {{-- Pak Hengky 14 Des 2026: pilihan With Materials ikut tampil di Basic Info. --}}
                                     <div class="info-field">
