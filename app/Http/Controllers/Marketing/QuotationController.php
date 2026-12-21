@@ -110,13 +110,18 @@ class QuotationController extends Controller
         unset($autoFilters['filter']['old_contract']);
         $query->filter($autoFilters);
         if ($oldContractTerm !== '') {
-            $like = "%{$oldContractTerm}%";
-            $query->where(function ($old) use ($like) {
-                $old->whereHas('existingContract', fn ($contract) => $contract->where('contract_number', 'like', $like))
-                    ->orWhereHas('quotationDetails', fn ($detail) => $detail->where('old_contract_number', 'like', $like));
-                if (Quotation::renewalSourcesTableExists()) {
-                    $old->orWhereHas('renewalSourceContracts', fn ($contract) => $contract->where('contracts.contract_number', 'like', $like));
-                }
+            $query->oldContractLike("%{$oldContractTerm}%");
+        }
+        // Pak Hengky 21 Des 2026: kotak search - gedung, kontrak lama, catatan di dalam penawaran.
+        $searchTerm = trim((string) $request->input('q', ''));
+        if ($searchTerm !== '') {
+            $like = "%{$searchTerm}%";
+            $query->where(function ($search) use ($like) {
+                $search->where('quotations.internal_notes', 'like', $like)
+                    ->orWhere('quotations.additional_notes', 'like', $like)
+                    ->orWhereHas('quotationDetails', fn ($detail) => $detail->where('remark', 'like', $like))
+                    ->orWhereHas('quotationRooms.room.building', fn ($building) => $building->where('nama_gedung', 'like', $like)->orWhere('name', 'like', $like))
+                    ->orWhere(fn ($old) => $old->oldContractLike($like));
             });
         }
         if ($companyTerm !== '') {

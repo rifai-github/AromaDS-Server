@@ -204,6 +204,21 @@ class Quotation extends Model
             ->orderBy('quotation_renewal_sources.sort_order');
     }
 
+    /**
+     * Kontrak lama SQ ini: kontrak renewal ADS (existing + sumber gabungan) atau nomor lama Catalyst.
+     * Dipakai filter/kotak search list SQ & Contract (DR, Pak Hengky 21 Des 2026).
+     */
+    public function scopeOldContractLike($query, string $like)
+    {
+        return $query->where(function ($old) use ($like) {
+            $old->whereHas('existingContract', fn ($contract) => $contract->where('contract_number', 'like', $like))
+                ->orWhereHas('quotationDetails', fn ($detail) => $detail->where('old_contract_number', 'like', $like));
+            if (static::renewalSourcesTableExists()) {
+                $old->orWhereHas('renewalSourceContracts', fn ($contract) => $contract->where('contracts.contract_number', 'like', $like));
+            }
+        });
+    }
+
     public static function renewalSourcesTableExists(): bool
     {
         return \Illuminate\Support\Facades\Schema::hasTable('quotation_renewal_sources');

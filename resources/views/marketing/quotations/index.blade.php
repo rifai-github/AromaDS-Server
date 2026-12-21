@@ -1376,6 +1376,11 @@
                     <i class="fas fa-trash"></i>
                     <span>Delete</span>
                 </button>
+
+                {{-- Pak Hengky 21 Des 2026: kotak search gedung, kontrak lama, catatan penawaran. --}}
+                <form class="ml-4" onsubmit="event.preventDefault(); const u = new window.URL(window.location.href); const v = this.q.value.trim(); v ? u.searchParams.set('q', v) : u.searchParams.delete('q'); u.searchParams.delete('page'); window.location.href = u.toString();">
+                    <input type="search" name="q" value="{{ request('q') }}" placeholder="Cari gedung, kontrak lama, catatan di dalam penawaran" class="border border-gray-300 rounded-lg text-sm p-2 w-[420px]">
+                </form>
             </div>
         </div>
         

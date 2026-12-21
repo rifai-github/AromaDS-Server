@@ -179,6 +179,22 @@ class ContractController extends Controller
             });
         }
 
+        // Pak Hengky 21 Des 2026: kotak search - gedung, kontrak lama, catatan kontrak/penawaran.
+        $searchTerm = trim((string) $request->input('q', ''));
+        if ($searchTerm !== '') {
+            $like = "%{$searchTerm}%";
+            $query->where(function ($search) use ($like) {
+                foreach (['notes', 'notes_operation', 'notes_finance', 'notes_sales', 'internal_remark', 'external_remark'] as $column) {
+                    $search->orWhere("contracts.{$column}", 'like', $like);
+                }
+                $search->orWhereHas('contractRentals', fn ($rental) => $rental->where('old_contract_number', 'like', $like))
+                    ->orWhereHas('contractRooms.room.building', fn ($building) => $building->where('nama_gedung', 'like', $like)->orWhere('name', 'like', $like))
+                    ->orWhereHas('quotation', fn ($quotation) => $quotation->oldContractLike($like)
+                        ->orWhere('internal_notes', 'like', $like)
+                        ->orWhere('additional_notes', 'like', $like));
+            });
+        }
+
         // Auto-filters are applied via AutoFilterable trait - no manual code needed!
 
         // --- Custom Sorting for Fallback Columns ---
