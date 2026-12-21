@@ -348,7 +348,9 @@
             <div class="alert alert-danger" id="error-alert"></div>
             <div class="alert alert-success" id="success-alert"></div>
 
-            <form id="login-form">
+            {{-- method/action: bila jQuery CDN gagal dimuat (Hengky 21 Des, PC Win7), form jatuh ke submit biasa; tanpa ini password masuk ke URL (GET). --}}
+            <form id="login-form" method="POST" action="{{ route('login.post') }}">
+                @csrf
                 <div class="form-group">
                     <label for="email">Email or Username</label>
                     <div class="input-container">
