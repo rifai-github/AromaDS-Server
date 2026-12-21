@@ -115,6 +115,7 @@ class CheckBulkAssignmentsRentalNameTest extends TestCase
             $table->foreignId('job_advice_room_id')->nullable();
             $table->string('room_name')->nullable();
             $table->string('status')->nullable();
+            $table->text('notes')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -199,6 +200,31 @@ class CheckBulkAssignmentsRentalNameTest extends TestCase
         }
 
         parent::tearDown();
+    }
+
+    public function test_partial_completion_source_job_rooms_are_not_listed(): void
+    {
+        // Hengky 21 Des (MDO-CSR/26-12/0002): ruangan job asal sudah pindah ke job lanjutan.
+        DB::table('job_advices')->insert(['id' => 30, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('job_schedules')->insert([
+            ['id' => 300, 'job_number' => 'MDO-CSR/26-12/0002', 'job_advice_id' => 30, 'type' => 'service', 'status' => 'meninggalkan_lokasi', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 301, 'job_number' => null, 'job_advice_id' => 30, 'type' => 'service', 'status' => 'new_job', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        DB::table('job_schedule_rooms')->insert([
+            ['id' => 400, 'job_schedule_id' => 300, 'room_name' => 'HARITA', 'status' => 'cancelled', 'notes' => 'Pekerjaan tidak selesai, dipindahkan ke Job baru.', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 401, 'job_schedule_id' => 301, 'room_name' => 'HARITA', 'status' => 'pending', 'notes' => null, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $request = Request::create('/operational/job-schedules/check-bulk-assignments', 'POST', [
+            'job_ids' => [300, 301],
+            'strict_selection' => true,
+            'expand_grouped_rows' => true,
+        ]);
+
+        $payload = app(JobScheduleController::class)->checkBulkAssignments($request)->getData(true);
+
+        $this->assertSame('success', $payload['status']);
+        $this->assertSame([301], collect($payload['data'])->pluck('job_id')->unique()->values()->all());
     }
 
     public function test_two_rentals_sharing_a_room_name_are_distinguishable_by_rental_name(): void

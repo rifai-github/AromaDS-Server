@@ -13046,6 +13046,12 @@ class JobScheduleController extends Controller
                         continue;
                     }
                     $processedJobIds[] = $job->id;
+
+                    // Hengky 21 Des (MDO-CSR/26-12/0002): ruangan job asal "Pekerjaan tidak selesai"
+                    // sudah ada di job lanjutan; jangan tampil dobel di popup MA/Assign Team.
+                    if ($job->allRoomsMovedToFollowUp()) {
+                        continue;
+                    }
                     
                     // Determine Job-Level Active Team (Primary)
                     // IMPORTANT: Direct database query to get latest data after unassign
