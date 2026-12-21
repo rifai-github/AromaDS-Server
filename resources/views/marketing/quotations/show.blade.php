@@ -333,13 +333,14 @@
                                     @endphp
                                     @if($sqOldContractNumbers->isNotEmpty())
                                     <div class="quotation-field">
-                                        <div class="quotation-field-label">Nomor Contract</div>
+                                        <div class="quotation-field-label">Old Contract</div>
                                         <div class="quotation-field-value">{{ $sqOldContractNumbers->implode(', ') }} <small class="text-muted">(kontrak lama tidak ada di sistem)</small></div>
                                     </div>
                                     @endif
                                     @if($quotation->quotation_type === 'renewal' && $quotation->existing_contract_id)
                                     <div class="quotation-field">
-                                        <div class="quotation-field-label">Nomor Contract</div>
+                                        {{-- DR 21 Des 2026: ini kontrak lama yang di-renewal, bukan kontrak SQ ini. --}}
+                                        <div class="quotation-field-label">Old Contract</div>
                                         <div class="quotation-field-value">
                                             @if($quotation->existingContract)
                                                 <a href="{{ route('marketing.contracts.show', $quotation->existing_contract_id) }}" class="text-primary fw-bold" target="_blank" rel="noopener noreferrer">
