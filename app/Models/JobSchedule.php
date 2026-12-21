@@ -1618,8 +1618,10 @@ class JobSchedule extends Model
             return false;
         }
 
+        // 0x juga "terkonfigurasi" (install saja, aturan klien 26 Nov): rental Unit Only yang
+        // semua komponennya 0x (DHS7600S--A) dulu lolos filter dan Standing/Tray keluar di CSR.
         return collect($rentalDetails)
-            ->contains(fn ($detail) => (int) ($detail->service_frequency_multiplier ?? 0) >= 1);
+            ->contains(fn ($detail) => $detail->service_frequency_multiplier !== null);
     }
 
     public function generateNextServiceDates($months = 6)

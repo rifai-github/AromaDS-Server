@@ -1442,6 +1442,15 @@ class JobScheduleController extends Controller
                 'message' => 'Job Remove/RF tidak menggunakan alur material, sehingga Unpost Issue tidak dapat dilakukan. Gunakan Unassign Team jika perlu mengembalikan job ke New Job.',
             ], 422);
         }
+
+        // Hengky 21 Des (MDO-CSR/26-12/0002): unpost menimpa meninggalkan_lokasi job asal
+        // "Pekerjaan tidak selesai" -> job_number hilang, job lanjutan tak bisa menutupnya.
+        if ($jobSchedule->allRoomsMovedToFollowUp()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Job {$jobSchedule->job_number} tidak bisa di-Unpost Issue: semua ruangannya sudah dipindahkan ke job lanjutan. Job ini otomatis menjadi Done setelah job lanjutannya selesai.",
+            ], 422);
+        }
             
         // Check if any material issue is already processed (Inventory Issuing status check)
         foreach ($jobSchedule->jobAssignSchedules as $jas) {
@@ -2128,7 +2137,9 @@ class JobScheduleController extends Controller
                 }
 
                 // Validation: Only for new_job or scheduled
-                if (!in_array($job->status, ['new_job', 'scheduled', 'assign_material', 'barang_dipersiapkan'])) {
+                // Job asal "Pekerjaan tidak selesai": ruangannya sudah dikerjakan di job lanjutan.
+                if (!in_array($job->status, ['new_job', 'scheduled', 'assign_material', 'barang_dipersiapkan'])
+                    || $job->allRoomsMovedToFollowUp()) {
                     $skippedCount++;
                     continue;
                 }

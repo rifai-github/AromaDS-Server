@@ -99,10 +99,22 @@ class XFreqServiceIntervalTest extends TestCase
         $job = new JobSchedule();
         $job->type = 'service_routine';
 
-        // All null / 0 -> not configured -> keep full-BOM behaviour.
-        $details = collect([$this->detail(null), $this->detail(0)]);
+        // All null -> not configured -> keep full-BOM behaviour.
+        $details = collect([$this->detail(null), $this->detail(null)]);
 
         $this->assertFalse($job->serviceIntervalFilteringActive($details));
+    }
+
+    public function test_filtering_active_when_every_detail_is_install_only(): void
+    {
+        $job = new JobSchedule();
+        $job->type = 'service_routine';
+
+        // DR 21 Des (BAL-AG/25-02/0002): DHS7600S--A semua 0x -> Standing/Tray tidak boleh ikut CSR.
+        $details = collect([$this->detail(0), $this->detail(0), $this->detail(0)]);
+
+        $this->assertTrue($job->serviceIntervalFilteringActive($details));
+        $this->assertFalse($details->contains(fn ($d) => $d->isDueAtServiceSequence(22)));
     }
 
     public function test_filtering_active_for_configured_service_job(): void
