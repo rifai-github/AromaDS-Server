@@ -72,7 +72,13 @@ class QuotationController extends Controller
                 ->whereNull('nq.deleted_at')
                 // QA 26 Nov 2026: revisi yang dihapus (cancelled) tidak menghitung.
                 ->where(fn ($status) => $status->whereNull('nq.status')->orWhere('nq.status', '!=', 'cancelled'))])
+            // DR 21 Des 2026: kolom Old Contract. Nomor kontrak lama Catalyst ada per baris rental.
+            ->addSelect(['catalyst_old_contracts' => \DB::table('quotation_details as ocd')
+                ->selectRaw('GROUP_CONCAT(DISTINCT ocd.old_contract_number)')
+                ->whereColumn('ocd.quotation_id', 'quotations.id')
+                ->whereNotNull('ocd.old_contract_number')])
             ->with([
+                'existingContract:id,contract_number',
                 'customer:id,name',
                 'survey:id,survey_location',
                 'creator:id,name',
@@ -81,6 +87,9 @@ class QuotationController extends Controller
                 'approver:id,name',
                 'branch:id,name',
             ]);
+        if (Quotation::renewalSourcesTableExists()) {
+            $query->with('renewalSourceContracts:id,contract_number');
+        }
 
         // Apply access control filter (hierarchical data)
         // Default: Jika tidak set hirarki, hanya bisa lihat data sendiri
@@ -97,7 +106,19 @@ class QuotationController extends Controller
         if ($companyTerm !== '') {
             unset($autoFilters['filter']['company_name']);
         }
+        $oldContractTerm = trim((string) data_get($autoFilters, 'filter.old_contract', ''));
+        unset($autoFilters['filter']['old_contract']);
         $query->filter($autoFilters);
+        if ($oldContractTerm !== '') {
+            $like = "%{$oldContractTerm}%";
+            $query->where(function ($old) use ($like) {
+                $old->whereHas('existingContract', fn ($contract) => $contract->where('contract_number', 'like', $like))
+                    ->orWhereHas('quotationDetails', fn ($detail) => $detail->where('old_contract_number', 'like', $like));
+                if (Quotation::renewalSourcesTableExists()) {
+                    $old->orWhereHas('renewalSourceContracts', fn ($contract) => $contract->where('contracts.contract_number', 'like', $like));
+                }
+            });
+        }
         if ($companyTerm !== '') {
             $query->where(fn ($company) => $company->where('quotations.company_name', 'like', "%{$companyTerm}%")
                 ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', "%{$companyTerm}%")));

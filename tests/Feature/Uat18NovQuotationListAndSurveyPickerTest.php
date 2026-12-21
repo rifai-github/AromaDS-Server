@@ -48,7 +48,7 @@ class Uat18NovQuotationListAndSurveyPickerTest extends TestCase
         $headers = array_map(fn ($label) => trim(strip_tags($label)), $matches[1]);
 
         $this->assertSame(['', 'Revisi', 'Aksi', 'Quotation Number'], array_slice($headers, 0, 4));
-        $this->assertCount(24, $headers);
+        $this->assertCount(25, $headers);
 
         $tbody = substr($source, strpos($source, '@forelse($quotations'));
         $revisionCell = strpos($tbody, '{{ $quotation->revision_number ?? 0 }}');
@@ -56,8 +56,8 @@ class Uat18NovQuotationListAndSurveyPickerTest extends TestCase
         $quotationNumberCell = strpos($tbody, "{{ \$quotation->quotation_number ?? 'N/A' }}");
         $this->assertTrue($revisionCell < $copyButton && $copyButton < $quotationNumberCell);
 
-        // Lebar kolom ikut digeser: 24 kolom -> nth-child sampai 19 (dulu 17).
-        $this->assertStringContainsString('.responsive-table th:nth-child(19)', $source);
+        // Lebar kolom ikut digeser: 25 kolom (Old Contract DR 21 Des) -> nth-child sampai 20.
+        $this->assertStringContainsString('.responsive-table th:nth-child(20)', $source);
     }
 
     public function test_quotation_detail_always_shows_revision_number(): void

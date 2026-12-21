@@ -194,12 +194,13 @@
         min-width: 100px;
     }
 
+    /* DR 21 Des 2026: Old Contract */
     .responsive-table th:nth-child(11),
     .responsive-table td:nth-child(11) {
-        width: 120px;
-        min-width: 120px;
+        width: 150px;
+        min-width: 150px;
     }
-    
+
     .responsive-table th:nth-child(12),
     .responsive-table td:nth-child(12) {
         width: 120px;
@@ -208,14 +209,14 @@
     
     .responsive-table th:nth-child(13),
     .responsive-table td:nth-child(13) {
-        width: 150px;
-        min-width: 150px;
+        width: 120px;
+        min-width: 120px;
     }
     
     .responsive-table th:nth-child(14),
     .responsive-table td:nth-child(14) {
-        width: 120px;
-        min-width: 120px;
+        width: 150px;
+        min-width: 150px;
     }
     
     .responsive-table th:nth-child(15),
@@ -226,8 +227,8 @@
     
     .responsive-table th:nth-child(16),
     .responsive-table td:nth-child(16) {
-        width: 200px;
-        min-width: 200px;
+        width: 120px;
+        min-width: 120px;
     }
     
     .responsive-table th:nth-child(17),
@@ -238,12 +239,18 @@
     
     .responsive-table th:nth-child(18),
     .responsive-table td:nth-child(18) {
-        width: 150px;
-        min-width: 150px;
+        width: 200px;
+        min-width: 200px;
     }
     
     .responsive-table th:nth-child(19),
     .responsive-table td:nth-child(19) {
+        width: 150px;
+        min-width: 150px;
+    }
+    
+    .responsive-table th:nth-child(20),
+    .responsive-table td:nth-child(20) {
         width: 120px;
         min-width: 120px;
     }
@@ -1391,6 +1398,7 @@
                         <th data-column="grand_total" data-type="numeric">Total Amount</th>
                         <th data-column="status">Status</th>
                         <th data-column="quotation_type">Jenis SQ</th>
+                        <th data-column="old_contract">Old Contract</th>
                         <th data-column="branch.name" data-relation="branch">Branch</th>
                         <th data-column="rental_period">Rental Period</th>
                         <th data-column="terms_of_payment">Terms of Payment</th>
@@ -1484,6 +1492,14 @@
                                 {{ ucfirst($quotation->quotation_type ?? 'New') }}
                              </p>
                         </td>
+                        <td class="w-[140px] p-2">
+                            <p class="text-[6px] md:text-[9px] lg:text-[12px] font-inter font-normal leading-[7px] md:leading-[11px] lg:leading-[15px] text-left text-[#3d3d3d] break-words">
+                                {{ collect([$quotation->existingContract?->contract_number])
+                                    ->merge($quotation->relationLoaded('renewalSourceContracts') ? $quotation->renewalSourceContracts->pluck('contract_number') : [])
+                                    ->merge(explode(',', (string) $quotation->catalyst_old_contracts))
+                                    ->map(fn ($number) => trim((string) $number))->filter()->unique()->implode(', ') ?: '-' }}
+                            </p>
+                        </td>
                         <td class="w-[100px] p-2">
                             <p class="text-[6px] md:text-[9px] lg:text-[12px] font-inter font-normal leading-[7px] md:leading-[11px] lg:leading-[15px] text-left text-[#3d3d3d] break-words">
                                 {{ $quotation->branch->name ?? '-' }}
@@ -1535,7 +1551,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="24" class="p-8 text-center">
+                        <td colspan="25" class="p-8 text-center">
                             <p class="text-[14px] md:text-[16px] lg:text-[18px] font-inter font-normal text-center text-[#666]">No quotations found</p>
                         </td>
                     </tr>
