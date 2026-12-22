@@ -40,9 +40,8 @@
             <div>
                 <div>Penerima:</div>
                 <strong>PT Pink Services Indonesia ({{ $branch?->name ?? '-' }})</strong>
-                @foreach(array_filter([$branch?->address_1, $branch?->address_2]) as $address)
-                <div>{{ $address }}</div>
-                @endforeach
+                {{-- Pak Hengky 22 Des 17.04: alamat gudang tujuan, bukan branch. --}}
+                <div>{!! nl2br(e($inventoryRequest->warehouse?->address)) !!}</div>
                 @foreach($pics as $pic)
                 <div>{{ $pic->user?->name }}{{ $pic->phone ? " ({$pic->phone})" : '' }}</div>
                 @endforeach
