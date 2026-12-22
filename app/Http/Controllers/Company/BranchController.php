@@ -216,7 +216,8 @@ class BranchController extends Controller
             'invoiceAuthorizedByUser',
             'branchWarehouses',
             'teams',
-            'pics.user',
+            'pics.user.department',
+            'pics.assignedBy',
             'operationalAreas'
         ])->loadCount(['users', 'users as active_users_count' => function($query) {
             $query->where('is_active', true);

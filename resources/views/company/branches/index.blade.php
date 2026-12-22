@@ -1446,7 +1446,7 @@ function openViewModal(id) {
                                                         </div>
                                                         <div class="flex items-center">
                                                             <span class="text-sm font-medium text-gray-600 w-20">Assigned By:</span>
-                                                            <span class="text-sm text-gray-900 ml-2">${pic.assigned_by_user?.name || '-'}</span>
+                                                            <span class="text-sm text-gray-900 ml-2">${pic.assigned_by?.name || '-'}</span>
                                                         </div>
                                                     </div>
                                                 </div>

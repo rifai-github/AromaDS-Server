@@ -96,6 +96,28 @@ class BranchPic extends Model
     }
 
     // Accessors
+    // Pak Hengky 22 Des 2026: form PIC hanya menyimpan user-nya, jadi kontak yang kosong
+    // diambil dari Master User (selalu mengikuti data terbaru di sana).
+    public function getPhoneAttribute($value)
+    {
+        return $value ?: ($this->user?->phone ?: $this->user?->handphone_1);
+    }
+
+    public function getEmailAttribute($value)
+    {
+        return $value ?: $this->user?->email;
+    }
+
+    public function getPositionAttribute($value)
+    {
+        return $value ?: $this->user?->position_name;
+    }
+
+    public function getDepartmentAttribute($value)
+    {
+        return $value ?: $this->user?->department_name;
+    }
+
     public function getPositionTextAttribute()
     {
         $positions = [
