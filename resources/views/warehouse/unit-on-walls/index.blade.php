@@ -1430,7 +1430,11 @@ function submitForm(event, id = null) {
     .then(result => {
         if (result.status === 'success') {
             closeModal();
-            location.reload();
+            if (id) {
+                window.location.href = `/warehouse/unit-on-walls/${id}`;
+            } else {
+                location.reload();
+            }
         } else {
             showErrorDialog('Gagal', result.message || 'Terjadi kesalahan.');
         }
@@ -1440,6 +1444,15 @@ function submitForm(event, id = null) {
         showErrorDialog('Gagal', 'Terjadi kesalahan.');
     });
 }
+
+// Tombol Edit di halaman detail membuka daftar dengan ?edit=ID.
+document.addEventListener('DOMContentLoaded', function() {
+    const editId = new URLSearchParams(window.location.search).get('edit');
+    if (/^\d+$/.test(editId || '')) {
+        history.replaceState(null, '', window.location.pathname);
+        openEditModal(editId);
+    }
+});
 
 // Delete Modal functions
 function openDeleteModal(id = null) {

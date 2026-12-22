@@ -207,6 +207,11 @@
                             </p>
                         </div>
                         <div>
+                            @if(auth()->user()->bypassesPermissionChecks() || auth()->user()->hasPermission('warehouse.unit-on-walls.update'))
+                            <a href="{{ route('warehouse.unit-on-walls.index', ['edit' => $unitOnWall->id]) }}" class="btn btn-light btn-sm me-2">
+                                <i class="fas fa-edit"></i> Edit
+                            </a>
+                            @endif
                             <button type="button" class="btn btn-light btn-sm me-2" onclick="window.print()">
                                 <i class="fas fa-print"></i> Print
                             </button>

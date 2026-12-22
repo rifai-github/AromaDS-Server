@@ -8982,6 +8982,13 @@ class JobController extends Controller
         if ($serial === '' || ! $customerId || ! $job->building_id) {
             return null;
         }
+        // MDN-CSR/26-12/0082 (22 Des 2026): QR menu hotel tercatat sebagai SN dan memakan jatah unit ruangan.
+        if (str_contains($serial, '://')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'QR yang di-scan berisi alamat web, bukan Serial Number. Scan SN yang ada di unit, atau ketik SN-nya.',
+            ], 404);
+        }
 
         $jobAdvice->loadMissing(['rooms.contractRoom.room']);
         $roomName = $selectedRoomName ? trim($selectedRoomName) : null;
@@ -9034,12 +9041,16 @@ class JobController extends Controller
         }
 
         $hasSerial = fn ($unit) => trim((string) $unit->serial_number) !== '' || $unit->serial_number_id;
-        $withSerial = $roomUnits->first($hasSerial);
+        $withSerial = $roomUnits->filter($hasSerial);
         // Hengky 15 Des 2026: ruangan qty 4 boleh mencatat sampai 4 SN, bukan berhenti di SN pertama.
-        if ($withSerial && $roomUnits->filter($hasSerial)->count() >= $this->jobAdviceRoomUnitQuantity($jaRoom)) {
+        if ($withSerial->isNotEmpty() && $withSerial->count() >= $this->jobAdviceRoomUnitQuantity($jaRoom)) {
+            $serials = $withSerial->map(fn ($unit) => $unit->serial_number ?: $unit->serialNumber?->serial_number)->implode(', ');
+
             return response()->json([
                 'status' => 'error',
-                'message' => 'Ruangan ini sudah punya unit dengan SN tercatat ('.($withSerial->serial_number ?: $withSerial->serialNumber?->serial_number).'). Scan SN unit tersebut.',
+                'message' => $withSerial->count() > 1
+                    ? "Ruangan ini sudah punya {$withSerial->count()} unit dengan SN tercatat ({$serials}). Bila ada SN yang salah, minta kantor memperbaikinya di Unit On Wall."
+                    : "Ruangan ini sudah punya unit dengan SN tercatat ({$serials}). Scan SN unit tersebut.",
             ], 404);
         }
 

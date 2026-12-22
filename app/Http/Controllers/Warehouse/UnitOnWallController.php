@@ -392,18 +392,38 @@ class UnitOnWallController extends Controller
             ], 422);
         }
 
+        $serial = trim((string) $request->serial_number);
+        $serialChanged = $serial !== trim((string) $unitOnWall->serial_number);
+        if ($serial !== '' && $serialChanged) {
+            $registered = SerialNumber::with('warehouse')->whereRaw('TRIM(serial_number) = ?', [$serial])
+                ->when($unitOnWall->serial_number_id, fn ($query, $id) => $query->where('id', '!=', $id))->first();
+            if ($registered || UnitOnWall::whereRaw('TRIM(serial_number) = ?', [$serial])->where('id', '!=', $unitOnWall->id)->exists()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => $registered?->location_type === 'warehouse'
+                        ? "SN {$serial} tercatat sebagai stok di ".($registered->warehouse?->name ?: 'gudang').'.'
+                        : "SN {$serial} sudah terdaftar untuk unit lain.",
+                ], 422);
+            }
+        }
+
         try {
             DB::beginTransaction();
 
-            // Form tidak mengirim serial_number_id: tautan SN dipertahankan selama SN-nya sama.
+            // Form tidak mengirim serial_number_id. SN yang dikoreksi (salah scan) tetap baris yang sama,
+            // jadi tautannya dipertahankan kecuali SN dikosongkan.
             $serialNumberId = $request->serial_number_id
-                ?? ($request->serial_number === $unitOnWall->serial_number ? $unitOnWall->serial_number_id : null);
+                ?? ($serial !== '' || ! $serialChanged ? $unitOnWall->serial_number_id : null);
+            $serialFixes = $serial !== '' && $serialChanged ? ['serial_number' => $serial] : [];
             $product = $request->product_id ? MasterProduct::find($request->product_id) : null;
             if ($product && (int) $product->id !== (int) $unitOnWall->product_id) {
                 // Daftar menampilkan product_name, dan SN unit terpasang harus menunjuk produk yang sama.
                 $unitOnWall->product_name = $product->name;
+                $serialFixes['master_product_id'] = $product->id;
+            }
+            if ($serialFixes) {
                 SerialNumber::where('id', $serialNumberId)->where('location_type', 'customer')->first()
-                    ?->update(['master_product_id' => $product->id, 'updated_by' => Auth::id()]);
+                    ?->update($serialFixes + ['updated_by' => Auth::id()]);
             }
 
             $unitOnWall->update([
@@ -413,7 +433,7 @@ class UnitOnWallController extends Controller
                 'rental_id' => $request->rental_id,
                 'product_id' => $request->product_id,
                 'serial_number_id' => $serialNumberId,
-                'serial_number' => $request->serial_number,
+                'serial_number' => $serial ?: null,
                 'install_date' => $request->install_date,
                 'last_service_date' => $request->last_service_date,
                 'status' => $request->status,

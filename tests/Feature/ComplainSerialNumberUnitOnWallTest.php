@@ -748,9 +748,24 @@ class ComplainSerialNumberUnitOnWallTest extends TestCase
             [$status, $payload] = $this->validate($job, $serial);
             $this->assertSame(200, $status, $serial.' '.json_encode($payload));
         }
-        [$status] = $this->validate($job, 'QTY-SN-4');
+        [$status, $payload] = $this->validate($job, 'QTY-SN-4');
         $this->assertSame(404, $status, 'Qty 3 sudah penuh: SN ke-4 ditolak');
+        $this->assertStringContainsString('QTY-SN-1, QTY-SN-2, QTY-SN-3', $payload['message']);
         $this->assertSame(3, UnitOnWall::count());
+    }
+
+    public function test_web_address_qr_is_never_recorded_as_a_serial(): void
+    {
+        // MDN-CSR/26-12/0082: QR menu hotel tercatat sebagai SN.
+        $job = $this->seedNoMaterialFixture('service');
+        UnitOnWall::query()->delete();
+        SerialNumber::query()->delete();
+
+        [$status, $payload] = $this->validate($job, 'https://hotel.example/menu.html');
+
+        $this->assertSame(404, $status);
+        $this->assertStringContainsString('alamat web', $payload['message']);
+        $this->assertSame(0, UnitOnWall::count());
     }
 
     public function test_complain_room_with_rental_qty_two_needs_two_unit_slots(): void
