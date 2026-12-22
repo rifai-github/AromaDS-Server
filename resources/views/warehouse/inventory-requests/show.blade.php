@@ -162,7 +162,7 @@
                                 @if(empty($sourceWarehouseBlockedMessage))
                                 <button type="button" class="btn btn-sm" 
                                     style="background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; font-weight: 600; border-radius: 6px; padding: 4px 12px; transition: all 0.2s;"
-                                    onclick="confirmActionWithAutoFill('{{ route('warehouse.inventory-requests.complete-issue', $requestData->id) }}', 'Complete Issue', 'Apakah Anda ingin mengisi otomatis semua Qty Issued yang kosong sesuai Approved Qty?')">
+                                    onclick="confirmActionWithAutoFill('{{ route('warehouse.inventory-requests.complete-issue', $requestData->id) }}', 'Complete Issue', 'Ada item yang Qty Issued-nya masih 0. Isi otomatis sesuai Approved Qty? Pilih Tidak bila item yang 0 memang tidak dikirim.')">
                                     <i class="fas fa-check-double me-1"></i> Complete Issue
                                 </button>
                                 @endif
@@ -207,11 +207,16 @@
                             </div>
                             @endif
                             
-                            @if($requestData->status === 'issued')
+                            @if(in_array($requestData->status, \App\Models\InventoryRequest::DELIVERY_NOTE_STATUSES, true))
                             <div style="display: inline-flex; gap: 10px;">
+                                <a href="{{ route('warehouse.inventory-requests.surat-jalan', $requestData->id) }}" target="_blank" class="btn btn-light btn-sm">
+                                    <i class="fas fa-print"></i> Cetak Surat Jalan
+                                </a>
+                                @if($requestData->status === 'issued')
                                 <button type="button" class="btn btn-primary btn-sm" onclick="openShippingModal()">
                                     <i class="fas fa-shipping-fast"></i> Complete Shipping
                                 </button>
+                                @endif
                             </div>
                             @endif
                         </div>
@@ -416,6 +421,7 @@
                                     <th>Qty Request</th>
                                     <th>Approved</th>
                                     <th>Issued</th>
+                                    <th>Remark</th>
                                     <th>Received</th>
                                     <th>Returned</th>
                                     <th>Terakhir Update</th>
@@ -489,14 +495,22 @@
                                             class="qty-input form-control" 
                                             data-item-id="{{ $item->id }}" 
                                             data-field="issued_qty" 
-                                            data-previous-value="{{ (float)($item->issued_qty ?? 0) > 0 ? (int)$item->issued_qty : (int)(((float)($item->approved_qty ?? 0) > 0 ? $item->approved_qty : $item->quantity)) }}"
-                                            value="{{ (float)($item->issued_qty ?? 0) > 0 ? (int)$item->issued_qty : (int)(((float)($item->approved_qty ?? 0) > 0 ? $item->approved_qty : $item->quantity)) }}" 
+                                            data-previous-value="{{ (int) $item->issued_qty }}"
+                                            value="{{ (int) $item->issued_qty }}" 
                                             min="0"
                                             max="{{ (int)(((float)($item->approved_qty ?? 0) > 0 ? $item->approved_qty : $item->quantity)) }}"
                                             onchange="updateItemQty({{ $item->id }}, 'issued_qty', this.value)"
                                             onfocus="this.setAttribute('data-previous-value', this.value)">
                                         @else
                                         <span class="badge badge-secondary">{{ isset($item->issued_qty) ? number_format($item->issued_qty, 0) : '-' }}</span>
+                                        @endif
+                                    </td>
+                                    <td style="white-space: normal; min-width: 180px;">
+                                        @if($canEditIssued)
+                                        <input type="text" class="form-control" maxlength="255" aria-label="Remark {{ $item->product->name ?? '' }}"
+                                            value="{{ $item->notes }}" onchange="updateItemRemark({{ $item->id }}, this)">
+                                        @else
+                                        {{ $item->notes ?: '-' }}
                                         @endif
                                     </td>
                                     <td>
@@ -529,7 +543,7 @@
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="8" class="text-center text-muted">
+                                    <td colspan="{{ $requestData->status === 'draft' ? 11 : 10 }}" class="text-center text-muted">
                                         <i class="fas fa-info-circle me-2"></i>No items found.
                                     </td>
                                 </tr>
@@ -745,9 +759,10 @@ async function confirmActionWithAutoFill(url, actionName, autoFillMessage) {
     if (checkedBoxes.length > 0) {
         // Option 1: User has selected specific items
         selectedIds = Array.from(checkedBoxes).map(cb => cb.value);
+        const notSent = actionName === 'Complete Issue' ? emptyFields.filter(input => !selectedIds.includes(input.dataset.itemId)).length : 0;
         const autoFillSelected = await showConfirmDialog(
             'Isi Otomatis Item Terpilih?',
-            `Isi otomatis ${selectedIds.length} item terpilih sesuai permintaan?`,
+            `Isi otomatis ${selectedIds.length} item terpilih sesuai permintaan?` + (notSent ? ` ${notSent} item lain yang Issued-nya masih 0 tidak ikut dikirim.` : ''),
             'Ya, isi otomatis',
             'Tidak'
         );
@@ -894,6 +909,28 @@ function updateItemQty(itemId, field, value) {
         }
         const errorMessage = error.data?.message || error.message || 'Failed to update quantity';
         showToast('Error: ' + errorMessage, 'error');
+    });
+}
+
+function updateItemRemark(itemId, input) {
+    fetch(`{{ url('/warehouse/inventory-requests/items') }}/${itemId}/update-remark`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+        },
+        body: JSON.stringify({ remark: input.value.trim() })
+    })
+    .then(response => response.json().then(data => {
+        if (!response.ok) throw new Error(data.message);
+        input.style.borderColor = '#10b981';
+        setTimeout(() => { input.style.borderColor = ''; }, 1000);
+        showToast('✓ ' + data.message, 'success');
+    }))
+    .catch(error => {
+        input.style.borderColor = '#ef4444';
+        showToast('Remark belum tersimpan: ' + (error.message || 'gagal terhubung ke server'), 'error');
     });
 }
 

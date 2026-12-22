@@ -250,12 +250,12 @@ class InventoryRequestProcessingStatusTest extends TestCase
         $this->assertSame(self::BRANCH_WH, (int) $request->warehouse_id);
         $this->assertTrue($request->isReadyToIssue());
 
-        // 5. Processing: Qty Issued bisa diisi (baterai dibiarkan kosong → diisi otomatis = approved).
+        // 5. Processing: Qty Issued bisa diisi (baterai 0 → user memilih isi otomatis = approved).
         $edited = $this->updateIssuedQty($request, 1, 3);
         $this->assertSame(200, $edited->getStatusCode(), json_encode($edited->getData(true)));
 
-        // 6. Complete Issue dari Processing → Issued, stok gudang pusat berkurang.
-        $this->controller()->completeIssue(Request::create('/', 'POST'), $request);
+        // 6. Complete Issue dari Processing → Issued.
+        $this->controller()->completeIssue(Request::create('/', 'POST', ['auto_fill' => '1']), $request);
         $request->refresh();
         $this->assertSame('issued', $request->status, session('error') ?? '');
         $this->assertSame(self::HO, (int) $request->source_warehouse_id);

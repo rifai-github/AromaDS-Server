@@ -176,10 +176,10 @@ class InventoryRequestIssueStockTest extends TestCase
             ['warehouse_id' => self::HO, 'master_product_id' => 1, 'quantity' => 10],
             ['warehouse_id' => self::HO, 'master_product_id' => 2, 'quantity' => 5],
         ]);
-        // Issued 3 diisi manual; baterai masih kosong lalu diisi otomatis = approved (2).
+        // Issued 3 diisi manual; baterai masih kosong, user memilih isi otomatis = approved (2).
         $request = $this->makeApprovedRequest([1 => [4, 3], 2 => [2, null]]);
 
-        $response = $this->completeIssue($request);
+        $response = $this->completeIssue($request, ['auto_fill' => '1']);
 
         $this->assertSame('issued', $request->fresh()->status, session('error') ?? '');
         $this->assertSame(self::HO, (int) $request->fresh()->source_warehouse_id, 'Satu-satunya gudang pusat aktif dipakai otomatis');
@@ -194,6 +194,59 @@ class InventoryRequestIssueStockTest extends TestCase
         $this->assertSame('inventory_request', $movements[0]->reference_type);
         $this->assertSame('MARS-IRQ/26-12/0011', $movements[0]->reference_no);
         $this->assertStringContainsString('tercatat', session('success'));
+    }
+
+    private function issuedQty(int $productId): ?int
+    {
+        return (int) DB::table('inventory_request_items')->where('master_product_id', $productId)->value('issued_qty');
+    }
+
+    /** Pak Hengky 22 Des 2026: Qty Issued mulai dari 0; 0 yang tidak diisi berarti tidak dikirim. */
+    public function test_zero_issued_stays_zero_unless_auto_fill_is_chosen(): void
+    {
+        $request = $this->makeApprovedRequest([1 => [4, 3], 2 => [2, null]]);
+
+        $this->completeIssue($request);
+
+        $this->assertSame('issued', $request->fresh()->status, session('error') ?? '');
+        $this->assertSame(3, $this->issuedQty(1));
+        $this->assertSame(0, $this->issuedQty(2));
+        $this->assertSame([1], DB::table('inventory_movements')->pluck('master_product_id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    public function test_auto_fill_only_touches_the_checked_items(): void
+    {
+        $request = $this->makeApprovedRequest([1 => [4, 0], 2 => [2, 0]]);
+        $itemId = $request->items()->where('master_product_id', 1)->value('id');
+
+        $this->completeIssue($request, ['auto_fill' => '1', 'item_ids' => [$itemId]]);
+
+        $this->assertSame('issued', $request->fresh()->status, session('error') ?? '');
+        $this->assertSame(4, $this->issuedQty(1));
+        $this->assertSame(0, $this->issuedQty(2));
+    }
+
+    public function test_complete_issue_is_refused_when_every_item_is_zero(): void
+    {
+        $request = $this->makeApprovedRequest([1 => [4, null], 2 => [2, 0]]);
+
+        $this->completeIssue($request);
+
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertStringContainsString('masih 0', session('error'));
+        $this->assertSame(0, DB::table('inventory_movements')->count());
+    }
+
+    public function test_remark_is_editable_only_while_processing(): void
+    {
+        $request = $this->makeApprovedRequest([1 => [2, 2]]);
+        $itemId = $request->items()->value('id');
+        $save = fn ($remark) => app(InventoryRequestController::class)->updateItemRemark(Request::create('/', 'POST', ['remark' => $remark]), $itemId);
+
+        $this->assertSame(200, $save('Stok tinggal 2')->getStatusCode());
+        $this->completeIssue($request);
+        $this->assertSame(422, $save('diubah')->getStatusCode());
+        $this->assertSame('Stok tinggal 2', DB::table('inventory_request_items')->where('id', $itemId)->value('notes'));
     }
 
     public function test_head_office_without_any_stock_still_completes_issue(): void

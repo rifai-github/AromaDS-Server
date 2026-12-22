@@ -28,6 +28,9 @@ class InventoryRequest extends Model
      */
     public const AWAITING_ISSUE_STATUSES = ['approved', 'processing'];
 
+    /** Barang sudah keluar (Complete Issue), surat jalan boleh dicetak. */
+    public const DELIVERY_NOTE_STATUSES = ['issued', 'shipped', 'completed'];
+
     protected $fillable = [
         'request_number',
         'warehouse_id',

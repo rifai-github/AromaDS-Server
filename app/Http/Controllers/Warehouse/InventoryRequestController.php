@@ -775,6 +775,45 @@ class InventoryRequestController extends Controller
         }
     }
 
+    /** Remark per item, hanya bisa diisi saat Processing (Pak Hengky 22 Des 2026). Tercetak di surat jalan. */
+    public function updateItemRemark(Request $request, $itemId)
+    {
+        $request->validate(['remark' => 'nullable|string|max:255']);
+
+        $item = \App\Models\InventoryRequestItem::with('inventoryRequest')->findOrFail($itemId);
+        if (! $item->inventoryRequest->isReadyToIssue()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Remark hanya bisa diisi saat status Processing.',
+            ], 422);
+        }
+
+        $item->update(['notes' => $request->remark, 'updated_by' => Auth::id()]);
+
+        return response()->json(['status' => 'success', 'message' => 'Remark tersimpan.']);
+    }
+
+    /** Cetak surat jalan setelah Complete Issue (Pak Hengky 22 Des 2026). Item Issued 0 tidak dicetak. */
+    public function printDeliveryNote(InventoryRequest $inventoryRequest)
+    {
+        if (! in_array($inventoryRequest->status, InventoryRequest::DELIVERY_NOTE_STATUSES, true)) {
+            return redirect()->route('warehouse.inventory-requests.show', $inventoryRequest)
+                ->with('error', 'Surat jalan baru bisa dicetak setelah Complete Issue.');
+        }
+
+        $inventoryRequest->load(['items.product', 'branch', 'warehouse.branch']);
+        $branch = $inventoryRequest->branch ?? $inventoryRequest->warehouse?->branch;
+
+        return view('warehouse.inventory-requests.surat-jalan', [
+            'inventoryRequest' => $inventoryRequest,
+            'branch' => $branch,
+            'pics' => $branch
+                ? $branch->pics()->active()->current()->with('user')->orderByDesc('is_primary')->orderBy('id')->get()
+                : collect(),
+            'items' => $inventoryRequest->items->filter(fn ($item) => (int) $item->issued_qty > 0),
+        ]);
+    }
+
     /**
      * Remove the specified resource from storage.
      */
@@ -1005,6 +1044,9 @@ class InventoryRequestController extends Controller
                 ? $stockService->resolveSourceWarehouse($inventoryRequest, $request->input('source_warehouse_id'))
                 : null;
 
+            $autoFill = $request->boolean('auto_fill');
+            $autoFillItemIds = collect($request->input('item_ids', []))->map(fn ($id) => (int) $id);
+
             $this->mergeDuplicateRequestItems($inventoryRequest);
             $inventoryRequest->load(['items.product']);
             foreach ($inventoryRequest->items as $item) {
@@ -1016,12 +1058,14 @@ class InventoryRequestController extends Controller
                     $item->approved_qty = $item->quantity;
                 }
 
-                if ($item->issued_qty === null || (float) $item->issued_qty <= 0) {
+                // Pak Hengky 22 Des 2026: Qty Issued mulai dari 0 dan diisi Logistik. 0 = tidak dikirim,
+                // kecuali user memilih "isi otomatis" (semua item, atau hanya yang dicentang).
+                if ((float) ($item->issued_qty ?? 0) <= 0) {
+                    $fill = $autoFill && ($autoFillItemIds->isEmpty() || $autoFillItemIds->contains($item->id));
                     $item->update([
-                        'issued_qty' => $item->approved_qty,
+                        'issued_qty' => $fill ? $item->approved_qty : 0,
                         'updated_by' => Auth::id(),
                     ]);
-                    $item->issued_qty = $item->approved_qty;
                 }
             }
 
@@ -1030,15 +1074,9 @@ class InventoryRequestController extends Controller
                 return back()->with('error', $message);
             }
 
-            // Validasi: semua item harus sudah ada issued_qty (unless we just auto-filled)
-            $itemsWithoutIssued = $inventoryRequest->items()->where(function($query) {
-                $query->whereNull('issued_qty')
-                      ->orWhere('issued_qty', 0);
-            })->count();
-            
-            if ($itemsWithoutIssued > 0) {
+            if (! $inventoryRequest->items()->where('issued_qty', '>', 0)->exists()) {
                 DB::rollback();
-                return back()->with('error', 'Semua item harus memiliki Qty Issued sebelum complete issue.');
+                return back()->with('error', 'Qty Issued semua item masih 0. Isi minimal satu item sebelum Complete Issue.');
             }
 
             $stockMessage = '';
@@ -1119,7 +1157,10 @@ class InventoryRequestController extends Controller
             foreach ($inventoryRequest->items as $item) {
                 // Gunakan issued_qty karena sudah pasti ada (validated di completeIssue)
                 $qty = $item->issued_qty ?? $item->approved_qty ?? $item->quantity;
-                
+                if ($qty <= 0) {
+                    continue; // Issued 0 = tidak dikirim, tidak perlu diterima cabang.
+                }
+
                 $receiving->items()->create([
                     'master_product_id' => $item->master_product_id,
                     'quantity' => $qty,
