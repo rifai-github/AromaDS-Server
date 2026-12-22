@@ -1239,6 +1239,20 @@ function openViewModal(id) {
         });
 }
 
+// Tanggal dari server berformat UTC; pakai tanggal lokal supaya tidak mundur sehari saat disimpan.
+function toDateInput(value) {
+    return value ? new Date(value).toLocaleDateString('en-CA') : '';
+}
+
+function selectCurrentOption(name, id, label) {
+    if (!id) return;
+    const select = document.querySelector(`#form select[name="${name}"]`);
+    if (![...select.options].some(option => option.value == id)) {
+        select.add(new Option(label || `#${id}`, id));
+    }
+    select.value = id;
+}
+
 function openEditModal(id) {
     openModal('Edit Unit On Wall');
     document.getElementById('modalBody').innerHTML = '<div style="text-align: center; padding: 40px;"><div style="display: inline-block; width: 40px; height: 40px; border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; animation: spin 1s linear infinite;"></div><p style="margin-top: 16px; color: #666;">Loading...</p></div>';
@@ -1264,7 +1278,7 @@ function openEditModal(id) {
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div class="form-group">
                                 <label class="form-label">Serial Number</label>
-                                <input type="text" name="serial_number" class="form-input" value="${data.data.serial_number || ''}" placeholder="Enter serial number">
+                                <input type="text" name="serial_number" class="form-input" value="${data.data.serial_number?.serial_number ?? data.data.serial_number ?? ''}" placeholder="Enter serial number">
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Customer *</label>
@@ -1327,12 +1341,12 @@ function openEditModal(id) {
                         <div class="modal-section-title">Service Information</div>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div class="form-group">
-                                <label class="form-label">Install Date *</label>
-                                <input type="date" name="install_date" class="form-input" value="${data.data.install_date ? new Date(data.data.install_date).toISOString().slice(0, 10) : ''}" required>
+                                <label class="form-label">Install Date ${data.data.install_date ? '*' : ''}</label>
+                                <input type="date" name="install_date" class="form-input" value="${toDateInput(data.data.install_date)}" ${data.data.install_date ? 'required' : ''}>
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Last Service Date</label>
-                                <input type="date" name="last_service_date" class="form-input" value="${data.data.last_service_date ? new Date(data.data.last_service_date).toISOString().slice(0, 10) : ''}">
+                                <input type="date" name="last_service_date" class="form-input" value="${toDateInput(data.data.last_service_date)}">
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Status *</label>
@@ -1350,7 +1364,7 @@ function openEditModal(id) {
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Warranty Expires At</label>
-                                <input type="date" name="warranty_expires_at" class="form-input" value="${data.data.warranty_expires_at ? new Date(data.data.warranty_expires_at).toISOString().slice(0, 10) : ''}">
+                                <input type="date" name="warranty_expires_at" class="form-input" value="${toDateInput(data.data.warranty_expires_at)}">
                             </div>
                         </div>
                     </div>
@@ -1367,12 +1381,14 @@ function openEditModal(id) {
                 </form>
             `;
             
-            // Load dynamic data and set current values
-            loadCustomers(data.data.customer_id);
-            loadBuildings(data.data.building_id);
-            loadRooms(data.data.room_id);
-            loadRentals(data.data.rental_id);
-            loadProducts(data.data.product_id);
+            // Data unit ini selalu ada di pilihan (daftar /api/* hanya memuat 25 data pertama).
+            const unit = data.data;
+            selectCurrentOption('customer_id', unit.customer_id, unit.customer?.name);
+            selectCurrentOption('building_id', unit.building_id, unit.building?.nama_gedung ?? unit.building?.building_name);
+            selectCurrentOption('room_id', unit.room_id, unit.room?.room_name ?? unit.room_name);
+            selectCurrentOption('rental_id', unit.rental_id, unit.rental?.rental_name ?? unit.rental_name);
+            data.unit_products.forEach(product => document.querySelector('select[name="product_id"]').add(new Option(product.name, product.id)));
+            selectCurrentOption('product_id', unit.product_id, unit.product?.name ?? unit.product_name);
             
             // Add modal footer for edit modal
             document.getElementById('modalFooter').innerHTML = `

@@ -358,7 +358,11 @@ class UnitOnWallController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'data' => $unitOnWall
+            'data' => $unitOnWall,
+            'unit_products' => MasterProduct::where('is_active', true)
+                ->where(fn ($q) => $q->whereHas('productCategory', fn ($c) => $c->where('is_unit', true))
+                    ->orWhereHas('productType', fn ($t) => $t->where('is_unit', true)))
+                ->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -372,7 +376,8 @@ class UnitOnWallController extends Controller
             'product_id' => 'nullable|exists:master_products,id',
             'serial_number_id' => 'nullable|exists:serial_numbers,id',
             'serial_number' => 'nullable|string|max:100',
-            'install_date' => 'required|date',
+            // Unit lama yang SN-nya didaftarkan teknisi tidak punya tanggal pasang.
+            'install_date' => ($unitOnWall->install_date ? 'required' : 'nullable').'|date',
             'last_service_date' => 'nullable|date',
             'status' => 'required|in:active,inactive,maintenance,removed',
             'notes' => 'nullable|string|max:500',
@@ -390,13 +395,24 @@ class UnitOnWallController extends Controller
         try {
             DB::beginTransaction();
 
+            // Form tidak mengirim serial_number_id: tautan SN dipertahankan selama SN-nya sama.
+            $serialNumberId = $request->serial_number_id
+                ?? ($request->serial_number === $unitOnWall->serial_number ? $unitOnWall->serial_number_id : null);
+            $product = $request->product_id ? MasterProduct::find($request->product_id) : null;
+            if ($product && (int) $product->id !== (int) $unitOnWall->product_id) {
+                // Daftar menampilkan product_name, dan SN unit terpasang harus menunjuk produk yang sama.
+                $unitOnWall->product_name = $product->name;
+                SerialNumber::where('id', $serialNumberId)->where('location_type', 'customer')->first()
+                    ?->update(['master_product_id' => $product->id, 'updated_by' => Auth::id()]);
+            }
+
             $unitOnWall->update([
                 'customer_id' => $request->customer_id,
                 'building_id' => $request->building_id,
                 'room_id' => $request->room_id,
                 'rental_id' => $request->rental_id,
                 'product_id' => $request->product_id,
-                'serial_number_id' => $request->serial_number_id,
+                'serial_number_id' => $serialNumberId,
                 'serial_number' => $request->serial_number,
                 'install_date' => $request->install_date,
                 'last_service_date' => $request->last_service_date,
