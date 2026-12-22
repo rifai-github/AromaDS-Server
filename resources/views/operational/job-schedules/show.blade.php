@@ -1804,6 +1804,8 @@
                                                 @endphp
                                                 @if($photoTypeKey === 'sn_scan')
                                                     <span class="badge bg-info"><i class="fas fa-qrcode me-1"></i>{{ $photoTypeLabels[$photoTypeKey] }}</span>
+                                                    {{-- Keterangan dari APK: "Scan SN {sn} - {ruangan} - {rental}" --}}
+                                                    <div class="mt-1 text-break">{{ \Illuminate\Support\Str::of($photo->description)->after('Scan SN ')->before(' - ') }}</div>
                                                 @else
                                                     {{ $photoTypeLabels[$photoTypeKey] ?? ($photoTypeKey ?? '-') }}
                                                 @endif

@@ -732,6 +732,7 @@
                         <th data-column="serialNumber__serial_number">Serial Number</th>
                         <th data-column="customer__name">Customer</th>
                         <th data-column="building__nama_gedung">Building</th>
+                        <th data-column="room__room_floor">Floor</th>
                         <th data-column="room__room_name">Room</th>
                         <th data-column="rental__rental_name">Rental</th>
                         <th data-column="product__name">Product</th>
@@ -764,6 +765,7 @@
                                 <span>-</span>
                             @endif
                         </td>
+                        <td>{{ $unit->room?->room_floor ?: '-' }}</td>
                         <td>{{ $unit->room_name ?? '-' }}</td>
                         <td>{{ $unit->rental_name ?? '-' }}</td>
                         <td>{{ $unit->product_name ?? '-' }}</td>
@@ -780,7 +782,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="11" class="p-8 text-center">
+                        <td colspan="16" class="p-8 text-center">
                             <div class="text-gray-600">
                                 <i class="fas fa-cube text-4xl mb-3"></i>
                                 <p class="text-lg">No units found</p>
@@ -1294,21 +1296,13 @@ function openEditModal(id) {
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div class="form-group">
                                 <label class="form-label">Building *</label>
-                                <select name="building_id" class="form-input" required onchange="loadFloorsForUnitOnWallEdit(this.value)">
+                                <select name="building_id" class="form-input" required>
                                     <option value="">Select Building</option>
                                 </select>
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Floor</label>
-                                <select name="floor_id" class="form-input" onchange="loadUnitsForUnitOnWallEdit(this.value)">
-                                    <option value="">Select Floor</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label">Unit</label>
-                                <select name="unit_id" class="form-input" onchange="loadRoomsForUnitOnWallEdit(this.value)">
-                                    <option value="">Select Unit (Optional)</option>
-                                </select>
+                                <input type="text" class="form-input" value="${data.data.room?.room_floor || '-'}" readonly title="Mengikuti Master Room">
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Room</label>
@@ -1793,93 +1787,6 @@ function loadUnitsForUnitOnWall(floorId, selectedUnitId = null) {
 // Load rooms for Unit On Wall create form
 function loadRoomsForUnitOnWall(unitId, selectedRoomId = null) {
     const roomSelect = document.querySelector('#createForm select[name="room_id"]');
-    
-    // Reset room dropdown
-    if (roomSelect) roomSelect.innerHTML = '<option value="">Select Room</option>';
-    
-    if (!unitId) return;
-    
-    fetch(`/api/units/${unitId}/rooms`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.status === 'success' && roomSelect) {
-                data.data.forEach(room => {
-                    const option = document.createElement('option');
-                    option.value = room.id;
-                    option.textContent = `${room.room_name} - ${room.room_code || ''}`;
-                    if (selectedRoomId && room.id == selectedRoomId) {
-                        option.selected = true;
-                    }
-                    roomSelect.appendChild(option);
-                });
-            }
-        })
-        .catch(error => console.error('Error loading rooms:', error));
-}
-
-// Load floors for Unit On Wall edit form
-function loadFloorsForUnitOnWallEdit(buildingId, selectedFloorId = null) {
-    const floorSelect = document.querySelector('#editForm select[name="floor_id"]');
-    const unitSelect = document.querySelector('#editForm select[name="unit_id"]');
-    const roomSelect = document.querySelector('#editForm select[name="room_id"]');
-    
-    // Reset dependent dropdowns
-    if (floorSelect) floorSelect.innerHTML = '<option value="">Select Floor</option>';
-    if (unitSelect) unitSelect.innerHTML = '<option value="">Select Unit (Optional)</option>';
-    if (roomSelect) roomSelect.innerHTML = '<option value="">Select Room</option>';
-    
-    if (!buildingId) return;
-    
-    fetch(`/api/buildings/${buildingId}/floors`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.status === 'success' && floorSelect) {
-                data.data.forEach(floor => {
-                    const option = document.createElement('option');
-                    option.value = floor.id;
-                    option.textContent = `Floor ${floor.floor_number} - ${floor.floor_name || 'No Name'}`;
-                    if (selectedFloorId && floor.id == selectedFloorId) {
-                        option.selected = true;
-                    }
-                    floorSelect.appendChild(option);
-                });
-            }
-        })
-        .catch(error => console.error('Error loading floors:', error));
-}
-
-// Load units for Unit On Wall edit form
-function loadUnitsForUnitOnWallEdit(floorId, selectedUnitId = null) {
-    const unitSelect = document.querySelector('#editForm select[name="unit_id"]');
-    const roomSelect = document.querySelector('#editForm select[name="room_id"]');
-    
-    // Reset dependent dropdowns
-    if (unitSelect) unitSelect.innerHTML = '<option value="">Select Unit (Optional)</option>';
-    if (roomSelect) roomSelect.innerHTML = '<option value="">Select Room</option>';
-    
-    if (!floorId) return;
-    
-    fetch(`/api/floors/${floorId}/units`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.status === 'success' && unitSelect) {
-                data.data.forEach(unit => {
-                    const option = document.createElement('option');
-                    option.value = unit.id;
-                    option.textContent = `Unit ${unit.unit_number} - ${unit.unit_name}`;
-                    if (selectedUnitId && unit.id == selectedUnitId) {
-                        option.selected = true;
-                    }
-                    unitSelect.appendChild(option);
-                });
-            }
-        })
-        .catch(error => console.error('Error loading units:', error));
-}
-
-// Load rooms for Unit On Wall edit form
-function loadRoomsForUnitOnWallEdit(unitId, selectedRoomId = null) {
-    const roomSelect = document.querySelector('#editForm select[name="room_id"]');
     
     // Reset room dropdown
     if (roomSelect) roomSelect.innerHTML = '<option value="">Select Room</option>';

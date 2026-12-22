@@ -29,6 +29,7 @@ class UnitOnWallController extends Controller
             'customer.name' => ['relation' => 'customer', 'column' => 'name'],
             'building.nama_gedung' => ['relation' => 'building', 'column' => 'nama_gedung'],
             'room.room_name' => ['relation' => 'room', 'column' => 'room_name'],
+            'room.room_floor' => ['relation' => 'room', 'column' => 'room_floor'],
             'rental.rental_name' => ['relation' => 'rental', 'column' => 'rental_name'],
             'product.name' => ['relation' => 'product', 'column' => 'name'],
             'status' => ['column' => 'status'],

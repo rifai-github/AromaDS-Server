@@ -367,6 +367,10 @@
                                         <div class="info-field-value">{{ $unitOnWall->building?->building_name ?? '-' }}</div>
                                     </div>
                                     <div class="info-field">
+                                        <div class="info-field-label">Floor</div>
+                                        <div class="info-field-value">{{ $unitOnWall->room?->room_floor ?: '-' }}</div>
+                                    </div>
+                                    <div class="info-field">
                                         <div class="info-field-label">Room</div>
                                         <div class="info-field-value">{{ $unitOnWall->room_name ?? ($unitOnWall->room?->room_name ?? '-') }}</div>
                                     </div>
