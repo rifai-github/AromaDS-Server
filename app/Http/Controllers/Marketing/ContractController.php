@@ -3316,11 +3316,7 @@ class ContractController extends Controller
         }
     }
 
-    /**
-     * Bank Payment yang dipilih di billing group kontrak. billing_groups tidak menyimpan
-     * bank_payment_id; form menyimpan teks "Bank - Nama Akun (No Rekening)" di
-     * virtual_account_number dan nama bank di bank_name.
-     */
+    /** Bank Payment yang dipilih di billing group kontrak. */
     private function resolveBillingGroupBankPayment(Contract $contract): ?\App\Models\BankPayment
     {
         $groups = collect();
@@ -3332,32 +3328,8 @@ class ContractController extends Controller
         }
 
         foreach ($groups as $group) {
-            if (! empty($group->bank_payment_id)) {
-                $byId = \App\Models\BankPayment::find($group->bank_payment_id);
-                if ($byId) {
-                    return $byId;
-                }
-            }
-
-            $text = (string) ($group->virtual_account_number ?? '');
-            if (preg_match('/\(([^()]+)\)\s*$/', $text, $match)) {
-                $accountNumber = trim($match[1]);
-                $byAccount = \App\Models\BankPayment::where('account_number', $accountNumber)
-                    ->orderByDesc('is_active')
-                    ->first();
-                if ($byAccount) {
-                    return $byAccount;
-                }
-            }
-
-            $bankName = trim((string) ($group->bank_name ?? ''));
-            if ($bankName !== '') {
-                $matches = \App\Models\BankPayment::where('is_active', true)
-                    ->whereHas('bank', fn ($bank) => $bank->where('bank_name', $bankName)->orWhere('name', $bankName))
-                    ->get();
-                if ($matches->count() === 1) {
-                    return $matches->first();
-                }
+            if ($bankPayment = $group->selectedBankPayment()) {
+                return $bankPayment;
             }
         }
 

@@ -740,8 +740,8 @@
         }
 
         /* ===== Payment to (Habitat 8 Des 2026, format invoice Catalyst) =====
-         * VA lengkap dengan prefix (VA Catalyst tersimpan tanpa prefix), cabang & alamat bank VA;
-         * billing group non-VA juga mencetak rekening bank default customer. */
+         * VA lengkap dengan prefix (VA Catalyst tersimpan tanpa prefix), cabang & alamat bank VA.
+         * Pak Hengky 23 Des 2026: bank payment selain VA default mencetak VA DAN rekening terpilih. */
         $paymentVa = trim((string) $contract->virtual_account);
         if ($contract->exists) {
             $paymentVa = $contract->virtual_account_entries->first()['number'] ?? $paymentVa;
@@ -752,19 +752,23 @@
             : null;
         $paymentVaBank = $paymentVaAccount?->bankPayment;
         $shortBankName = fn ($bankPayment) => trim(preg_replace('/^bank\s+/i', '', (string) ($bankPayment?->bank?->bank_name ?: $bankPayment?->bank?->name ?: '')));
-        $paymentVaBankName = $shortBankName($paymentVaBank) ?: trim(preg_replace('/^bank\s+/i', '', (string) ($contractBillingGroups->first()->bank_name ?? '')));
+        $selectedBankPayments = $contractBillingGroups
+            ->map(fn ($group) => $group->selectedBankPayment())
+            ->filter(fn ($bankPayment) => $bankPayment && ! $bankPayment->is_default_va)
+            ->unique('id');
+        $selectedBankBlocks = $selectedBankPayments->map(fn ($bankPayment) => array_filter([
+            $bankPayment->payment_type_name ?: ($bankPayment->bank?->bank_name ?: $bankPayment->bank?->name),
+            $bankPayment->branch_name,
+            $bankPayment->account_number,
+            $bankPayment->address,
+        ], 'filled'));
+        $paymentVaBankName = $shortBankName($paymentVaBank) ?: ($selectedBankPayments->isNotEmpty() ? '' : trim(preg_replace('/^bank\s+/i', '', (string) ($contractBillingGroups->first()->bank_name ?? ''))));
         $paymentLines = [];
         if ($paymentVaBank && trim((string) $paymentVaBank->branch_name) !== '') {
             $paymentLines[] = trim('Bank '.$paymentVaBankName.' '.$paymentVaBank->branch_name);
         }
         if ($paymentVaBank && trim((string) $paymentVaBank->address) !== '') {
             $paymentLines[] = trim((string) $paymentVaBank->address);
-        }
-        $billingPaymentMethod = strtolower((string) ($contractBillingGroups->first()->payment_method ?? ''));
-        $billingIsVa = $billingPaymentMethod === '' || str_starts_with($billingPaymentMethod, 'va_') || str_contains($billingPaymentMethod, 'virtual');
-        $defaultBank = $contract->customer?->defaultBankPayment;
-        if (! $billingIsVa && $defaultBank && trim((string) $defaultBank->account_number) !== '') {
-            $paymentLines[] = trim($shortBankName($defaultBank).' '.$defaultBank->account_number);
         }
 
         /* ===== Signatories ===== */
@@ -823,7 +827,9 @@
         // Page 2: letterhead + intro + payment-info + signature date + signature table.
         // Fixed-height content, no row-count dependency.
         // Baris kedua grid penandatangan customer (customer 3/4) menambah ±110px.
-        $page2ContentHeight = 451 + (count($paymentLines) * 15) + (max(0, $customerSignatureCells->count() - 1) * 110);
+        // Blok rekening terpilih: ±20px per baris, baris > 110 huruf turun ke baris berikutnya.
+        $selectedBankHeight = $selectedBankBlocks->sum(fn ($lines) => 8 + 20 * collect($lines)->sum(fn ($line) => (int) ceil(mb_strlen((string) $line) / 110)));
+        $page2ContentHeight = 451 + (count($paymentLines) * 15) + $selectedBankHeight + (max(0, $customerSignatureCells->count() - 1) * 110);
         $page2SpacerHeight = max(0, 850 - $page2ContentHeight);
 
         // Page 5: letterhead + doc-title + info block + room table.
@@ -998,6 +1004,13 @@
         <div>Virtual Account Bank{{ $paymentVaBankName !== '' ? ' '.$paymentVaBankName : '' }} : {{ $paymentVa ?: '-' }}</div>
         @foreach ($paymentLines as $paymentLine)
             <div>{{ $paymentLine }}</div>
+        @endforeach
+        @foreach ($selectedBankBlocks as $selectedBank)
+            <div style="margin-top: 8px;">
+                @foreach ($selectedBank as $bankLine)
+                    <div>{{ $bankLine }}</div>
+                @endforeach
+            </div>
         @endforeach
     </div>
 

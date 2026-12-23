@@ -242,6 +242,55 @@ class ContractPdfCatalystLayoutTest extends TestCase
         $this->assertStringContainsString('Billing To : JL. NUSA DUA SELATAN KTP : 3171000000000009 Alamat Pajak : Jl. Pajak 5', $text);
     }
 
+    /** Pak Hengky 23 Des 2026 (JKT-CA/26-12/0085): bank selain VA default = VA dan rekening terpilih. */
+    public function test_payment_to_prints_va_and_selected_non_va_account(): void
+    {
+        Schema::dropIfExists('banks');
+        Schema::create('banks', function (Blueprint $t) {
+            $t->id();
+            $t->string('bank_name')->nullable();
+            $t->string('name')->nullable();
+            $t->softDeletes();
+            $t->timestamps();
+        });
+        Schema::dropIfExists('bank_payments');
+        Schema::create('bank_payments', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('bank_id')->nullable();
+            $t->string('payment_type_name')->nullable();
+            $t->string('account_number')->nullable();
+            $t->string('branch_name')->nullable();
+            $t->string('address')->nullable();
+            $t->boolean('is_default_va')->default(false);
+            $t->boolean('is_active')->default(true);
+            $t->softDeletes();
+            $t->timestamps();
+        });
+        \DB::table('bank_payments')->insert([
+            ['payment_type_name' => 'BANK MANDIRI 1650055801899', 'account_number' => '165-00-5580189-9', 'branch_name' => 'KCP PERJUANGAN', 'address' => 'Gedung The Vida', 'is_default_va' => 0],
+            ['payment_type_name' => 'BCA VA 3727777116', 'account_number' => '372.7777.116', 'branch_name' => 'KCP KEDOYA', 'address' => 'Ruko Kedoya', 'is_default_va' => 1],
+        ]);
+
+        $print = function (string $selected, string $bankName) {
+            $contract = $this->contract();
+            $contract->forceFill(['virtual_account' => '00007303869']);
+            $group = (new BillingGroup)->forceFill(['id' => 11, 'bank_name' => $bankName, 'virtual_account_number' => $selected]);
+            $group->setRelation('buildings', collect());
+            $contract->setRelation('billingGroups', collect([$group]));
+
+            return preg_replace('/\s+/', ' ', strip_tags(view('marketing.contracts.pdf', ['contract' => $contract])->render()));
+        };
+
+        $this->assertStringContainsString(
+            'Virtual Account Bank : 00007303869 BANK MANDIRI 1650055801899 KCP PERJUANGAN 165-00-5580189-9 Gedung The Vida',
+            $print('Bank Mandiri - PT PINK SERVICES INDONESIA (165-00-5580189-9)', 'Bank Mandiri')
+        );
+
+        $text = $print('Bank BCA - PT PINK SERVICES INDONESIA (372.7777.116)', 'Bank BCA');
+        $this->assertStringContainsString('Virtual Account Bank BCA : 00007303869', $text);
+        $this->assertStringNotContainsString('372.7777.116', $text);
+    }
+
     public function test_legacy_virtual_account_gets_bank_prefix(): void
     {
         $bank = (new \App\Models\BankPayment)->forceFill(['bank_va_number' => '00007', 'length' => 11]);

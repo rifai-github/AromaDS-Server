@@ -201,6 +201,42 @@ class BillingGroup extends Model
         return $address;
     }
 
+    /**
+     * Bank Payment yang dipilih di billing group. billing_groups tidak menyimpan bank_payment_id;
+     * form menyimpan teks "Bank - Nama Akun (No Rekening)" di virtual_account_number dan nama
+     * bank di bank_name.
+     */
+    public function selectedBankPayment(): ?\App\Models\BankPayment
+    {
+        if (! empty($this->bank_payment_id)) {
+            $byId = \App\Models\BankPayment::find($this->bank_payment_id);
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        if (preg_match('/\(([^()]+)\)\s*$/', (string) $this->virtual_account_number, $match)) {
+            $byAccount = \App\Models\BankPayment::where('account_number', trim($match[1]))
+                ->orderByDesc('is_active')
+                ->first();
+            if ($byAccount) {
+                return $byAccount;
+            }
+        }
+
+        $bankName = trim((string) $this->bank_name);
+        if ($bankName !== '') {
+            $matches = \App\Models\BankPayment::where('is_active', true)
+                ->whereHas('bank', fn ($bank) => $bank->where('bank_name', $bankName)->orWhere('name', $bankName))
+                ->get();
+            if ($matches->count() === 1) {
+                return $matches->first();
+            }
+        }
+
+        return null;
+    }
+
     public function province()
     {
         return $this->belongsTo(\App\Models\Province::class);
