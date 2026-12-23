@@ -756,12 +756,7 @@
             ->map(fn ($group) => $group->selectedBankPayment())
             ->filter(fn ($bankPayment) => $bankPayment && ! $bankPayment->is_default_va)
             ->unique('id');
-        $selectedBankBlocks = $selectedBankPayments->map(fn ($bankPayment) => array_filter([
-            $bankPayment->payment_type_name ?: ($bankPayment->bank?->bank_name ?: $bankPayment->bank?->name),
-            $bankPayment->branch_name,
-            $bankPayment->account_number,
-            $bankPayment->address,
-        ], 'filled'));
+        $selectedBankBlocks = $selectedBankPayments->map(fn ($bankPayment) => $bankPayment->printLines());
         $paymentVaBankName = $shortBankName($paymentVaBank) ?: ($selectedBankPayments->isNotEmpty() ? '' : trim(preg_replace('/^bank\s+/i', '', (string) ($contractBillingGroups->first()->bank_name ?? ''))));
         $paymentLines = [];
         if ($paymentVaBank && trim((string) $paymentVaBank->branch_name) !== '') {

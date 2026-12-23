@@ -416,6 +416,18 @@
                     : $companyVirtualAccount->full_account_number;
         }
 
+        // Pak Hengky 23 Des 2026: bank payment selain VA default mencetak VA DAN rekening terpilih,
+        // dan nama bank di baris VA mengikuti bank VA, bukan bank Billing Group.
+        $selectedBank = $billingGroup && \Illuminate\Support\Facades\Schema::hasTable('bank_payments')
+            ? $billingGroup->selectedBankPayment()
+            : null;
+        $selectedBank = $selectedBank?->is_default_va ? null : $selectedBank;
+        $printsSelectedBank = $selectedBank && $paymentAccountNumber === trim((string) $selectedBank->account_number);
+        $selectedBankLines = $selectedBank && !$printsSelectedBank ? $selectedBank->printLines() : [];
+        if ($companyVirtualAccount || $selectedBankLines) {
+            $paymentBankName = '';
+        }
+
         if ($bankPayment) {
             $bankNameFromModel = trim((string) ($bankPayment->bank?->bank_name ?: $bankPayment->bank?->name ?: ''));
             $paymentBankName = $paymentBankName ?: $bankNameFromModel;
@@ -428,9 +440,10 @@
         $paymentAddress = trim((string) ($bankPayment?->address ?? ''));
         $displayBankName = trim(preg_replace('/^bank\s+/i', '', $paymentBankName));
         $isVirtualAccount =
-            str_starts_with(strtolower($paymentMethod), 'va_') ||
-            str_contains(strtolower($paymentMethod), 'virtual') ||
-            (bool) ($bankPayment?->is_default_va ?? false);
+            !$printsSelectedBank &&
+            (str_starts_with(strtolower($paymentMethod), 'va_') ||
+                str_contains(strtolower($paymentMethod), 'virtual') ||
+                (bool) ($bankPayment?->is_default_va ?? false));
         $paymentNumberLabel = $isVirtualAccount ? 'Virtual Account Bank' : 'Nomor Rekening Bank';
         $paymentNumberLabel .= $displayBankName !== '' ? ' ' . $displayBankName : '';
         $bankBranchLine = trim(
@@ -612,6 +625,7 @@ if (file_exists($sealPath)) {
             + ($buildingGroupCount * 28)
             + ($itemRowCount * 38)
             + ($extraTotalsRowCount * 22)
+            + (count($selectedBankLines) * 16)
             + 250; // totals + terbilang + payment-info + period line + generated-note + footer block itself
         $bottomSpacerHeight = max(0, 900 - $estimatedContentHeight);
     @endphp
@@ -825,6 +839,9 @@ if (file_exists($sealPath)) {
             @if ($paymentAddress)
                 <div class="payment-info-row">{{ $paymentAddress }}</div>
             @endif
+            @foreach ($selectedBankLines as $bankLine)
+                <div class="payment-info-row" @if ($loop->first) style="margin-top: 8px;" @endif>{{ $bankLine }}</div>
+            @endforeach
             @if ($companyEmail)
                 <div class="payment-info-row payment-email" style="margin-top: 16px;">Email:&nbsp; <a
                         href="mailto:{{ $companyEmail }}">{{ $companyEmail }}</a></div>

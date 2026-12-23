@@ -134,6 +134,17 @@ class BankPayment extends Model
         return $this->bank ? "{$this->bank->name} - {$this->account_name}" : '-';
     }
 
+    /** Baris rekening di "Payment to" print kontrak & invoice, urutan seperti Catalyst. */
+    public function printLines(): array
+    {
+        return array_values(array_filter([
+            $this->payment_type_name ?: ($this->bank?->bank_name ?: $this->bank?->name),
+            $this->branch_name,
+            $this->account_number,
+            $this->address,
+        ], 'filled'));
+    }
+
     public function isDefaultVa()
     {
         return $this->is_default_va;

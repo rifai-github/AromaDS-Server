@@ -130,6 +130,9 @@ class InvoicePrintTemplateTest extends TestCase
     protected function tearDown(): void
     {
         foreach ([
+            'company_virtual_accounts',
+            'bank_payments',
+            'banks',
             'invoice_details',
             'job_schedules',
             'invoice_rental_details',
@@ -315,6 +318,57 @@ class InvoicePrintTemplateTest extends TestCase
         $this->assertStringContainsString('Lampiran Kontrak / PO No: SBY-CA/26-06/0001', $html);
         $this->assertStringContainsString('Berita Acara Pekerjaan (2 dokumen)', $html);
         $this->assertStringNotContainsString('26 dokumen', $html);
+    }
+
+    /** Pak Hengky 23 Des 2026: bank selain VA default = VA (nama bank VA) dan rekening terpilih. */
+    public function test_payment_to_prints_va_and_selected_non_va_account(): void
+    {
+        $columns = [
+            'banks' => ['bank_name', 'name'],
+            'bank_payments' => ['bank_id', 'payment_type_name', 'account_name', 'account_number', 'branch_name', 'address', 'bank_va_number', 'length', 'is_default_va'],
+            'company_virtual_accounts' => ['customer_id', 'bank_payment_id', 'account_name', 'account_number', 'description'],
+        ];
+        foreach ($columns as $name => $fields) {
+            Schema::dropIfExists($name);
+            Schema::create($name, function (Blueprint $table) use ($fields) {
+                $table->id();
+                foreach ($fields as $field) {
+                    $table->string($field)->nullable();
+                }
+                $table->boolean('is_active')->default(true);
+                $table->timestamps();
+                $table->softDeletes();
+            });
+        }
+        DB::table('banks')->insert([['id' => 1, 'bank_name' => 'Bank BCA'], ['id' => 2, 'bank_name' => 'Bank Mandiri']]);
+        DB::table('bank_payments')->insert([
+            ['id' => 1, 'bank_id' => 1, 'payment_type_name' => 'BCA VA', 'account_number' => '372.7777.116', 'branch_name' => 'KCP KEDOYA', 'address' => 'Ruko Kedoya', 'is_default_va' => 1],
+            ['id' => 2, 'bank_id' => 2, 'payment_type_name' => 'BANK MANDIRI 1650055801899', 'account_number' => '165-00-5580189-9', 'branch_name' => 'KCP PERJUANGAN', 'address' => 'Gedung The Vida', 'is_default_va' => 0],
+        ]);
+        DB::table('company_virtual_accounts')->insert(['customer_id' => 10, 'bank_payment_id' => 1, 'account_name' => 'Maju Sejahtera Indonesia', 'account_number' => '00007303869']);
+
+        $invoice = $this->makeInvoice();
+        $print = function (string $bankName, string $selected) use ($invoice) {
+            $invoice->setRelation('billingGroup', (new \App\Models\Finance\BillingGroup)->forceFill(['bank_name' => $bankName, 'virtual_account_number' => $selected]));
+
+            return preg_replace('/\s+/', ' ', strip_tags(View::make('finance.invoices.print_template', compact('invoice'))->render()));
+        };
+        $va = 'Virtual Account Bank BCA : 00007303869 Bank BCA KCP KEDOYA Ruko Kedoya';
+
+        $this->assertStringContainsString(
+            $va.' BANK MANDIRI 1650055801899 KCP PERJUANGAN 165-00-5580189-9 Gedung The Vida',
+            $print('Bank Mandiri', 'Bank Mandiri - PT PINK SERVICES INDONESIA (165-00-5580189-9)')
+        );
+
+        $text = $print('Bank BCA', 'Bank BCA - PT PINK SERVICES INDONESIA (372.7777.116)');
+        $this->assertStringContainsString($va, $text);
+        $this->assertStringNotContainsString('372.7777.116', $text);
+
+        // Customer tanpa VA: rekening terpilih saja, tidak dicetak dua kali.
+        DB::table('company_virtual_accounts')->delete();
+        $text = $print('Bank Mandiri', 'Bank Mandiri - PT PINK SERVICES INDONESIA (165-00-5580189-9)');
+        $this->assertStringContainsString('Nomor Rekening Bank Mandiri : 165-00-5580189-9', $text);
+        $this->assertSame(1, substr_count($text, '165-00-5580189-9'));
     }
 
     private function makeInvoice(array $overrides = []): Invoice
