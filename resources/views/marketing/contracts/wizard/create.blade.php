@@ -442,30 +442,12 @@
                     </div>
                     
                     <div class="quotation-info">
-                        <h4><i class="fas fa-city mr-2"></i>Informasi Building</h4>
-                        <div class="table-responsive">
-                            <table class="table" id="quotationBuildingRoomsTable">
-                                <thead>
-                                    <tr>
-                                        <th>Building</th>
-                                        <th>Lantai</th>
-                                        <th>Ruangan</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="quotationBuildingRoomsBody">
-                                    <!-- Building / lantai / ruangan akan dimuat di sini -->
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div class="quotation-info">
                         <h4><i class="fas fa-list mr-2"></i>List Penawaran</h4>
                         <div class="table-responsive">
                             <table class="table" id="quotationItemsTable">
                                 <thead>
                                     <tr>
-                                        <th>Deskripsi Item</th>
+                                        <th>Building / Rental</th>
                                         <th>Qty</th>
                                         <th>Qty Free</th>
                                         <th>Harga Rental / Bulan</th>
@@ -1180,9 +1162,7 @@ function loadQuotationData(quotationId) {
                 quotationData.quotationBuildings = Array.isArray(data.quotationBuildings)
                     ? data.quotationBuildings
                     : (Array.isArray(data.quotation_buildings) ? data.quotation_buildings : []);
-                quotationData.quotationRoomLocations = Array.isArray(data.quotationRoomLocations)
-                    ? data.quotationRoomLocations
-                    : (Array.isArray(data.quotation_room_locations) ? data.quotation_room_locations : []);
+                quotationData.quotationRentalLines = data.quotationRentalLines || [];
                 console.log('✓ Quotation data stored globally');
                 console.log('Quotation data:', quotationData);
                 console.log('Customer data:', quotationData.customer);
@@ -1668,15 +1648,12 @@ function loadQuotationDetails() {
                     quotationData.quotationBuildings = Array.isArray(data.quotationBuildings)
                         ? data.quotationBuildings
                         : (Array.isArray(data.quotation_buildings) ? data.quotation_buildings : []);
-                    quotationData.quotationRoomLocations = Array.isArray(data.quotationRoomLocations)
-                        ? data.quotationRoomLocations
-                        : (Array.isArray(data.quotation_room_locations) ? data.quotation_room_locations : []);
+                    quotationData.quotationRentalLines = data.quotationRentalLines || [];
                 }
                 console.log('Quotation details count:', data.quotationDetails ? data.quotationDetails.length : 'undefined');
                 displayQuotationInfo(data.quotation);
                 displayCustomerInfo(data.customer);
-                displayQuotationRoomLocations(quotationData ? quotationData.quotationRoomLocations : data.quotationRoomLocations);
-                displayQuotationItems(data.quotationDetails);
+                displayQuotationItems(data.quotationRentalLines);
                 displayQuotationSummary(data.quotation);
 
                 // [NEW] Load Merge Candidates for the customer when step 2 is loaded
@@ -1702,8 +1679,7 @@ function renderQuotationDetailsFromCache() {
 
     displayQuotationInfo(quotationData);
     displayCustomerInfo(quotationData.customer || {});
-    displayQuotationRoomLocations(quotationData.quotationRoomLocations);
-    displayQuotationItems(Array.isArray(quotationData.quotationDetails) ? quotationData.quotationDetails : []);
+    displayQuotationItems(quotationData.quotationRentalLines);
     displayQuotationSummary(quotationData);
 }
 
@@ -1815,93 +1791,47 @@ function displayCustomerInfo(customer) {
     `;
 }
 
-// Step 2: Building / Lantai / Ruangan dari quotation (display only)
-function displayQuotationRoomLocations(locations) {
-    const tbody = document.getElementById('quotationBuildingRoomsBody');
-    if (!tbody) {
-        return;
-    }
-
-    tbody.innerHTML = '';
-
-    if (!Array.isArray(locations) || locations.length === 0) {
-        const emptyRow = document.createElement('tr');
-        const emptyCell = document.createElement('td');
-        emptyCell.colSpan = 3;
-        emptyCell.className = 'text-center';
-        emptyCell.textContent = 'Tidak ada data building untuk quotation ini';
-        emptyRow.appendChild(emptyCell);
-        tbody.appendChild(emptyRow);
-        return;
-    }
-
-    locations.forEach(location => {
-        const row = document.createElement('tr');
-
-        ['building', 'floor', 'room'].forEach(key => {
-            const cell = document.createElement('td');
-            const value = (location && location[key] ? String(location[key]).trim() : '');
-            cell.textContent = value !== '' ? value : '-';
-            row.appendChild(cell);
-        });
-
-        tbody.appendChild(row);
-    });
-}
-
-function displayQuotationItems(items) {
+// Step 2: rental dikelompokkan per building (display only)
+function displayQuotationItems(lines) {
     const tbody = document.getElementById('quotationItemsBody');
     tbody.innerHTML = '';
-    
-    console.log('Displaying quotation items:', items);
-    
-    if (!items || items.length === 0) {
-        console.log('No items found or items is empty');
+
+    if (!Array.isArray(lines) || lines.length === 0) {
         tbody.innerHTML = '<tr><td colspan="4" class="text-center">No items found</td></tr>';
         return;
     }
-    
-    items.forEach(item => {
-        const row = document.createElement('tr');
-        
-        // Get item description - use rental_alias if available, otherwise use rental_name
-        let itemDescription = '-';
-        if (item.rental_alias) {
-            // Use rental alias if available (per item basis)
-            itemDescription = item.rental_alias;
-        } else if (item.master_rental && item.master_rental.rental_name) {
-            itemDescription = item.master_rental.rental_name;
-        } else if (item.master_rental && item.master_rental.name) {
-            itemDescription = item.master_rental.name;
-        } else if (item.product_name) {
-            itemDescription = item.product_name;
-        } else if (item.description) {
-            itemDescription = item.description;
-        } else if (item.rental_name) {
-            itemDescription = item.rental_name;
-        } else if (item.room_name) {
-            itemDescription = `Room: ${item.room_name}`;
+
+    const currency = new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: @json(currency_code()),
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0
+    });
+
+    lines.forEach((line, index) => {
+        if (index === 0 || line.building_id !== lines[index - 1].building_id) {
+            const buildingCell = tbody.insertRow().insertCell();
+            buildingCell.colSpan = 4;
+            buildingCell.style.cssText = 'font-weight: 700; background: #e8f1fb;';
+            buildingCell.textContent = line.building;
         }
-        
-        // Format price
-        let formattedPrice = '-';
-        const price = item.unit_price || item.price;
-        if (price && price > 0) {
-            formattedPrice = new Intl.NumberFormat('id-ID', { 
-                style: 'currency', 
-                currency: @json(currency_code()),
-                minimumFractionDigits: 0,
-                maximumFractionDigits: 0
-            }).format(price);
+
+        const row = tbody.insertRow();
+        const rentalCell = row.insertCell();
+        rentalCell.style.paddingLeft = '28px';
+        rentalCell.textContent = line.rental;
+
+        const location = [line.floor, line.room].filter(Boolean).join(' - ');
+        if (location) {
+            const locationText = document.createElement('small');
+            locationText.className = 'text-muted d-block';
+            locationText.textContent = location;
+            rentalCell.appendChild(locationText);
         }
-        
-        row.innerHTML = `
-            <td>${itemDescription}</td>
-            <td>${item.quantity || 0}</td>
-            <td>${item.qty_free || 0}</td>
-            <td>${formattedPrice}</td>
-        `;
-        tbody.appendChild(row);
+
+        row.insertCell().textContent = line.quantity;
+        row.insertCell().textContent = line.qty_free;
+        row.insertCell().textContent = line.unit_price > 0 ? currency.format(line.unit_price) : '-';
     });
 }
 
