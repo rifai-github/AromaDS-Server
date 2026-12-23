@@ -4026,6 +4026,10 @@
          */
         function disableButton(button) {
             if (processingButtons.has(button)) return false;
+
+            // Tombol sudah dimatikan handler halamannya sendiri (mis. Simpan PIC di wizard SQ): biarkan handler
+            // itu yang mengatur. Dulu kondisi mati ini dicatat sebagai kondisi awal, jadi tombol mati permanen.
+            if (button.disabled) return false;
             
             processingButtons.add(button);
             
