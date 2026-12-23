@@ -1703,54 +1703,17 @@
                                                 // Invoice type label
                                                 $invoiceTypeLabel = $billingGroup->invoice_type_label ?? ucfirst($billingGroup->invoice_type ?? '-');
                                                 
-                                                // Building address fields
-                                                // Check if firstBuilding exists and has relationships loaded
-                                                $alamat1 = '-';
-                                                $alamat2 = '-';
-                                                $provinsi = '-';
-                                                $kota = '-';
-                                                $kecamatan = '-';
-                                                $kelurahan = '-';
-                                                $kodePos = '-';
-                                                
-                                                if ($firstBuilding) {
-                                                    $alamat1 = $firstBuilding->alamat_1 ?? $firstBuilding->address ?? '-';
-                                                    $alamat2 = $firstBuilding->alamat_2 ?? '-';
-                                                    
-                                                    // Check if relationships are loaded
-                                                    if ($firstBuilding->relationLoaded('province') && $firstBuilding->province) {
-                                                        $provinsi = $firstBuilding->province->name ?? '-';
-                                                    } elseif (isset($firstBuilding->province_id)) {
-                                                        // If relationship not loaded, try to load it
-                                                        $province = \App\Models\Province::find($firstBuilding->province_id);
-                                                        $provinsi = $province ? $province->name : '-';
-                                                    }
-                                                    
-                                                    if ($firstBuilding->relationLoaded('city') && $firstBuilding->city) {
-                                                        $kota = $firstBuilding->city->name ?? '-';
-                                                    } elseif (isset($firstBuilding->city_id)) {
-                                                        $city = \App\Models\City::find($firstBuilding->city_id);
-                                                        $kota = $city ? $city->name : '-';
-                                                    }
-                                                    
-                                                    if ($firstBuilding->relationLoaded('district') && $firstBuilding->district) {
-                                                        $kecamatan = $firstBuilding->district->name ?? '-';
-                                                    } elseif (isset($firstBuilding->district_id)) {
-                                                        $district = \App\Models\District::find($firstBuilding->district_id);
-                                                        $kecamatan = $district ? $district->name : '-';
-                                                    }
-                                                    
-                                                    if ($firstBuilding->relationLoaded('subdistrict') && $firstBuilding->subdistrict) {
-                                                        $kelurahan = $firstBuilding->subdistrict->name ?? '-';
-                                                    } elseif (isset($firstBuilding->subdistrict_id)) {
-                                                        $subdistrict = \App\Models\Subdistrict::find($firstBuilding->subdistrict_id);
-                                                        $kelurahan = $subdistrict ? $subdistrict->name : '-';
-                                                    }
-                                                    
-                                                    $kodePos = $firstBuilding->kode_pos ?? $firstBuilding->postal_code ?? '-';
-                                                }
-
-                                                $firstBuildingLink = $firstBuilding ? route('operational.buildings.show', $firstBuilding) : null;
+                                                // Pak Hengky 23 Des 2026: alamat SEMUA gedung billing group, dinomori bila lebih dari satu.
+                                                $billedBuildings = $billingGroup->buildings->isNotEmpty() ? $billingGroup->buildings->values() : collect([$firstBuilding])->filter();
+                                                $buildingAddressColumns = [
+                                                    fn ($b) => $b->alamat_1 ?: $b->address,
+                                                    fn ($b) => $b->alamat_2,
+                                                    fn ($b) => $b->province?->name,
+                                                    fn ($b) => $b->city?->name,
+                                                    fn ($b) => $b->district?->name,
+                                                    fn ($b) => $b->subdistrict?->name,
+                                                    fn ($b) => $b->kode_pos ?: $b->postal_code,
+                                                ];
                                             @endphp
                                             <tr>
                                                 <td><input type="checkbox" class="billing-group-checkbox" value="{{ $billingGroup->id }}"></td>
@@ -1780,19 +1743,22 @@
                                                 <td>{{ $accountNo }}</td>
                                                 <td>{{ $wajibPungut }}</td>
                                                 <td>{{ $invoiceTypeLabel }}</td>
+                                                @foreach($buildingAddressColumns as $columnIndex => $addressValue)
                                                 <td>
-                                                    @if($firstBuildingLink)
-                                                        <a href="{{ $firstBuildingLink }}" target="_blank" rel="noopener noreferrer" title="{{ $firstBuilding->building_name }}">{{ $alamat1 }}</a>
-                                                    @else
-                                                        {{ $alamat1 }}
-                                                    @endif
+                                                    @forelse($billedBuildings as $billedBuilding)
+                                                        <div>
+                                                            {{ $billedBuildings->count() > 1 ? $loop->iteration . '.' : '' }}
+                                                            @if($columnIndex === 0)
+                                                                <a href="{{ route('operational.buildings.show', $billedBuilding) }}" target="_blank" rel="noopener noreferrer" title="{{ $billedBuilding->building_name }}">{{ $addressValue($billedBuilding) ?: '-' }}</a>
+                                                            @else
+                                                                {{ $addressValue($billedBuilding) ?: '-' }}
+                                                            @endif
+                                                        </div>
+                                                    @empty
+                                                        -
+                                                    @endforelse
                                                 </td>
-                                                <td>{{ $alamat2 }}</td>
-                                                <td>{{ $provinsi }}</td>
-                                                <td>{{ $kota }}</td>
-                                                <td>{{ $kecamatan }}</td>
-                                                <td>{{ $kelurahan }}</td>
-                                                <td>{{ $kodePos }}</td>
+                                                @endforeach
                                                 <td>{{ $billingGroup->updated_at ? $billingGroup->updated_at->format('d/M/Y H:i') : '-' }}</td>
                                                 <td>{{ $billingGroup->updater->name ?? ($billingGroup->creator->name ?? '-') }}</td>
                                                 <td>

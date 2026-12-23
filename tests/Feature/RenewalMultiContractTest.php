@@ -375,6 +375,40 @@ class RenewalMultiContractTest extends TestCase
         $this->assertSame([1, 3], Quotation::findOrFail(50)->renewalSourceContractIds());
     }
 
+    /** Pak Hengky 23 Des 2026 (JKT-SQ/26-12/0120): Old Contract per baris rental, bukan kontrak utama SQ. */
+    public function test_each_rental_line_keeps_the_contract_it_came_from(): void
+    {
+        $this->contract(1, 'CA-A');
+        $this->contract(2, 'CA-B');
+        $this->contract(3, 'CA-C');
+        $request = \Illuminate\Http\Request::create('/', 'POST', [
+            'quotation_type' => 'renewal', 'existing_contract_id' => 1, 'additional_renewal_contract_ids' => [2],
+        ]);
+        $room = (new ContractRoom)->forceFill(['contract_id' => 2]);
+        $controller = app(\App\Http\Controllers\Marketing\QuotationWizardController::class);
+        $number = fn (array $item, $contractRoom = null) => $this->invokePrivate($controller, 'sourceContractNumber', $request, $item, $contractRoom);
+
+        $this->assertSame('CA-B', $number(['source_contract_number' => 'CA-B']));
+        // Ruangan digabung ke kontrak lain: asal rentalnya tetap yang dikirim wizard.
+        $this->assertSame('CA-A', $number(['source_contract_number' => 'CA-A'], $room));
+        // Rental tambahan / nomor di luar kontrak sumber: ikut kontrak ruangannya.
+        $this->assertSame('CA-B', $number(['source_contract_number' => 'CA-C'], $room));
+        $this->assertNull($number([]));
+    }
+
+    public function test_remarks_of_all_merged_contracts_are_combined(): void
+    {
+        $make = fn ($number, $internal, $external) => (new Contract)->forceFill([
+            'contract_number' => $number, 'internal_remark' => $internal, 'external_remark' => $external,
+        ])->setRelation('quotation', null);
+        $contracts = collect([$make('CA-A', 'Aroma A', 'Tagih tgl 1'), $make('CA-B', 'Pindah gedung', 'Tagih tgl 1'), $make('CA-C', '', null)]);
+        $controller = app(\App\Http\Controllers\Marketing\ContractRenewalController::class);
+
+        $this->assertSame("CA-A:\nAroma A\nCA-B:\nPindah gedung", $this->invokePrivate($controller, 'mergeRenewalRemarks', $contracts, 'internal_remark', 'internal_notes', true));
+        $this->assertSame('Tagih tgl 1', $this->invokePrivate($controller, 'mergeRenewalRemarks', $contracts, 'external_remark', 'additional_notes'));
+        $this->assertSame('Aroma A', $this->invokePrivate($controller, 'mergeRenewalRemarks', $contracts->take(1), 'internal_remark', 'internal_notes', true));
+    }
+
     /** Tim 8 Des 2026 (LPG-SQ/26-12/0001): revisi 1 draft tidak terhalang revisi 0 yang Approved. */
     public function test_other_revisions_of_the_same_sq_do_not_block_editing_a_renewal_revision(): void
     {

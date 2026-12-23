@@ -2153,7 +2153,8 @@ function initializeFromExistingQuotation(data) {
                     quantity: detail.quantity,
                     qty_free: detail.qty_free || 0,
                     remark: detail.remark || '',
-                    rental_alias: detail.rental_alias
+                    rental_alias: detail.rental_alias,
+                    source_contract_number: detail.old_contract_number || ''
                 }
             };
             rentalConfigs.push(config);
@@ -4518,7 +4519,8 @@ $(document).ready(function() {
 
                     if (!aromaProductId && fallbackAromaSource) {
                         const fallbackAromaProductId = window.resolveAromaProductOptionId(fallbackAromaSource);
-                        if (fallbackAromaProductId && aromaSelect.length > 0) {
+                        // Tanpa option-nya, val() tidak menempel dan 'change' memanggil fungsi ini lagi tanpa henti.
+                        if (fallbackAromaProductId && aromaSelect.find(`option[value="${fallbackAromaProductId}"]`).length > 0) {
                             aromaSelect.val(fallbackAromaProductId).trigger('change');
                             aromaProductId = fallbackAromaProductId;
                         }
@@ -5547,7 +5549,8 @@ $(document).ready(function() {
                     quantity: rental.quantity,
                     qty_free: rental.qty_free || 0,
                     remark: rental.notes,
-                    rental_alias: rental.rental_alias
+                    rental_alias: rental.rental_alias,
+                    source_contract_number: rental.source_contract_number || ''
                 }
             }));
             savedData = JSON.stringify(transformed);
@@ -7525,6 +7528,7 @@ $(document).ready(function() {
                     qty_free: qtyFree || 0,
                     remark: remark,
                     rental_alias: rentalAlias,
+                    source_contract_number: $(this).attr('data-source-contract') || '',
                     specifications: specifications
                 };
             }
@@ -7545,6 +7549,7 @@ $(document).ready(function() {
             formData.append(`rental_items[${uniqueId}][qty_free]`, item.qty_free || 0);
             formData.append(`rental_items[${uniqueId}][remark]`, item.remark || '');
             formData.append(`rental_items[${uniqueId}][rental_alias]`, item.rental_alias || '');
+            formData.append(`rental_items[${uniqueId}][source_contract_number]`, item.source_contract_number || '');
             if (item.specifications) {
                 formData.append(`rental_items[${uniqueId}][specifications]`, item.specifications);
             }

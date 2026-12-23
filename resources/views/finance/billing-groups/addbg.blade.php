@@ -100,13 +100,14 @@
                                 @endforeach
                             </select>
                         </div>
+                        <small class="text-muted">Nama, email, dan telepon PIC mengikuti Customer Contact. Untuk mengubahnya, perbarui di Customer Contact.</small>
                         <hr>
                         <div class="row">
                             <div class="col-md-4">
                                 <div class="mb-3">
                                     <label for="pic_name" class="form-label">PIC Finance</label>
                                     <input type="text" class="form-control @error('pic_name') is-invalid @enderror" 
-                                           id="pic_name" name="pic_name" value="{{ old('pic_name') }}">
+                                           id="pic_name" name="pic_name" value="{{ old('pic_name') }}" readonly>
                                     @error('pic_name')
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror
@@ -116,7 +117,7 @@
                                 <div class="mb-3">
                                     <label for="pic_email" class="form-label">E-Mail</label>
                                     <input type="email" class="form-control @error('pic_email') is-invalid @enderror" 
-                                           id="pic_email" name="pic_email" value="{{ old('pic_email') }}">
+                                           id="pic_email" name="pic_email" value="{{ old('pic_email') }}" readonly>
                                     @error('pic_email')
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror
@@ -126,7 +127,7 @@
                                 <div class="mb-3">
                                     <label for="pic_phone" class="form-label">Phone 1</label>
                                     <input type="text" class="form-control @error('pic_phone') is-invalid @enderror" 
-                                           id="pic_phone" name="pic_phone" value="{{ old('pic_phone') }}">
+                                           id="pic_phone" name="pic_phone" value="{{ old('pic_phone') }}" readonly>
                                     @error('pic_phone')
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror

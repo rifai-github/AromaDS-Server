@@ -16,6 +16,7 @@ class QuotationDetail extends Model
         'room_id',
         'master_rental_id',
         'rental_alias',
+        'old_contract_number',
         'remark',
         'room_name',
         'quantity',

@@ -151,6 +151,7 @@
                             </select>
                             <input type="hidden" name="pic_contact_changed" id="pic_contact_changed" value="0">
                         </div>
+                        <small class="text-muted">Nama, email, dan telepon PIC mengikuti Customer Contact. Untuk mengubahnya, perbarui di Customer Contact.</small>
                         <hr>
                         <div class="row">
                             <div class="col-md-4">
@@ -158,7 +159,7 @@
                                     <label for="pic_name" class="form-label">PIC Finance</label>
                                     <input type="text" class="form-control @error('pic_name') is-invalid @enderror" 
                                            id="pic_name" name="pic_name"
-                                           value="{{ $picNameValue }}">
+                                           value="{{ $picNameValue }}" readonly>
                                     @error('pic_name')
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror
@@ -174,7 +175,7 @@
                                              sehingga form tidak bisa disimpan; server tetap memvalidasi email yang DIUBAH. --}}
                                         <input type="text" inputmode="email" class="form-control @error('pic_email') is-invalid @enderror"
                                                id="pic_email" name="pic_email"
-                                               value="{{ $picEmailValue }}">
+                                               value="{{ $picEmailValue }}" readonly>
                                     @endif
                                     @error('pic_email')
                                         <div class="invalid-feedback d-block">{{ $message }}</div>
@@ -187,7 +188,7 @@
                                     @if($canSeePicInfo)
                                         <input type="text" class="form-control @error('pic_phone') is-invalid @enderror"
                                                id="pic_phone" name="pic_phone"
-                                               value="{{ $picPhoneValue }}">
+                                               value="{{ $picPhoneValue }}" readonly>
                                     @endif
                                     @error('pic_phone')
                                         <div class="invalid-feedback d-block">{{ $message }}</div>

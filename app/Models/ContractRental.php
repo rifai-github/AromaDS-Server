@@ -15,6 +15,7 @@ class ContractRental extends Model
         'contract_id',
         'master_rental_id',
         'rental_alias',
+        'old_contract_number',
         'room_id',
         'quantity',
         'qty_free',

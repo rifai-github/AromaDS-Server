@@ -908,6 +908,7 @@ class ContractWizardController extends Controller
                     'contract_id' => $contract->id,
                     'master_rental_id' => $detail->master_rental_id,
                     'rental_alias' => $detail->rental_alias,
+                    'old_contract_number' => $detail->old_contract_number,
                     'room_id' => $masterRoomId,
                     'quantity' => $detail->quantity,
                     'qty_free' => $detail->qty_free ?? 0,

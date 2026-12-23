@@ -1023,6 +1023,7 @@ class QuotationWizardController extends Controller
                     'room_id' => $surveyDetailId,
                     'master_rental_id' => $item['product_id'] ?? null, // Map product_id to master_rental_id
                     'rental_alias' => $item['rental_alias'] ?? null, // Rental alias per item
+                    'old_contract_number' => $this->sourceContractNumber($request, $item, $contractRoom),
                     'remark' => $item['remark'] ?? null, // Remark per rental item
                     'room_name' => $roomName,
                     'quantity' => $quantity,
@@ -1315,6 +1316,7 @@ class QuotationWizardController extends Controller
                      $quotation->quotationDetails()->create([
                         'master_rental_id' => $item['product_id'] ?? null,
                         'rental_alias' => $item['rental_alias'] ?? null,
+                        'old_contract_number' => $this->sourceContractNumber($request, $item, $contractRoom),
                         'remark' => $item['remark'] ?? null,
                         'room_name' => $roomName,
                         'survey_id' => $surveyId, // NEW COLUMN - Important for Sync!
@@ -1546,6 +1548,20 @@ class QuotationWizardController extends Controller
             [(int) $request->get('existing_contract_id')],
             $this->additionalRenewalSourceIds($request)
         )));
+    }
+
+    /**
+     * Nomor kontrak lama per baris rental (Pak Hengky 23 Des 2026, JKT-SQ/26-12/0120): SQ gabungan
+     * punya beberapa kontrak sumber, jadi existing_contract_id saja tidak cukup.
+     */
+    private function sourceContractNumber(Request $request, array $item, ?\App\Models\ContractRoom $contractRoom): ?string
+    {
+        $numbers = DB::table('contracts')
+            ->whereIn('id', $this->renewalSourceIdsFromRequest($request))
+            ->pluck('contract_number', 'id');
+        $sent = trim((string) ($item['source_contract_number'] ?? ''));
+
+        return $numbers->contains($sent) ? $sent : $numbers->get($contractRoom?->contract_id);
     }
 
     /**
@@ -2065,6 +2081,7 @@ class QuotationWizardController extends Controller
                         'room_id' => isset($item['room_id']) && $item['room_id'] !== 'null' ? $item['room_id'] : null,
                         'master_rental_id' => $item['product_id'],
                         'rental_alias' => $item['rental_alias'] ?? null,
+                        'old_contract_number' => $this->sourceContractNumber($request, $item, $contractRoom),
                         'remark' => $item['remark'] ?? null,
                         'room_name' => $roomName,
                         'quantity' => $quantity,

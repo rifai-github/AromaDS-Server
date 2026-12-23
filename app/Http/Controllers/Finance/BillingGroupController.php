@@ -307,10 +307,10 @@ class BillingGroupController extends Controller
             'building_ids.*' => 'exists:buildings,id',
         ];
         if ($canSeePicInfo && $changed('pic_email')) {
-            $rules['pic_email'] = 'nullable|email|max:255';
+            $rules['pic_email'] = $this->picEmailRule($request);
         }
         if ($canSeePicInfo && $changed('pic_phone')) {
-            $rules['pic_phone'] = 'nullable|string|max:20';
+            $rules['pic_phone'] = 'nullable|string|max:255';
         }
 
         $validator = Validator::make($request->all(), $rules);
@@ -1165,6 +1165,17 @@ class BillingGroupController extends Controller
     }
 
     /**
+     * PIC dipilih dari Customer Contact dan tidak bisa diketik (Pak Hengky 23 Des 2026), jadi email
+     * yang memang tersimpan di kontak (mis. dua alamat sekaligus) tidak boleh menahan form.
+     */
+    private function picEmailRule(Request $request): string
+    {
+        $fromContact = \App\Models\CustomerContact::where('email', (string) $request->input('pic_email'))->exists();
+
+        return $fromContact ? 'nullable|string|max:255' : 'nullable|email|max:255';
+    }
+
+    /**
      * Show create form for specific contract
      */
     public function createForContract(Contract $contract)
@@ -1211,8 +1222,8 @@ class BillingGroupController extends Controller
                 'building_ids.*' => 'exists:buildings,id',
                 // PIC Information
                 'pic_name' => 'nullable|string|max:255',
-                'pic_phone' => 'nullable|string|max:20',
-                'pic_email' => 'nullable|email|max:255',
+                'pic_phone' => 'nullable|string|max:255',
+                'pic_email' => $this->picEmailRule($request),
                 'pic_address' => 'nullable|string',
                 'branch_id' => 'nullable|exists:branches,id',
                 ...BillingGroup::ADDRESS_REGION_RULES,

@@ -563,8 +563,8 @@ class ContractRenewalController extends Controller
                 'rentals' => $merged['rentals'],
                 'survey' => $renewalSurveys->first() ? $this->formatRenewalSurvey($renewalSurveys->first(), $contract) : null,
                 'surveys' => $allSurveys,
-                'remark_internal' => $contract->internal_remark ?? ($contract->quotation->internal_notes ?? ''),
-                'remark_external' => $contract->external_remark ?? ($contract->quotation->additional_notes ?? ''),
+                'remark_internal' => $this->mergeRenewalRemarks($sources->pluck('contract'), 'internal_remark', 'internal_notes', true),
+                'remark_external' => $this->mergeRenewalRemarks($sources->pluck('contract'), 'external_remark', 'additional_notes'),
                 'pic_id' => $contract->quotation->primaryPic->customer_contact_id ?? null,
                 'pic_name' => $contract->quotation->primaryPic->customerContact->name ?? $contract->quotation->pic_name ?? null,
                 'price_basis' => $contract->quotation->price_basis ?? 'rental',
@@ -590,6 +590,24 @@ class ContractRenewalController extends Controller
             Log::error("Error fetching contract for renewal: " . $e->getMessage());
             return response()->json(['status' => 'error', 'message' => 'Failed to fetch contract details: ' . $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Pak Hengky 23 Des 2026: SQ gabungan memuat remark semua kontrak lama. Nomor kontrak hanya
+     * untuk remark internal; remark external tercetak ke customer.
+     */
+    private function mergeRenewalRemarks($contracts, string $contractField, string $quotationField, bool $withNumber = false): string
+    {
+        $remarks = $contracts
+            ->mapWithKeys(fn (Contract $contract) => [
+                $contract->contract_number => trim((string) ($contract->{$contractField} ?: $contract->quotation?->{$quotationField})),
+            ])
+            ->filter()
+            ->unique();
+
+        return $remarks
+            ->map(fn ($remark, $number) => $withNumber && $contracts->count() > 1 ? "{$number}:\n{$remark}" : $remark)
+            ->implode("\n");
     }
 
     private function loadContractForRenewal($contractId): Contract
@@ -938,7 +956,9 @@ class ContractRenewalController extends Controller
                         'qty_free' => $rental->qty_free ?? 0,
                         'unit' => $rental->masterRental->unit ?? 'unit',
                         'notes' => $rental->notes, 
-                        'rental_alias' => $rental->rental_alias,
+                        // Pak Hengky 23 Des 2026: default alias = Master Rental. Alias kontrak import Catalyst berisi kode rental.
+                        'rental_alias' => $rental->masterRental?->alias
+                            ?: ($rental->rental_alias !== $rental->masterRental?->rental_code ? $rental->rental_alias : null),
                         'rental_type' => $rental->masterRental->rental_type ?? null,
                     ];
     }
