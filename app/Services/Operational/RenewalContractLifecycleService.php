@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Log;
  *
  * Klien 6 Des 2026:
  * - #25: kontrak lama (SEMUA sumber, termasuk gabungan) diselesaikan saat kontrak renewal
- *   di-APPROVE/POST; job yang masih berjalan di kontrak lama otomatis di-Cancel saat itu.
+ *   di-APPROVE/POST; job yang masih berjalan di kontrak lama otomatis di-Cancel saat itu
+ *   (sejak 23 Des 2026 hanya job mulai tanggal kontrak baru).
  *   Dulu Merge di Contract Wizard sudah men-terminate sumber saat DRAFT dibuat.
  * - Job otomatis renewal dibuat saat JA renewal di-APPROVE, bukan saat kontrak aktif:
  *     * pengurangan ruangan/rental/qty -> job Remove (RV) untuk mengambil unit di dinding;
@@ -104,10 +105,10 @@ class RenewalContractLifecycleService
                 $renewal->complete($contract->id);
             }
 
-            // Termasuk service rutin yang masih tersisa (mis. kontrak berakhir Maret dengan
-            // 2 service lagi): semua job yang belum final di-Cancel.
+            // Job yang belum final mulai tanggal kontrak baru di-Cancel; yang sebelumnya tetap jalan.
             $cancelledJobs = $oldContract->cancelRemainingJobSchedules(
-                "Contract di-renewal ke {$contract->contract_number}"
+                "Contract di-renewal ke {$contract->contract_number}",
+                $contract->start_date
             );
             $result['cancelled_jobs'][$oldContract->contract_number] = $cancelledJobs;
 

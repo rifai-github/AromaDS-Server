@@ -2194,10 +2194,14 @@ class Contract extends Model
      * Cancel semua job schedule yang masih aktif (belum selesai) dari contract ini.
      * Dipanggil saat contract di-renewal agar job schedule lama tidak dijadwalkan kembali.
      *
+     * Pak Hengky 23 Des 2026: saat renewal hanya job mulai tanggal kontrak baru yang di-cancel;
+     * job sebelum tanggal itu tetap harus dikerjakan di kontrak lama.
+     *
      * @param string|null $reason Alasan pembatalan
+     * @param \DateTimeInterface|string|null $fromDate Hanya cancel job dengan expected_date >= tanggal ini
      * @return int Jumlah job schedule yang di-cancel
      */
-    public function cancelRemainingJobSchedules($reason = 'Contract telah di-renewal')
+    public function cancelRemainingJobSchedules($reason = 'Contract telah di-renewal', $fromDate = null)
     {
         $contractNumber = $this->contract_number;
         $finalStatuses = array_unique(array_merge(self::finalJobScheduleStatuses(), ['suspend', 'dpf']));
@@ -2216,6 +2220,9 @@ class Contract extends Model
                 $query->whereNull('status')
                     ->orWhereNotIn('status', $finalStatuses);
             })
+            ->when($fromDate, fn ($query) => $query->where(fn ($dateQuery) => $dateQuery
+                ->whereNull('expected_date')
+                ->orWhereDate('expected_date', '>=', $fromDate)))
             ->get();
 
         $cancelledCount = 0;

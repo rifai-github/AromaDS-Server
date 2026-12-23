@@ -1790,15 +1790,16 @@ class QuotationController extends Controller
 
         // === AUTO-CANCEL JOB SCHEDULES SAAT RENEWAL ===
         // Jika quotation ini adalah renewal dari contract lama,
-        // cancel semua job schedule yang tersisa dari contract lama
+        // cancel job schedule contract lama mulai tanggal contract baru
         if ($quotation->quotation_type === 'renewal' && $quotation->existing_contract_id) {
             try {
                 $oldContract = Contract::findRenewalSource($quotation->existing_contract_id);
 
                 if ($oldContract) {
-                    // 1. Cancel semua job schedule sisa dari contract lama
+                    // 1. Cancel job schedule contract lama mulai tanggal contract baru
                     $cancelledCount = $oldContract->cancelRemainingJobSchedules(
-                        "Contract di-renewal menjadi {$contract->contract_number}"
+                        "Contract di-renewal menjadi {$contract->contract_number}",
+                        $contract->start_date
                     );
 
                     // 2. Contract lama tetap active/draft sesuai status asal.

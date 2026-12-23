@@ -153,6 +153,7 @@ class RenewalMultiContractTest extends TestCase
             $table->string('contract_number')->nullable();
             $table->string('type')->nullable();
             $table->string('status')->nullable();
+            $table->date('expected_date')->nullable();
             $table->text('internal_notes')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
             $table->timestamps();
@@ -665,6 +666,29 @@ class RenewalMultiContractTest extends TestCase
         $this->assertSame('suspend', DB::table('job_schedules')->where('id', $suspended)->value('status'));
         $this->assertSame('completed', Contract::findOrFail(1)->contract_status);
         $this->assertSame('completed', Contract::findOrFail(2)->contract_status);
+    }
+
+    /** Pak Hengky 23 Des 2026 (JKT-CA/26-12/0056): job sebelum tanggal kontrak baru tetap jalan. */
+    public function test_activation_keeps_old_jobs_dated_before_the_new_contract_starts(): void
+    {
+        $this->contract(1, 'CA-A');
+        $this->renewal(50, 1, [], 9);
+        DB::table('contracts')->where('id', 9)->update(['start_date' => '2027-01-26']);
+
+        $jobs = [];
+        foreach (['2026-12-26', '2027-01-25', '2027-01-26', '2027-02-26', null] as $date) {
+            $id = $this->job(1, 'CA-A', 'service', 'scheduled');
+            DB::table('job_schedules')->where('id', $id)->update(['expected_date' => $date]);
+            $jobs[] = $id;
+        }
+
+        $result = app(RenewalContractLifecycleService::class)->completeSourceContracts(Contract::findOrFail(9));
+
+        $this->assertSame(['CA-A' => 3], $result['cancelled_jobs']);
+        $this->assertSame(
+            ['scheduled', 'scheduled', 'cancelled', 'cancelled', 'cancelled'],
+            array_map(fn ($id) => DB::table('job_schedules')->where('id', $id)->value('status'), $jobs)
+        );
     }
 
     public function test_activation_reports_a_missing_source_contract(): void
