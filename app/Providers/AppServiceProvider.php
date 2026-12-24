@@ -70,6 +70,16 @@ class AppServiceProvider extends ServiceProvider
 
         $paginateStd = function ($default = 25, $columns = ['*'], $pageName = 'page', $page = null) use ($resolvePerPage) {
             /** @var \Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Query\Builder $this */
+            // Pak Hengky 24 Des 2026: data import punya created_at yang persis sama, jadi urutannya acak
+            // tiap halaman (baris dobel atau tidak pernah muncul). Primary key jadi penentu terakhir,
+            // searah dengan urutan terakhir supaya index tetap terpakai.
+            if ($this instanceof EloquentBuilder && $this->getModel()->getKeyName()) {
+                $base = $this->getQuery();
+                if ($base->orders && ! $base->groups && ! $base->unions && ! $base->distinct && $base->from === $this->getModel()->getTable()) {
+                    $this->orderBy($this->getModel()->getQualifiedKeyName(), end($base->orders)['direction'] ?? 'desc');
+                }
+            }
+
             $perPage = $resolvePerPage((int) $default);
             return $this->paginate($perPage, $columns, $pageName, $page)
                         ->appends(request()->except($pageName));
