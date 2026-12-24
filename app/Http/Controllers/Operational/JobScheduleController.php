@@ -8383,8 +8383,9 @@ class JobScheduleController extends Controller
                         'room_name' => $roomName ?? 'N/A',
                         'rental_name' => $rental->rental_name ?? $jaRoom->rental_name ?? 'N/A',
                         'product_name' => \App\Models\MasterProduct::find($unitProductId)->name ?? 'N/A', // Add product_name
-                        'created_by' => \App\Models\User::first()?->id ?? null, // Use first user or null
-                        'updated_by' => \App\Models\User::first()?->id ?? null
+                        // Pak Hengky 24 Des 2026: pembuatnya orang yang menyelesaikan job, bukan user pertama (Administrator).
+                        'created_by' => auth()->id() ?? \App\Models\User::first()?->id,
+                        'updated_by' => auth()->id() ?? \App\Models\User::first()?->id,
                     ];
 
                     $unit = \App\Models\UnitOnWall::create($unitData);
