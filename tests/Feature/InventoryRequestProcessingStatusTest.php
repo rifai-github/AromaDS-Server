@@ -155,6 +155,7 @@ class InventoryRequestProcessingStatusTest extends TestCase
         // Approver: Admin/Management selalu lolos canApprove; di sini cukup di-stub.
         $user = Mockery::mock(User::class)->makePartial();
         $user->shouldReceive('canApprove')->andReturn(true);
+        $user->shouldReceive('bypassesPermissionChecks')->andReturn(true);
         $user->id = 7;
         $user->name = 'Logistik HO';
         Auth::setUser($user);

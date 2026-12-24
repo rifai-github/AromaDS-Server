@@ -113,6 +113,23 @@ class InventoryRequestApprovalPermissionTest extends TestCase
             $table->softDeletes();
         });
 
+        Schema::create('audit_logs', function (Blueprint $table) {
+            $table->id();
+            $table->string('model_type')->nullable();
+            $table->unsignedBigInteger('model_id')->nullable();
+            $table->string('action')->nullable();
+            $table->longText('old_values')->nullable();
+            $table->longText('new_values')->nullable();
+            $table->longText('changed_fields')->nullable();
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->string('ip_address')->nullable();
+            $table->text('user_agent')->nullable();
+            $table->string('page_name')->nullable();
+            $table->string('module_name')->nullable();
+            $table->string('reference_number')->nullable();
+            $table->timestamps();
+        });
+
         Schema::create('master_products', function (Blueprint $table) {
             $table->id();
             $table->string('name')->nullable();
@@ -124,6 +141,7 @@ class InventoryRequestApprovalPermissionTest extends TestCase
     protected function tearDown(): void
     {
         foreach ([
+            'audit_logs',
             'inventory_request_items',
             'master_products',
             'inventory_requests',
@@ -167,6 +185,71 @@ class InventoryRequestApprovalPermissionTest extends TestCase
             'status' => 'pending',
             'approved_by' => null,
         ]);
+    }
+
+    /** Pak Hengky 24 Des 2026 15.23: tiap bagian hanya bisa mengisi kolomnya sendiri. */
+    public function test_each_role_only_reaches_its_own_step(): void
+    {
+        \DB::table('master_products')->insert(['id' => 1, 'name' => 'Test Product']);
+        $menu = 'warehouse.inventory-requests';
+        $users = [
+            'request' => $this->createUserWithPermissions(["{$menu}.update"]),
+            'approve' => $this->createUserWithPermissions(["{$menu}.approve"]),
+            'issue' => $this->createUserWithPermissions(["{$menu}-issue.update"]),
+            'ship' => $this->createUserWithPermissions(["{$menu}-shipping.update"]),
+        ];
+
+        // kolom => [status, bagian yang boleh]
+        foreach ([
+            'quantity' => ['draft', 'request'],
+            'approved_qty' => ['pending', 'approve'],
+            'issued_qty' => ['processing', 'issue'],
+        ] as $field => [$status, $owner]) {
+            $inventoryRequest = InventoryRequest::create(['request_number' => $field, 'status' => $status]);
+            $item = $inventoryRequest->items()->create(['master_product_id' => 1, 'quantity' => 5, 'approved_qty' => 5]);
+
+            foreach ($users as $role => $user) {
+                $this->actingAs($user)
+                    ->postJson(route("{$menu}.items.update-qty", $item->id), ['field' => $field, 'value' => 3])
+                    ->assertStatus($role === $owner ? 200 : 403);
+
+                if ($field !== 'quantity') {
+                    $this->postJson(route("{$menu}.bulk-update-qty", $inventoryRequest), [
+                        'source' => 'quantity', 'target' => $field, 'item_ids' => [$item->id],
+                    ])->assertStatus($role === $owner ? 200 : 403);
+                }
+            }
+        }
+
+        foreach (['assign-warehouse' => 'issue', 'complete-issue' => 'issue', 'complete-shipping' => 'ship', 'reject' => 'approve'] as $action => $owner) {
+            $inventoryRequest = InventoryRequest::create(['request_number' => $action, 'status' => 'completed']);
+            foreach ($users as $role => $user) {
+                $status = $this->actingAs($user)->postJson(route("{$menu}.{$action}", $inventoryRequest))->status();
+                $role === $owner ? $this->assertNotSame(403, $status, "$role $action") : $this->assertSame(403, $status, "$role $action");
+            }
+        }
+
+        // Submit draft hanya oleh bagian Request.
+        $draft = InventoryRequest::create(['request_number' => 'D', 'status' => 'draft']);
+        $this->actingAs($users['approve'])->post(route("{$menu}.approve", $draft));
+        $this->assertSame('draft', $draft->fresh()->status);
+        $this->actingAs($users['request'])->post(route("{$menu}.approve", $draft));
+        $this->assertSame('pending', $draft->fresh()->status);
+    }
+
+    public function test_migration_gives_new_permissions_to_roles_that_had_update(): void
+    {
+        $updater = $this->createUserWithPermissions(['warehouse.inventory-requests.update']);
+        $viewer = $this->createUserWithPermissions(['warehouse.inventory-requests.view']);
+        $migration = require database_path('migrations/2026_12_24_000001_split_inventory_request_permissions.php');
+        $migration->up();
+        $migration->up();
+
+        foreach (['issue', 'shipping'] as $part) {
+            $this->assertTrue($updater->fresh()->hasPermission("warehouse.inventory-requests-{$part}.update"));
+            $this->assertFalse($viewer->fresh()->hasPermission("warehouse.inventory-requests-{$part}.update"));
+        }
+        $this->assertSame(4, \DB::table('permissions')->count());
     }
 
     private function createUserWithPermissions(array $permissionNames): User

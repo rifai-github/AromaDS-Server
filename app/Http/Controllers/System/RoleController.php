@@ -446,6 +446,11 @@ class RoleController extends Controller
                          $resourceLabel = 'Master Room';
                     } elseif ($cleanResource === 'invoices') {
                          $resourceLabel = 'Invoice';
+                    } elseif ($cleanResource === 'inventory-requests-issue') {
+                         // Pak Hengky 24 Des 2026: izin Inventory Request dipisah per bagian.
+                         $resourceLabel = 'Warehouse Inventory Requests - Assign Warehouse & Issued';
+                    } elseif ($cleanResource === 'inventory-requests-shipping') {
+                         $resourceLabel = 'Warehouse Inventory Requests - Complete Shipping';
                     } elseif ($cleanResource === 'product-types') {
                          $resourceLabel = 'Product Type';
                     } elseif ($cleanResource === 'brand-variants') {

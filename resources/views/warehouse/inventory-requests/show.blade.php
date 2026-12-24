@@ -122,6 +122,7 @@
     }
 </style>
 
+@php $canEditDraft = $requestData->status === 'draft' && $canUpdateRequest; @endphp
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
@@ -140,7 +141,7 @@
                             </h3>
                             
                             {{-- Catatan klien #3: Complete Issue dari Processing (gudang sudah di-assign); approved lama + gudang ikut. --}}
-                            @if($requestData->isReadyToIssue())
+                            @if($requestData->isReadyToIssue() && $canIssueRequest)
                             <div class="mt-2 d-flex align-items-center justify-content-center" style="gap: 8px; flex-wrap: wrap;">
                                 {{-- Mas Topan 15 Des 2026: gudang pusat unlimited, Complete Issue hanya mencatat barang keluar. --}}
                                 @if(!empty($sourceWarehouseBlockedMessage))
@@ -170,7 +171,7 @@
                             @endif
                         </div>
                         <div>
-                            @if($requestData->status === 'draft')
+                            @if($canEditDraft)
                             <form method="POST" action="{{ route('warehouse.inventory-requests.approve', $requestData->id) }}" style="display: inline;">
                                 @csrf
                                 <button type="submit" class="btn btn-success btn-sm">
@@ -191,7 +192,7 @@
                             </div>
                             @endif
                             
-                            @if(in_array($requestData->status, ['approved', 'processing'], true))
+                            @if(in_array($requestData->status, ['approved', 'processing'], true) && ($canApproveInventoryRequest || $canIssueRequest))
                             <div style="display: inline-flex; gap: 10px;">
                                 <form method="POST" action="{{ route('warehouse.inventory-requests.back-to-pending', $requestData->id) }}" style="display: inline;" onsubmit="return submitBackToPending(event, this)">
                                     @csrf
@@ -199,7 +200,7 @@
                                         <i class="fas fa-history"></i> Back to Pending
                                     </button>
                                 </form>
-                                @if(!$requestData->warehouse_id)
+                                @if(!$requestData->warehouse_id && $canIssueRequest)
                                 <button type="button" class="btn btn-warning btn-sm" onclick="openAssignWarehouseModal()">
                                     <i class="fas fa-warehouse"></i> Assign Warehouse
                                 </button>
@@ -212,7 +213,7 @@
                                 <a href="{{ route('warehouse.inventory-requests.surat-jalan', $requestData->id) }}" target="_blank" class="btn btn-light btn-sm">
                                     <i class="fas fa-print"></i> Cetak Surat Jalan
                                 </a>
-                                @if($requestData->status === 'issued')
+                                @if($requestData->status === 'issued' && $canShipRequest)
                                 <button type="button" class="btn btn-primary btn-sm" onclick="openShippingModal()">
                                     <i class="fas fa-shipping-fast"></i> Complete Shipping
                                 </button>
@@ -246,7 +247,7 @@
                         <div>
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center;">
                                 Tanggal Keperluan
-                                @if($requestData->status === 'draft')
+                                @if($canEditDraft)
                                 <button class="btn btn-link btn-sm p-0 text-primary" onclick="editRequiredDate()" title="Edit Tanggal Keperluan">
                                     <i class="fas fa-edit"></i>
                                 </button>
@@ -258,7 +259,7 @@
                             {{-- UAT 17 Nov: tombol editBranch() dipindah ke sini dari Request Summary Bar yang dihapus (duplikat Basic Info). --}}
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center;">
                                 Cabang
-                                @if($requestData->status === 'draft')
+                                @if($canEditDraft)
                                 <button class="btn btn-link btn-sm p-0 text-primary" onclick="editBranch()" title="Edit Cabang">
                                     <i class="fas fa-edit"></i>
                                 </button>
@@ -286,7 +287,7 @@
                         <div>
                             <div style="font-size: 0.75rem; font-weight: 600; color: #6c757d; text-transform: uppercase; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center;">
                                 Catatan
-                                @if($requestData->status === 'draft')
+                                @if($canEditDraft)
                                 <button class="btn btn-link btn-sm p-0 text-primary" onclick="editReason()" title="Edit Catatan">
                                     <i class="fas fa-edit"></i>
                                 </button>
@@ -377,7 +378,7 @@
                                 <i class="fas fa-check-double"></i> Approve All
                             </button>
                             @endif
-                            @if($requestData->isReadyToIssue())
+                            @if($requestData->isReadyToIssue() && $canIssueRequest)
                             <button class="btn btn-info btn-sm" onclick="bulkIssue()">
                                 <i class="fas fa-dolly"></i> Issue All
                             </button>
@@ -396,7 +397,7 @@
                             <i class="fas fa-copy"></i> Duplikasi
                         </button>
                         @endif
-                        @if($requestData->status === 'draft')
+                        @if($canEditDraft)
                         <div style="display: flex; gap: 8px;">
                             {{-- QA 23 Nov: import banyak item sekaligus dari Excel/CSV. --}}
                             <button class="btn btn-outline-primary btn-sm" onclick="openImportItemsModal()">
@@ -426,7 +427,7 @@
                                     <th>Returned</th>
                                     <th>Terakhir Update</th>
                                     <th>Oleh</th>
-                                    @if($requestData->status === 'draft')
+                                    @if($canEditDraft)
                                     <th style="width: 50px; text-align: center;">Action</th>
                                     @endif
                                 </tr>
@@ -435,10 +436,10 @@
                                 @php
                                     // Table Lock Logic (Ref: inventory_request_testing_guide.md)
                                     $status = $requestData->status;
-                                    $canEditQtyRequest = ($status === 'draft');
-                                    $canEditApproved = ($status === 'pending');
+                                    $canEditQtyRequest = $canEditDraft;
+                                    $canEditApproved = $status === 'pending' && $canApproveInventoryRequest;
                                     // Catatan klien #3: Qty Issued diisi saat Processing (gudang sudah di-assign).
-                                    $canEditIssued = $requestData->isReadyToIssue();
+                                    $canEditIssued = $requestData->isReadyToIssue() && $canIssueRequest;
                                     $canEditReceived = false; // Always read-only, auto-filled from receiving
                                     // Returned juga turunan, bukan isian: InventoryReceivingController
                                     // menulis returned_qty = issued_qty - received_qty saat penerimaan
@@ -533,7 +534,7 @@
                                     <td>
                                         {{ $item->updatedBy->name ?? $item->createdBy->name ?? $requestData->requestedBy->name ?? '-' }}
                                     </td>
-                                    @if($requestData->status === 'draft')
+                                    @if($canEditDraft)
                                     <td style="text-align: center;">
                                         <button type="button" class="btn btn-outline-danger btn-sm" onclick="removeItem({{ $item->id }}, '{{ $item->product->name ?? '' }}')">
                                             <i class="fas fa-trash"></i>
@@ -543,7 +544,7 @@
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="{{ $requestData->status === 'draft' ? 11 : 10 }}" class="text-center text-muted">
+                                    <td colspan="{{ $canEditDraft ? 11 : 10 }}" class="text-center text-muted">
                                         <i class="fas fa-info-circle me-2"></i>No items found.
                                     </td>
                                 </tr>

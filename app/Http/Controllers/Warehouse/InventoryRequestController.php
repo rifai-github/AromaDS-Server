@@ -122,6 +122,28 @@ class InventoryRequestController extends Controller
             ->exists();
     }
 
+    /** Izin Update pada satu menu Master Role; Admin & Management selalu lolos. */
+    private function userCanUpdate(string $resource): bool
+    {
+        $user = Auth::user();
+
+        return $user && ($user->bypassesPermissionChecks() || $user->hasPermission("warehouse.{$resource}.update"));
+    }
+
+    /**
+     * Pak Hengky 24 Des 2026: tiap kolom qty dipegang bagian berbeda. Kolom Received/Returned
+     * angka turunan, tidak pernah diketik.
+     */
+    private function userCanEditQtyField(string $field): bool
+    {
+        return match ($field) {
+            'quantity' => $this->userCanUpdate('inventory-requests'),
+            'approved_qty' => $this->userCanApproveInventoryRequest(),
+            'issued_qty' => $this->userCanUpdate('inventory-requests-issue'),
+            default => false,
+        };
+    }
+
     private function mergeDuplicateRequestItems(InventoryRequest $inventoryRequest): void
     {
         $inventoryRequest->loadMissing('items');
@@ -457,6 +479,9 @@ class InventoryRequestController extends Controller
         return view('warehouse.inventory-requests.show', [
             'requestData' => $inventoryRequest,
             'canApproveInventoryRequest' => $canApproveInventoryRequest,
+            'canUpdateRequest' => $this->userCanUpdate('inventory-requests'),
+            'canIssueRequest' => $this->userCanUpdate('inventory-requests-issue'),
+            'canShipRequest' => $this->userCanUpdate('inventory-requests-shipping'),
             'tracksSourceWarehouse' => $tracksSourceWarehouse,
             'sourceWarehouseOptions' => $inventoryRequest->isReadyToIssue()
                 ? $stockService->eligibleSourceWarehouses($inventoryRequest)
@@ -667,6 +692,13 @@ class InventoryRequestController extends Controller
                 $requestStatus = InventoryRequest::STATUS_PROCESSING;
             }
             $field = $request->field;
+
+            if (! $this->userCanEditQtyField($field)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Anda tidak memiliki akses untuk mengisi kolom ini.',
+                ], 403);
+            }
 
             // Validasi: hanya bisa edit field sesuai status request
             $allowedFieldsByStatus = [
@@ -884,6 +916,10 @@ class InventoryRequestController extends Controller
     {
         // Jika draft, ubah ke pending (submit for approval)
         if ($inventoryRequest->status === 'draft') {
+            if (! $this->userCanUpdate('inventory-requests')) {
+                return back()->with('error', 'Anda tidak memiliki akses untuk submit Inventory Request.');
+            }
+
             try {
                 DB::beginTransaction();
 
@@ -1381,6 +1417,13 @@ class InventoryRequestController extends Controller
         $sourceField = $request->source;
         $targetField = $request->target;
             $itemIds = $request->item_ids;
+
+        if (! $this->userCanEditQtyField($targetField)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki akses untuk mengisi kolom ini.',
+            ], 403);
+        }
 
         try {
             DB::beginTransaction();
