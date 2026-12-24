@@ -37,7 +37,7 @@ class JobSchedulePrintBuildingScriptTest extends TestCase
         $this->assertStringContainsString('class="meta-table"', $view);
         $this->assertStringContainsString('<th style="width: 18%;">Reference</th>', $view);
         // Catatan klien #6 (Des 2026): Room dulu, baru Rental (seragam dengan SQ).
-        $this->assertStringContainsString('<th style="width: 27%;">Room</th>', $view);
+        $this->assertStringContainsString('%;">Room</th>', $view);
         $this->assertStringContainsString("<th style=\"width: {{ \$priceBasis === 'room' ? 39 : 31 }}%;\">Rental</th>", $view);
         $this->assertStringContainsString('This Job Report was generated on', $view);
         // UAT 24 Nov 2026: footer seragam dari Master Company, bukan teks ISO hardcode.

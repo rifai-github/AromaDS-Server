@@ -472,6 +472,7 @@
                                 // Berbasis room: satu baris = satu room. Berbasis rental: qty rental.
                                 'qty' => $priceBasis === 'room' ? 1 : ($jobAdviceRoom?->quantity ?? 1),
                                 'name' => $roomName,
+                                'room_key' => $roomPivot->room_id ?? $roomPivot->id,
                                 'type' => $isInstallFreeReport ? 'Install Free' : $formatJobType($sch->type ?? $mainJob->type ?? null),
                                 'period' => $sch->period ?? '-'
                             ]);
@@ -518,9 +519,19 @@
             } elseif (!empty($jobTypeLower) && !in_array($jobTypeLower, ['service', 'service_first', 'service_routine', 'maintenance', 'complain', 'csr'])) {
                 $reportTitle = strtoupper($mainJob->type) . ' REPORT';
             }
+
+            // Pak Dicky 24 Des 2026: CSR tidak menampilkan rental (seperti Catalyst), jadi satu ruangan
+            // dengan beberapa rental cukup satu baris. Cetakan IR/IF/Remove/dll tetap menampilkan rental.
+            $showRental = $reportTitle !== 'CUSTOMER SERVICE REPORT';
+            if (! $showRental) {
+                $rooms = $rooms
+                    ->groupBy(fn ($room) => implode('|', [$room['reference'], $room['room_key'] ?? $room['name'], $room['type'], $room['period']]))
+                    ->map(fn ($rows) => array_merge($rows->first(), ['qty' => $rows->sum('qty')]))
+                    ->values();
+            }
         @endphp
         @php
-            $logoPath = public_path('images/logo.png');
+            $logoPath = public_path('images/logo-blue.png');
             $logoSrc = $logoPath;
             if (file_exists($logoPath)) {
                 $logoType = pathinfo($logoPath, PATHINFO_EXTENSION);
@@ -589,9 +600,11 @@
                 <tr>
                     {{-- Catatan klien #6 (Des 2026): Room dulu, baru Rental (seragam dengan SQ). --}}
                     <th style="width: 18%;">Reference</th>
-                    <th style="width: 27%;">Room</th>
+                    <th style="width: {{ $showRental ? 27 : ($priceBasis === 'room' ? 58 : 50) }}%;">Room</th>
                     {{-- AR 16 Des 2026: kolom Qty hanya untuk basis harga per rental. --}}
+                    @if ($showRental)
                     <th style="width: {{ $priceBasis === 'room' ? 39 : 31 }}%;">Rental</th>
+                    @endif
                     @if ($priceBasis !== 'room')
                     <th style="width: 8%;" class="center">Qty</th>
                     @endif
@@ -604,7 +617,9 @@
                 <tr class="item-row">
                     <td>{{ $room['reference'] }}</td>
                     <td>{{ $room['name'] }}</td>
+                    @if ($showRental)
                     <td>{{ $room['item'] }}</td>
+                    @endif
                     @if ($priceBasis !== 'room')
                     <td class="center">{{ $room['qty'] }}</td>
                     @endif

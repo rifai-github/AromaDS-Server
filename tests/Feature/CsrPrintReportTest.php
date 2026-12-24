@@ -289,7 +289,7 @@ class CsrPrintReportTest extends TestCase
         $this->assertStringContainsString('>Qty<', $html);
         $this->assertStringContainsString('>Type<', $html);
         $this->assertStringNotContainsString('<th>Job No</th>', $html);
-        $this->assertStringContainsString('C100 100 ml', $html);
+        $this->assertStringNotContainsString('C100 100 ml', $html); // Pak Dicky 24 Des 2026: CSR tanpa rental.
         $this->assertStringContainsString('Service/Refill', $html);
         $this->assertStringContainsString('>2<', $html);
     }
@@ -354,7 +354,8 @@ class CsrPrintReportTest extends TestCase
             'selectedRoomIds' => null,
         ])->render();
 
-        $this->assertStringContainsString('Rental-5', $html);
+        // Rental tak lagi tercetak di CSR; yang tersaring terlihat dari qty ruangan (1, bukan 2).
+        $this->assertMatchesRegularExpression('/Ruang Delima<\/td>\s*<td[^>]*>1<\/td>/', $html);
         $this->assertStringNotContainsString('ADS XL Unit Only', $html);
         $this->assertStringContainsString('Service/Refill', $html);
     }
@@ -407,8 +408,7 @@ class CsrPrintReportTest extends TestCase
             'selectedRoomIds' => null,
         ])->render();
 
-        $this->assertStringContainsString('ADS W300 500 ml', $html);
-        $this->assertStringContainsString('Lobby', $html);
+        $this->assertMatchesRegularExpression('/<td>Lobby<\/td>/', $html);
         $this->assertStringContainsString('SBY-CSR/26-06/0003', $html);
     }
 
@@ -576,10 +576,8 @@ class CsrPrintReportTest extends TestCase
     public function test_room_basis_prints_room_then_alias_for_every_job_type_without_component(): void
     {
         foreach ([
-            'service_routine' => 'JKT-CSR/26-12/0001',
             'install' => 'JKT-IR/26-12/0001',
             'remove' => 'JKT-RV/26-12/0001',
-            'complain' => 'JKT-CP/26-12/0001',
             'change_rental' => 'JKT-CR/26-12/0001',
         ] as $type => $jobNumber) {
             $html = $this->renderJob($this->jobWithBomRental($type, 'room', 'rental'), $jobNumber);
@@ -606,7 +604,7 @@ class CsrPrintReportTest extends TestCase
 
     public function test_rental_basis_prints_real_rental_name_not_alias_or_component(): void
     {
-        foreach (['service_first' => 'JKT-CSR/26-12/0002', 'install' => 'JKT-IR/26-12/0002'] as $type => $jobNumber) {
+        foreach (['install' => 'JKT-IR/26-12/0002'] as $type => $jobNumber) {
             // Basis kontrak (rental) menang atas basis SQ (room).
             $html = $this->renderJob($this->jobWithBomRental($type, 'rental', 'room'), $jobNumber);
 
@@ -623,7 +621,7 @@ class CsrPrintReportTest extends TestCase
 
     public function test_empty_contract_basis_falls_back_to_quotation_basis(): void
     {
-        $html = $this->renderJob($this->jobWithBomRental('service_routine', '', 'room'), 'JKT-CSR/26-12/0003');
+        $html = $this->renderJob($this->jobWithBomRental('install', '', 'room'), 'JKT-IR/26-12/0003');
 
         $this->assertStringContainsString('<td>Aroma Delivery Sys Svc</td>', $html);
         $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html);
@@ -632,14 +630,42 @@ class CsrPrintReportTest extends TestCase
     /** Topan 17 Des 23.38 (MARS-CSR/26-12/0007): JA dari kontrak tanpa SQ; basis room ada di SQ kontrak. */
     public function test_job_advice_without_quotation_uses_contract_quotation_basis(): void
     {
-        $job = $this->jobWithBomRental('service_routine', null, null);
+        $job = $this->jobWithBomRental('install', null, null);
         $job->jobAdvice->quotation = null;
         $job->jobAdvice->contract->quotation = (object) ['price_basis' => 'room'];
-        $html = $this->renderJob($job, 'MARS-CSR/26-12/0007');
+        $html = $this->renderJob($job, 'MARS-IR/26-12/0007');
 
         $this->assertStringContainsString('<td>Aroma Delivery Sys Svc</td>', $html);
         $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html);
         $this->assertStringNotContainsString('>Qty<', $html);
+    }
+
+    /** Pak Dicky 24 Des 2026 14.04: CSR tanpa kolom rental; satu ruangan 2 rental = satu baris. */
+    public function test_customer_service_report_hides_rental_and_merges_same_room(): void
+    {
+        foreach (['service', 'service_first', 'service_routine', 'complain'] as $type) {
+            foreach (['room' => 1, 'rental' => 6] as $basis => $qty) {
+                $job = $this->jobWithBomRental($type, $basis, null);
+                $room = $job->jobScheduleRooms->first();
+                $first = $room->jobAdviceRoom;
+                $second = clone $first;
+                $second->id = 502;
+                $second->contractRental = (object) ['rental_alias' => 'Alias Kedua'];
+                $room->rentals = collect([(object) ['jobAdviceRoom' => $first], (object) ['jobAdviceRoom' => $second]]);
+
+                $html = $this->renderJob($job, 'JKT-CSR/26-12/0009');
+
+                $this->assertStringContainsString('CUSTOMER SERVICE REPORT', $html);
+                $this->assertStringNotContainsString('>Rental<', $html);
+                foreach (['ADS 005 1Bln 1x 100ml', 'Aroma Delivery Sys Svc', 'Alias Kedua'] as $rental) {
+                    $this->assertStringNotContainsString($rental, $html);
+                }
+                $this->assertSame(1, substr_count($html, '<td>Ruang Rapat</td>'), "$type $basis");
+                if ($basis === 'rental') {
+                    $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td[^>]*>\s*'.$qty.'\s*</', $html);
+                }
+            }
+        }
     }
 
     public function test_invoice_csr_attachment_prints_room_then_rental_label(): void
@@ -677,9 +703,11 @@ class CsrPrintReportTest extends TestCase
         $room->contractRental = (object) ['rental_alias' => null];
         $room->rentalProduct->alias = 'ADS Svc Master';
 
-        $html = $this->renderJob($job, 'JKT-CSR/26-12/0006');
+        $job->type = 'install';
+        $html = $this->renderJob($job, 'JKT-IR/26-12/0006');
         $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>ADS Svc Master<\/td>/', $html);
         $this->assertStringNotContainsString('ADS 005 1Bln 1x 100ml', $html);
+        $job->type = 'service_routine';
 
         $html = view('operational.job-schedules.pdf-csr-invoice', [
             'groupedJobs' => collect(['JKT-CSR/26-12/0006' => collect([$job])]),
@@ -688,7 +716,7 @@ class CsrPrintReportTest extends TestCase
         $this->assertMatchesRegularExpression('/Ruang Rapat<\/td>\s*<td>ADS Svc Master<\/td>/', $html);
 
         // Basis rental tetap nama asli walau master punya alias.
-        $job = $this->jobWithBomRental('service_routine', 'rental', null);
+        $job = $this->jobWithBomRental('install', 'rental', null);
         $job->jobScheduleRooms->first()->jobAdviceRoom->rentalProduct->alias = 'ADS Svc Master';
         $this->assertStringNotContainsString('ADS Svc Master', $this->renderJob($job, 'JKT-CSR/26-12/0007'));
     }
