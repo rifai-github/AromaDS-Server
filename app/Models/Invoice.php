@@ -5,12 +5,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Traits\HasDownPayment;
 use App\Traits\HasComprehensiveAuditTrail;
 use Illuminate\Support\Facades\Schema;
 
 class Invoice extends Model
 {
-    use HasFactory, SoftDeletes, HasComprehensiveAuditTrail;
+    use HasFactory, SoftDeletes, HasComprehensiveAuditTrail, HasDownPayment;
 
     const STATUS_DRAFT = 'draft';
     const STATUS_APPROVED = 'approved';

@@ -33,6 +33,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Tanggal mulai invoice CI pemotong DP (fitur DP, 24 Des 2026)
+    |--------------------------------------------------------------------------
+    |
+    | Kontrak DP (Before Service): service dengan BA sebelum tanggal ini sudah ditagih / dipotong
+    | di Catalyst, jadi tidak dibuatkan invoice CI. Invoice DP lanjutan dari saldo awal Catalyst
+    | juga hanya terbit otomatis untuk periode yang dimulai sejak tanggal ini.
+    |
+    */
+
+    'dp_start_date' => env('DP_START_DATE', '2027-01-01'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Masa berlaku link tanda tangan digital kontrak (hari)
     |--------------------------------------------------------------------------
     |

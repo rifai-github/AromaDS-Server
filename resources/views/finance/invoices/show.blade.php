@@ -207,6 +207,11 @@
                             </h3>
                             <div class="text-center mt-1">
                                 <span class="badge bg-light text-dark">{{ $invoice->status_text }}</span>
+                                @if($invoice->isDownPaymentInvoice())
+                                    <span class="badge bg-info text-dark">Invoice DP</span>
+                                @elseif($invoice->isDpServiceInvoice())
+                                    <span class="badge bg-secondary">Invoice CI (potong DP)</span>
+                                @endif
                             </div>
                         </div>
                         <div>
@@ -215,7 +220,8 @@
                                     $documentBlockReason = $invoice->documentBlockReason();
                                 @endphp
                                 <button type="button" id="btnHeaderSave" class="btn btn-info btn-sm text-white"><i class="fas fa-save me-1"></i> SAVE</button>
-                                <button type="button" id="btnHeaderReceipt" class="btn btn-info btn-sm text-white" {{ $documentBlockReason ? 'disabled' : '' }} title="{{ $documentBlockReason }}"><i class="fas fa-receipt me-1"></i> T. TERIMA</button>
+                                @php $dpCoveredReason = $invoice->dpCoveredBlockReason(); @endphp
+                                <button type="button" id="btnHeaderReceipt" class="btn btn-info btn-sm text-white" {{ $documentBlockReason || $dpCoveredReason ? 'disabled' : '' }} title="{{ $documentBlockReason ?: $dpCoveredReason }}"><i class="fas fa-receipt me-1"></i> T. TERIMA</button>
                                 @if($invoice->hasValidCoreTaxFaktur())
                                     {{-- Habitat 9 Des 2026 15.25: FP tak bisa dibatalkan bila sudah ada pembayaran. --}}
                                     <button type="button" id="btnCancelFaktur" class="btn btn-warning btn-sm" {{ $invoice->hasPayment() ? 'disabled' : '' }} title="{{ $invoice->hasPayment() ? 'Invoice sudah ada pembayaran' : '' }}"><i class="fas fa-times-circle me-1"></i> CANCEL FP</button>
@@ -237,7 +243,7 @@
                                     <button type="button" id="btnUnapprove" class="btn btn-outline-light btn-sm" {{ $unapproveBlockReason ? 'disabled' : '' }} title="{{ $unapproveBlockReason ?: 'Kembalikan ke Draft agar bisa diedit' }}"><i class="fas fa-undo me-1"></i> UNAPPROVE</button>
                                 @endif
                                 @if(! in_array($invoice->invoice_status, ['draft', 'paid', 'cancelled'], true))
-                                    <button type="button" id="btnMarkPaid" class="btn btn-success btn-sm" title="Tandai invoice sudah dibayar (memicu komisi otomatis)"><i class="fas fa-money-check-alt me-1"></i> MARK AS PAID</button>
+                                    <button type="button" id="btnMarkPaid" class="btn btn-success btn-sm" {{ $dpCoveredReason ? 'disabled' : '' }} title="{{ $dpCoveredReason ?: 'Tandai invoice sudah dibayar (memicu komisi otomatis)' }}"><i class="fas fa-money-check-alt me-1"></i> MARK AS PAID</button>
                                 @endif
                             </div>
                         </div>
@@ -485,10 +491,49 @@
                                         <div class="invoice-field-label">Paid Amount</div>
                                         <div class="invoice-field-value text-success">{{ currency_symbol() }} {{ number_format((float) $invoice->total_paid, 0, ',', '.') }}</div>
                                     </div>
+                                    @if($invoice->isDpServiceInvoice())
+                                        <div class="invoice-field">
+                                            <div class="invoice-field-label">Potongan DP</div>
+                                            <div class="invoice-field-value">
+                                                {{ currency_symbol() }} {{ number_format((float) $invoice->dp_applied, 0, ',', '.') }}
+                                                @foreach($invoice->dpAllocations as $allocation)
+                                                    <small class="d-block text-muted">
+                                                        @if($allocation->dpInvoice)
+                                                            <a href="{{ route('finance.invoices.show', $allocation->dpInvoice) }}">{{ $allocation->dpNumber() }}</a>
+                                                        @else
+                                                            {{ $allocation->dpNumber() }} (saldo awal Catalyst)
+                                                        @endif
+                                                        : {{ number_format((float) $allocation->amount, 0, ',', '.') }}
+                                                    </small>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                    @elseif($invoice->isDownPaymentInvoice() && $invoice->invoice_status !== 'cancelled')
+                                        @php
+                                            $dpBase = max((float) $invoice->subtotal - (float) $invoice->discount_amount, 0);
+                                            $dpUsed = (float) $invoice->dpUsages->sum('base_amount');
+                                        @endphp
+                                        <div class="invoice-field">
+                                            <div class="invoice-field-label">DP terpakai (sebelum PPN)</div>
+                                            <div class="invoice-field-value">
+                                                {{ currency_symbol() }} {{ number_format($dpUsed, 0, ',', '.') }}
+                                                @foreach($invoice->dpUsages as $usage)
+                                                    <small class="d-block text-muted">
+                                                        <a href="{{ route('finance.invoices.show', $usage->ciInvoice) }}">{{ $usage->ciInvoice->invoice_number }}</a>
+                                                        ({{ $usage->ciInvoice->period_invoice }}): {{ number_format((float) $usage->base_amount, 0, ',', '.') }}
+                                                    </small>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                        <div class="invoice-field">
+                                            <div class="invoice-field-label">Sisa DP (sebelum PPN)</div>
+                                            <div class="invoice-field-value fw-bold">{{ currency_symbol() }} {{ number_format(max($dpBase - $dpUsed, 0), 0, ',', '.') }}</div>
+                                        </div>
+                                    @endif
                                     <div class="invoice-field">
                                         <div class="invoice-field-label">Outstanding</div>
                                         @php
-                                            $outstanding = $invoice->outstanding > 0 ? $invoice->outstanding : ($invoice->total_amount - $invoice->total_paid);
+                                            $outstanding = $invoice->outstanding > 0 ? $invoice->outstanding : ($invoice->total_amount - $invoice->total_paid - $invoice->dp_applied);
                                             // Ensure no negative outstanding if paid > total (shouldn't happen but safe to handle)
                                             $outstanding = max(0, $outstanding);
                                         @endphp

@@ -30,12 +30,13 @@ class AccurateInvoiceSyncService
 
     /**
      * Queue an invoice for sending. Returns null when the integration is off,
-     * the invoice still waits for its faktur pajak, or it is outside the
-     * cut-off date (unless $manual).
+     * the invoice still waits for its faktur pajak, it is a CI that cuts a DP
+     * (the DP itself is already in Accurate), or it is outside the cut-off
+     * date (unless $manual).
      */
     public function enqueue(Invoice $invoice, ?int $userId = null, bool $manual = false): ?AccurateInvoiceSync
     {
-        if (! self::pushActive() || ! Schema::hasTable('accurate_invoice_syncs') || self::waitingForFaktur($invoice)) {
+        if (! self::pushActive() || ! Schema::hasTable('accurate_invoice_syncs') || self::waitingForFaktur($invoice) || $invoice->isDpServiceInvoice()) {
             return null;
         }
 
@@ -172,6 +173,12 @@ class AccurateInvoiceSyncService
 
         if ($invoice->invoice_status === Invoice::STATUS_DRAFT) {
             $sync->update(['status' => AccurateInvoiceSync::STATUS_SKIPPED, 'last_error' => 'Invoice kembali ke Draft; tidak dikirim.', 'next_attempt_at' => null]);
+
+            return 'skipped';
+        }
+
+        if ($invoice->isDpServiceInvoice()) {
+            $sync->update(['status' => AccurateInvoiceSync::STATUS_SKIPPED, 'last_error' => 'Invoice CI pemotong DP tidak dikirim ke Accurate.', 'next_attempt_at' => null]);
 
             return 'skipped';
         }

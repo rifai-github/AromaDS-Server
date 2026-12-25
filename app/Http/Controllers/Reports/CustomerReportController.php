@@ -192,8 +192,10 @@ class CustomerReportController extends Controller
             $approvedQuotations = $customer->quotations->where('status', 'approved')->sum('total_amount');
             $totalContracts = $customer->contracts->sum('contract_value');
             $activeContracts = $customer->contracts->where('status', 'active')->sum('contract_value');
-            $totalInvoices = $customer->invoices->sum('total_amount');
-            $paidInvoices = $customer->invoices->where('status', 'paid')->sum('total_amount');
+            // Invoice CI hanya dihitung sisanya; nilai yang dipotong sudah ada di invoice DP.
+            $netInvoiceAmount = fn ($invoice) => (float) $invoice->total_amount - (float) $invoice->dp_applied;
+            $totalInvoices = $customer->invoices->sum($netInvoiceAmount);
+            $paidInvoices = $customer->invoices->where('status', 'paid')->sum($netInvoiceAmount);
             $totalPayments = $customer->payments->sum('amount');
 
             return [

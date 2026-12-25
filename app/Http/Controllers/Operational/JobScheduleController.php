@@ -13593,7 +13593,10 @@ class JobScheduleController extends Controller
                 
                 // Use monthly interval logic consistent with hasActiveInvoice
                 $diffInMonths = $startDate->diffInMonths($scheduleDate);
-                $periodName = "Period " . ($diffInMonths + 1);
+                // Kontrak DP: lampiran BA milik invoice CI bulan itu, bukan invoice DP.
+                $periodName = $contract->usesDownPayment()
+                    ? 'Bulan ' . ((int) $diffInMonths + 1)
+                    : "Period " . ($diffInMonths + 1);
 
                 $invoice = \App\Models\Invoice::where('contract_number', $contractNumber)
                     ->where('period_invoice', $periodName)

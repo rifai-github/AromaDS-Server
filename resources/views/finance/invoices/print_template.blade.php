@@ -493,7 +493,7 @@
 /* ===== Periode: "N dari Total (range start - end)" (UAT 24 Nov 2026) ===== */
 // Training 9 Des 2026 15.13: di print tanpa kata "range", mis. "1 dari 4 (2 December 2026 - 1 January 2027)".
 $periodeText = trim(preg_replace('/\brange\s+/', '', $invoice->periodRangeText()));
-$periodeText = $periodeText !== '' ? $periodeText : '-';
+$periodeText = ($periodeText !== '' ? $periodeText : '-').($invoice->isDownPaymentInvoice() ? ' - Down Payment' : '');
 
 /* ===== Terbilang (spell amount in Indonesian) ===== */
 $terbilang = function ($number) use (&$terbilang) {
@@ -534,7 +534,8 @@ $terbilang = function ($number) use (&$terbilang) {
     }
     return trim($terbilang(intdiv($number, 1000000000000)) . ' triliun ' . $terbilang($number % 1000000000000));
 };
-$terbilangText = strtoupper(trim(preg_replace('/\s+/', ' ', $terbilang($invoice->grand_total)))) . '  '.\App\Support\AppCurrency::word();
+// Invoice CI: yang ditagih hanya sisa setelah potongan DP.
+$terbilangText = strtoupper(trim(preg_replace('/\s+/', ' ', $terbilang($invoice->payableAmount()))) ?: 'nol') . '  '.\App\Support\AppCurrency::word();
 
 /* ===== Logo (base64) ===== */
 $logoPath = public_path('images/logo.png');
@@ -619,7 +620,7 @@ if (file_exists($sealPath)) {
         $buildingGroupCount = $rentalGroups->filter(fn ($g, $name) => trim((string) $name) !== '')->count();
         $itemRowCount = $billingLines->count()
             + $invoice->invoiceDetails->filter(fn ($i) => !in_array($i->description, $displayedRentalNames) && $i->description)->count();
-        $extraTotalsRowCount = ($invoice->discount_amount > 0 ? 1 : 0) + ($showTaxRow ? 1 : 0);
+        $extraTotalsRowCount = ($invoice->discount_amount > 0 ? 1 : 0) + ($showTaxRow ? 1 : 0) + ((float) $invoice->dp_applied > 0 ? 3 : 0);
         $estimatedContentHeight = 215 // letterhead + bill-to/meta block
             + 40 // items table header
             + ($buildingGroupCount * 28)
@@ -820,6 +821,21 @@ if (file_exists($sealPath)) {
                     <td class="t-sep">:</td>
                     <td class="t-value">{{ number_format($invoice->grand_total, 0) }}</td>
                 </tr>
+                @if ((float) $invoice->dp_applied > 0)
+                    <tr>
+                        <td class="t-label">DOWN PAYMENT</td>
+                        <td class="t-sep">:</td>
+                        <td class="t-value">-{{ number_format((float) $invoice->dp_applied, 0) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="t-label">SISA TAGIHAN</td>
+                        <td class="t-sep">:</td>
+                        <td class="t-value">{{ number_format($invoice->payableAmount(), 0) }}</td>
+                    </tr>
+                    <tr>
+                        <td colspan="3" class="t-label" style="font-weight: normal;">DP: {{ $invoice->dpAllocations->map->dpNumber()->implode(', ') }}</td>
+                    </tr>
+                @endif
             </table>
         </td>
     </table>

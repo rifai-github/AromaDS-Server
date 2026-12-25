@@ -6,6 +6,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Aturan grace period (jawaban klien 24 Nov 2026, spec Halaman Report):
@@ -105,6 +106,8 @@ class GracePeriodService
             ->whereNotNull('i.contract_id')
             ->whereNotIn('i.status', self::CLOSED_STATUSES)
             ->whereNotIn('i.invoice_status', self::CLOSED_STATUSES)
+            // Invoice CI yang tertutup penuh DP tidak punya tagihan.
+            ->when(Schema::hasColumn('invoices', 'dp_applied'), fn ($query) => $query->whereRaw('(i.dp_applied = 0 OR i.grand_total > i.dp_applied)'))
             ->where(function ($query) {
                 $query->whereIn('i.status', self::ISSUED_STATUSES)
                     ->orWhereIn('i.invoice_status', self::ISSUED_STATUSES);

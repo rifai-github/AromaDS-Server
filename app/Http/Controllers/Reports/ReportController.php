@@ -218,13 +218,13 @@ class ReportController extends Controller
         $data = [
             'invoices' => [
                 'total' => Invoice::whereBetween('invoice_date', [$dateFrom, $dateTo])->count(),
-                'total_amount' => Invoice::whereBetween('invoice_date', [$dateFrom, $dateTo])->sum('total_amount'),
+                'total_amount' => Invoice::whereBetween('invoice_date', [$dateFrom, $dateTo])->sum(Invoice::netOfDpColumn('total_amount')),
                 'by_status' => Invoice::whereBetween('invoice_date', [$dateFrom, $dateTo])
-                    ->selectRaw('status, count(*) as count, sum(total_amount) as amount')
+                    ->selectRaw('status, count(*) as count, sum(total_amount - dp_applied) as amount')
                     ->groupBy('status')
                     ->get(),
                 'monthly_trend' => Invoice::whereBetween('invoice_date', [$dateFrom, $dateTo])
-                    ->selectRaw('MONTH(invoice_date) as month, count(*) as count, sum(total_amount) as amount')
+                    ->selectRaw('MONTH(invoice_date) as month, count(*) as count, sum(total_amount - dp_applied) as amount')
                     ->groupBy('month')
                     ->get()
             ],

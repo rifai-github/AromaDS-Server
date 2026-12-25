@@ -502,16 +502,18 @@ class FinancialReportController extends Controller
                 ->groupBy('status')
                 ->pluck('total', 'status');
 
+            $netAmount = Invoice::netOfDpColumn('total_amount');
+
             return [
                 'total' => (int) $statusCounts->sum(),
                 'paid' => (int) ($statusCounts['paid'] ?? 0),
                 'unpaid' => (int) ($statusCounts['unpaid'] ?? 0),
                 'overdue' => (int) ($statusCounts['overdue'] ?? 0),
-                'total_amount' => (float) Invoice::sum('total_amount'),
-                'paid_amount' => (float) Invoice::where('status', 'paid')->sum('total_amount'),
-                'unpaid_amount' => (float) Invoice::where('status', 'unpaid')->sum('total_amount'),
-                'overdue_amount' => (float) Invoice::where('status', 'overdue')->sum('total_amount'),
-                'average_amount' => (float) Invoice::avg('total_amount'),
+                'total_amount' => (float) Invoice::sum($netAmount),
+                'paid_amount' => (float) Invoice::where('status', 'paid')->sum($netAmount),
+                'unpaid_amount' => (float) Invoice::where('status', 'unpaid')->sum($netAmount),
+                'overdue_amount' => (float) Invoice::where('status', 'overdue')->sum($netAmount),
+                'average_amount' => (float) Invoice::avg($netAmount),
             ];
         });
     }

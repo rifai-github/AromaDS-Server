@@ -9,6 +9,7 @@ use App\Models\JobSchedule;
 use App\Models\TaxSetting;
 use App\Models\User;
 use App\Services\DocumentNumberService;
+use App\Traits\HasDownPayment;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\Schema;
 
 class Invoice extends Model
 {
-    use AutoFilterable, HasFactory, SoftDeletes;
+    use AutoFilterable, HasFactory, SoftDeletes, HasDownPayment;
 
     protected $fillable = [
         'invoice_number',
@@ -708,7 +709,7 @@ class Invoice extends Model
         }
 
         try {
-            $periods = collect(app(\App\Services\Finance\InvoiceGenerationService::class)->getRentalPeriodsForContract($contract->id, false))->values();
+            $periods = collect($this->periodGenerator()->getRentalPeriodsForContract($contract->id, false))->values();
         } catch (\Throwable) {
             return null;
         }
@@ -1056,7 +1057,8 @@ class Invoice extends Model
      */
     public function requiresFakturPajak(): bool
     {
-        return (bool) $this->tax_obligation || (float) $this->tax_amount > 0;
+        // Fakturnya sudah dibuat di invoice DP; invoice CI tidak diexport pajak (Pak Hengky 24 Des 2026).
+        return ! $this->isDpServiceInvoice() && ((bool) $this->tax_obligation || (float) $this->tax_amount > 0);
     }
 
     /**

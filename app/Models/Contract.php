@@ -1772,6 +1772,17 @@ class Contract extends Model
     }
 
     /**
+     * Kontrak DP: ditagih di muka per periode TOP (invoice DP), lalu dipotong invoice CI bulanan.
+     * Asumsi 24 Des 2026 (belum dijawab klien): semua kontrak Before Service adalah kontrak DP.
+     */
+    public function usesDownPayment(): bool
+    {
+        $method = $this->quotation?->payment_method ?? $this->quotation?->billing_methods ?? '';
+
+        return str_contains(strtolower((string) $method), 'before');
+    }
+
+    /**
      * Get numeric TOP interval in months from term_of_payment string
      * Standard formats: "1 bulan", "2 bulan", "3 bulan", "Bulan", "Monthly"
      * Default returns 1 if not found or "Cash"

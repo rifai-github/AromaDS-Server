@@ -15,6 +15,8 @@ class ReportRegistry
         AgreementSignReport::class,
         RentalServiceReport::class,
         GenerateInvoiceReport::class,
+        // Pak Hengky 24 Des 2026: sisa DP cukup terlihat di report.
+        DownPaymentReport::class,
         // Klien 24 Nov 2026 (implementasi): SQ yang aroma ruangannya masih kosong.
         SqAromaEmptyReport::class,
         // WA Pak Hengky 6 Des 2026: benchmark harian implementasi (sejak 29 Nov 2026 17:00).

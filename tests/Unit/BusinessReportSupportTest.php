@@ -101,12 +101,12 @@ class BusinessReportSupportTest extends TestCase
         }
     }
 
-    public function test_registry_has_the_six_reports_with_unique_keys(): void
+    public function test_registry_lists_every_report_in_menu_order(): void
     {
         $keys = array_map(fn (BusinessReport $report) => $report->key(), ReportRegistry::all());
 
         $this->assertSame([
-            'contract-list', 'suspend', 'lock-service', 'agreement-sign', 'rental-service', 'generate-invoice', 'sq-aroma-empty',
+            'contract-list', 'suspend', 'lock-service', 'agreement-sign', 'rental-service', 'generate-invoice', 'sisa-dp', 'sq-aroma-empty',
             // WA Pak Hengky 6 Des 2026: benchmark harian implementasi.
             'benchmark-approval-marketing', 'benchmark-jadwal-teknisi', 'benchmark-ba-teknisi', 'benchmark-approval-invoice',
             // WA Pak Hengky 7 Des 2026: format Report Pipeline.

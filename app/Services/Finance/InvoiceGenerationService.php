@@ -5,6 +5,7 @@ namespace App\Services\Finance;
 use App\Models\Building;
 use App\Models\Contract;
 use App\Models\ContractFile;
+use App\Models\Finance\ContractDpOpening;
 use App\Models\Finance\BillingGroup;
 use App\Models\Invoice;
 use App\Models\InvoiceFile;
@@ -19,7 +20,7 @@ use Illuminate\Support\Facades\Schema;
 
 class InvoiceGenerationService
 {
-    private const BILLABLE_COMPLETED_STATUSES = ['completed', 'done_job', 'dpf'];
+    protected const BILLABLE_COMPLETED_STATUSES = ['completed', 'done_job', 'dpf'];
 
     private const NON_BILLABLE_JOB_STATUSES = ['cancelled', 'suspend', 'meninggalkan_lokasi', 'undone'];
 
@@ -66,6 +67,15 @@ class InvoiceGenerationService
 
             $periodNumber = $this->parsePeriodNumber($rentalPeriod);
             $activeBillingGroups = $contract->billingGroups->where('is_active', true)->values();
+
+            if ($dpNumber = $this->openingDpNumber($contract, $periodNumber)) {
+                DB::rollBack();
+
+                return [
+                    'success' => false,
+                    'message' => "Invoice DP {$rentalPeriod} sudah ada di saldo awal Catalyst ({$dpNumber}).",
+                ];
+            }
 
             if ($this->isRenewalContractWithoutBillingGroup($contract, $activeBillingGroups)) {
                 DB::rollBack();
@@ -270,7 +280,7 @@ class InvoiceGenerationService
         return $query->first();
     }
 
-    private function getInvoiceTiming(Contract $contract): string
+    protected function getInvoiceTiming(Contract $contract): string
     {
         $paymentMethod = strtolower(trim((string) (
             $contract->quotation?->payment_method
@@ -287,6 +297,18 @@ class InvoiceGenerationService
         }
 
         return 'legacy_all_jobs';
+    }
+
+    /** Nomor DP Catalyst (saldo awal) yang sudah menagih periode ini, supaya tidak ditagih dua kali. */
+    protected function openingDpNumber(Contract $contract, ?int $periodNumber): ?string
+    {
+        if (! $periodNumber || ! $contract->usesDownPayment()) {
+            return null;
+        }
+
+        return ContractDpOpening::where('contract_id', $contract->id)
+            ->where('period_number', $periodNumber)
+            ->value('dp_number');
     }
 
     private function getInvoiceTriggerJobTypes(Contract $contract): ?array
@@ -319,7 +341,7 @@ class InvoiceGenerationService
      * through the job's jobAdvice.contract relation for every candidate job). Keep the two
      * formulas in sync if either changes.
      */
-    private function computeInvoicePeriodForJob(JobSchedule $job, Contract $contract): ?int
+    protected function computeInvoicePeriodForJob(JobSchedule $job, Contract $contract): ?int
     {
         if (! in_array($this->normalizeJobType($job->type), self::RECURRING_INVOICE_JOB_TYPES, true)) {
             return null;
@@ -329,7 +351,7 @@ class InvoiceGenerationService
             return null;
         }
 
-        $topInterval = max(1, (int) ($contract->top_interval_months ?? 1));
+        $topInterval = $this->billingIntervalMonths($contract);
         $freqTimes = is_numeric($job->service_frequency) ? max(1, (int) $job->service_frequency) : 1;
 
         // Klien 27 Nov 2026 ("bedakan periode service dengan periode invoice"): rental yang
@@ -344,6 +366,12 @@ class InvoiceGenerationService
         $divisor = max(1, $freqTimes * $topInterval);
 
         return (int) ceil(((int) $job->period) / $divisor);
+    }
+
+    /** Panjang satu periode invoice dalam bulan (TOP); invoice CI kontrak DP memakai 1 bulan. */
+    protected function billingIntervalMonths(Contract $contract): int
+    {
+        return max(1, (int) ($contract->top_interval_months ?? 1));
     }
 
     /** @var array<int, int> job_schedule_id => interval bulan service */
@@ -467,7 +495,7 @@ class InvoiceGenerationService
             ->orderBy('id');
     }
 
-    private function getInvoiceTriggerJobsInPeriod(Contract $contract, Carbon $periodStart, Carbon $periodEnd, ?int $periodNumber = null, bool $includeLeftLocation = false): \Illuminate\Support\Collection
+    protected function getInvoiceTriggerJobsInPeriod(Contract $contract, Carbon $periodStart, Carbon $periodEnd, ?int $periodNumber = null, bool $includeLeftLocation = false): \Illuminate\Support\Collection
     {
         $candidates = $this->getCandidateInvoiceJobsQuery($contract, $periodStart, $periodEnd, $periodNumber, $includeLeftLocation)->get();
 
@@ -801,13 +829,15 @@ class InvoiceGenerationService
      * back to $contract->billingGroup (latest), which is the original single-invoice
      * behavior — unchanged for contracts with zero or one billing group.
      */
-    private function createInvoiceForRentalPeriod(Contract $contract, string $rentalPeriod, Carbon $periodStart, Carbon $periodEnd, ?BillingGroup $billingGroupOverride = null, ?Carbon $invoiceDateOverride = null, ?string $internalNote = null): Invoice
+    protected function createInvoiceForRentalPeriod(Contract $contract, string $rentalPeriod, Carbon $periodStart, Carbon $periodEnd, ?BillingGroup $billingGroupOverride = null, ?Carbon $invoiceDateOverride = null, ?string $internalNote = null): Invoice
     {
         $billingGroup = $billingGroupOverride ?? $contract->billingGroup;
         $invoiceNumber = $this->documentNumberService->generateInvoiceNumber($billingGroup, $contract->id);
 
         // Rule 46: TOP pertama manual (dari contract), selanjutnya mengikuti TOP terakhir
         $previousInvoice = Invoice::where('contract_number', $contract->contract_number)
+            // Invoice CI pemotong DP bukan acuan TOP.
+            ->when($contract->usesDownPayment(), fn ($query) => $query->where(fn ($q) => $q->whereNull('dp_type')->orWhere('dp_type', '!=', Invoice::DP_TYPE_SERVICE)))
             ->orderBy('id', 'desc')
             ->first();
 
@@ -832,7 +862,7 @@ class InvoiceGenerationService
 
         if ($previousInvoice) {
             // Smart TOP: follow last invoice's actual behavior
-            $paymentTerms = $previousInvoice->due_date->diffInDays($previousInvoice->invoice_date);
+            $paymentTerms = $previousInvoice->invoice_date->diffInDays($previousInvoice->due_date);
         }
 
         // Pull ba_date from the job that triggers invoice generation for this contract timing.
@@ -952,7 +982,7 @@ class InvoiceGenerationService
      *
      * @return array<int, array{job: JobSchedule, rental: array}>
      */
-    private function computeBillableRentalPairs(Contract $contract, Carbon $periodStart, Carbon $periodEnd, array $billedRentals = [], ?array $allowedContractRoomIds = null, ?int $periodNumber = null, array $billedJobRooms = []): array
+    protected function computeBillableRentalPairs(Contract $contract, Carbon $periodStart, Carbon $periodEnd, array $billedRentals = [], ?array $allowedContractRoomIds = null, ?int $periodNumber = null, array $billedJobRooms = []): array
     {
         $completedJobs = $this->getReadyInvoiceTriggerJobsInPeriod($contract, $periodStart, $periodEnd, $periodNumber);
         $pairs = [];
@@ -1757,7 +1787,7 @@ class InvoiceGenerationService
     /**
      * Create invoice detail for a job and rental
      */
-    private function createInvoiceDetail(Invoice $invoice, JobSchedule $jobSchedule, array $rental): void
+    protected function createInvoiceDetail(Invoice $invoice, JobSchedule $jobSchedule, array $rental): void
     {
         // NEW: We only create rental-specific detail to avoid duplication in printing.
         // invoiceRentalDetails represents the breakdown.
@@ -1908,7 +1938,7 @@ class InvoiceGenerationService
         $endDate = $contract->end_date;
         $periodCounter = 1;
         $periodType = $contract->invoice_period_type ?? 'contract_date';
-        $topIntervalMonths = max(1, (int) ($contract->top_interval_months ?? 1));
+        $topIntervalMonths = $this->billingIntervalMonths($contract);
 
         // Handle "contract_date" & "service" logic (iterate by TOP interval from Start Date)
         // Note: For "service", the period calculation is same as contract_date,
@@ -1963,7 +1993,7 @@ class InvoiceGenerationService
     /**
      * Get status of rental period
      */
-    private function getPeriodStatus(Contract $contract, Carbon $periodStart, Carbon $periodEnd, ?int $periodNumber = null): string
+    protected function getPeriodStatus(Contract $contract, Carbon $periodStart, Carbon $periodEnd, ?int $periodNumber = null): string
     {
         $totalJobs = $this->getTotalJobsCount($contract, $periodStart, $periodEnd, $periodNumber);
         $completedJobs = $this->getCompletedJobsCount($contract, $periodStart, $periodEnd, $periodNumber);
@@ -2060,6 +2090,10 @@ class InvoiceGenerationService
                 $periodStart = Carbon::parse($period['period_start']);
                 $periodEnd = Carbon::parse($period['period_end']);
 
+                if ($this->openingDpNumber($contract, $period['period_number'] ?? null)) {
+                    continue;
+                }
+
                 // Klien 27 Nov 2026: periode ke-2 dst mengikuti TOP penagihan (tanggal invoice
                 // sebelumnya + interval TOP), bukan jadwal service. Hanya bila periode
                 // sebelumnya sudah punya invoice di ERP; selain itu tetap logika lama.
@@ -2119,6 +2153,14 @@ class InvoiceGenerationService
         } catch (\Exception $e) {
             Log::error('Real-time Invoice Trigger Error: '.$e->getMessage());
         }
+
+        $this->attemptServiceInvoicesForContract($contractId);
+    }
+
+    /** Kontrak DP: selain invoice DP per TOP, terbitkan invoice CI bulanan yang memotong DP itu. */
+    protected function attemptServiceInvoicesForContract(int $contractId): void
+    {
+        app(DpServiceInvoiceGenerator::class)->attemptAutoInvoiceForContract($contractId);
     }
 
     /**
@@ -2222,7 +2264,7 @@ class InvoiceGenerationService
      * @return bool true bila periode ini diatur aturan TOP (ada invoice periode sebelumnya),
      *              false agar pemanggil memakai logika lama.
      */
-    private function attemptTopAnchoredPeriodInvoice(Contract $contract, \Illuminate\Support\Collection $activeBillingGroups, array $period, Carbon $periodStart, Carbon $periodEnd): bool
+    protected function attemptTopAnchoredPeriodInvoice(Contract $contract, \Illuminate\Support\Collection $activeBillingGroups, array $period, Carbon $periodStart, Carbon $periodEnd): bool
     {
         $timing = $this->getInvoiceTiming($contract);
         if (! in_array($timing, ['before_service', 'after_service'], true)) {
@@ -2258,11 +2300,16 @@ class InvoiceGenerationService
                 // invoice periode lebih awal) tapi periode sebelumnya masih menunggu tanggal TOP-nya.
                 // Periode ini ikut menunggu - dulu jatuh ke logika lama dan periode 3 terbit 15 Des
                 // sebelum periode 2.
+                $chained = false;
                 for ($earlier = $periodNumber - 2; $earlier >= 1; $earlier--) {
                     if ($this->periodInvoices($contract, 'Period '.$earlier, $bucket['billing_group'], $bucket['scoped'])->isNotEmpty()) {
-                        $anyAnchor = true;
+                        $anyAnchor = $chained = true;
                         break;
                     }
+                }
+
+                if (! $chained && $this->continueFromOpeningDp($contract, $period, $periodStart, $periodEnd, $bucket)) {
+                    $anyAnchor = true;
                 }
 
                 continue;
@@ -2307,6 +2354,74 @@ class InvoiceGenerationService
         return $anyAnchor;
     }
 
+    /**
+     * Kontrak DP yang periode sebelumnya ditagih di Catalyst (saldo awal): invoice DP periode ini
+     * terbit di awal periodenya, langsung dari rental kontrak, tidak menunggu job. Periode yang
+     * dimulai sebelum go-live tidak dibuat otomatis (masih urusan Catalyst).
+     *
+     * @return bool true bila kontrak punya saldo awal DP periode sebelumnya
+     */
+    private function continueFromOpeningDp(Contract $contract, array $period, Carbon $periodStart, Carbon $periodEnd, array $bucket): bool
+    {
+        $periodNumber = (int) $period['period_number'];
+        if (! $contract->usesDownPayment()
+            || ! ContractDpOpening::where('contract_id', $contract->id)->where('period_number', '<', $periodNumber)->exists()) {
+            return false;
+        }
+
+        if (! $contract->hold_invoice
+            && $periodStart->betweenIncluded(DownPaymentService::startDate(), now())
+            && $this->periodInvoices($contract, $period['rental_period'], $bucket['billing_group'], $bucket['scoped'])->isEmpty()) {
+            $this->createTopAnchoredInvoice(
+                $contract,
+                $period['rental_period'],
+                $periodStart,
+                $periodEnd,
+                $periodNumber,
+                $bucket,
+                collect(),
+                $periodStart->copy(),
+                $this->contractRentalLines($contract, $bucket['room_ids'], $periodStart)
+            );
+        }
+
+        return true;
+    }
+
+    /** Semua rental kontrak yang ruangannya tidak di-suspend, dibatasi $contractRoomIds bila diisi. */
+    private function contractRentalLines(Contract $contract, ?array $contractRoomIds, Carbon $invoiceDate): array
+    {
+        $contract->loadMissing(['contractRentals.masterRental', 'contractRooms.room.building']);
+        $suspensions = app(\App\Services\Operational\ContractRoomSuspensionService::class);
+        $lines = [];
+
+        foreach ($contract->contractRentals as $contractRental) {
+            $contractRoom = $contract->contractRooms->firstWhere('room_id', $contractRental->room_id);
+            if ($contractRoom
+                ? $suspensions->isContractRoomSuspended((int) $contractRoom->id, $invoiceDate->toDateString())
+                : $contractRental->room_id !== null) {
+                continue; // di-suspend, atau ruangannya sudah tidak ada di kontrak
+            }
+            if ($contractRoomIds !== null && ! in_array($contractRoom?->id, $contractRoomIds, true)) {
+                continue;
+            }
+
+            $lines[] = [
+                'master_rental_id' => (int) $contractRental->master_rental_id,
+                'building_name' => $contractRoom?->room?->building?->building_name ?? '',
+                'room_name' => $contractRoom?->room?->room_name ?? '',
+                'rental_name' => $contractRental->masterRental?->rental_name ?? 'Service',
+                'quantity' => $contractRental->quantity ?? 1,
+                'qty_free' => $contractRental->qty_free ?? 0,
+                'unit_price' => $contractRental->unit_price ?? 0,
+                'total_price' => $contractRental->total_price
+                    ?? (($contractRental->quantity ?? 1) * ($contractRental->unit_price ?? 0)),
+            ];
+        }
+
+        return $lines;
+    }
+
     private function periodInvoices(Contract $contract, string $rentalPeriod, ?BillingGroup $billingGroup, bool $scopeByBillingGroup): \Illuminate\Support\Collection
     {
         return Invoice::where(function ($query) use ($contract) {
@@ -2326,17 +2441,20 @@ class InvoiceGenerationService
             ->get();
     }
 
-    private function createTopAnchoredInvoice(Contract $contract, string $rentalPeriod, Carbon $periodStart, Carbon $periodEnd, int $periodNumber, array $bucket, \Illuminate\Support\Collection $previousInvoices, Carbon $invoiceDate): ?Invoice
+    private function createTopAnchoredInvoice(Contract $contract, string $rentalPeriod, Carbon $periodStart, Carbon $periodEnd, int $periodNumber, array $bucket, \Illuminate\Support\Collection $previousInvoices, Carbon $invoiceDate, ?array $lines = null): ?Invoice
     {
-        $jobPairs = $this->computeBillableRentalPairs($contract, $periodStart, $periodEnd, [], $bucket['room_ids'], $periodNumber);
+        // $lines diisi: baris sudah ditentukan pemanggil (DP lanjutan saldo awal), bukan dari job.
+        $jobPairs = $lines === null
+            ? $this->computeBillableRentalPairs($contract, $periodStart, $periodEnd, [], $bucket['room_ids'], $periodNumber)
+            : [];
         $billedKeys = array_map(fn ($pair) => $this->invoiceRentalBillingKey($pair['rental'], $this->invoiceBuildingNameForJob($pair['job'])), $jobPairs);
-        $carried = $this->carriedForwardRentalLines($contract, $previousInvoices, $billedKeys, $invoiceDate);
+        $carried = $lines ?? $this->carriedForwardRentalLines($contract, $previousInvoices, $billedKeys, $invoiceDate);
 
         if (empty($jobPairs) && empty($carried)) {
             return null;
         }
 
-        return DB::transaction(function () use ($contract, $rentalPeriod, $periodStart, $periodEnd, $periodNumber, $bucket, $jobPairs, $carried, $invoiceDate) {
+        return DB::transaction(function () use ($contract, $rentalPeriod, $periodStart, $periodEnd, $periodNumber, $bucket, $jobPairs, $carried, $invoiceDate, $lines) {
             $invoice = $this->createInvoiceForRentalPeriod(
                 $contract,
                 $rentalPeriod,
@@ -2344,7 +2462,9 @@ class InvoiceGenerationService
                 $periodEnd,
                 $bucket['billing_group'],
                 $invoiceDate,
-                "Tanggal mengikuti TOP penagihan (invoice periode sebelumnya + interval TOP)."
+                $lines === null
+                    ? 'Tanggal mengikuti TOP penagihan (invoice periode sebelumnya + interval TOP).'
+                    : 'DP lanjutan saldo awal Catalyst, terbit di awal periode.'
             );
 
             $jobIds = [];

@@ -149,6 +149,10 @@ class BankReceiptService
             $errors[] = "Invoice is cancelled";
         }
 
+        if ($reason = $invoice->dpCoveredBlockReason()) {
+            $errors[] = $reason;
+        }
+
         // Check if invoice has outstanding amount
         if ($invoice->outstanding <= 0) {
             $warnings[] = "Invoice has no outstanding amount";
@@ -338,14 +342,14 @@ class BankReceiptService
             }
 
             // Check if amounts match
-            if ($bankReceipt->amount != $invoice->grand_total) {
+            if ($bankReceipt->amount != $invoice->payableAmount()) {
                 throw new \Exception("Bank receipt amount does not match invoice amount");
             }
 
             // Update invoice status
             $invoice->update([
                 'invoice_status' => 'paid',
-                'total_paid' => $invoice->grand_total,
+                'total_paid' => $invoice->payableAmount(),
                 'outstanding' => 0,
                 'payment_date' => $bankReceipt->payment_date ?? now()
             ]);
