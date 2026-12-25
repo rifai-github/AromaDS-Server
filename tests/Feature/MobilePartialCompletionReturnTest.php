@@ -416,6 +416,7 @@ class MobilePartialCompletionReturnTest extends TestCase
     protected function tearDown(): void
     {
         foreach ([
+            'rental_details',
             'inventory_movements',
             'warehouse_products',
             'unit_on_walls',
@@ -1409,6 +1410,77 @@ class MobilePartialCompletionReturnTest extends TestCase
 
         $readyResult = $validateMethod->invoke($controller, JobSchedule::findOrFail(10));
         $this->assertTrue($readyResult['ok']);
+    }
+
+    /**
+     * Topan 24 Des 2026, MARS-CSR/27-01/0005: satu ruangan berisi ADS 108 (qty 2) dan W600. APK
+     * mencatat selesai per rental, jadi hanya rental yang belum selesai yang dipindah dan diretur.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('finishedRentalProvider')]
+    public function test_partial_completion_of_one_rental_leaves_the_finished_rental_behind(int $finished, int $pending, array $returned): void
+    {
+        $this->seedPartialCompletionScenario();
+        Schema::table('job_advice_rooms', fn (Blueprint $table) => $table->foreignId('rental_product_id')->nullable());
+        Schema::table('material_issue_items', fn (Blueprint $table) => $table->text('notes')->nullable());
+        Schema::create('rental_details', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('master_rental_id')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        DB::table('job_advices')->insert(['id' => 70]);
+        DB::table('job_advice_rooms')->insert([
+            ['id' => 80, 'job_advice_id' => 70, 'rental_product_id' => 108],
+            ['id' => 81, 'job_advice_id' => 70, 'rental_product_id' => 600],
+        ]);
+        DB::table('rental_details')->insert([
+            ['id' => 37, 'master_rental_id' => 108],
+            ['id' => 39, 'master_rental_id' => 108],
+            ['id' => 1026, 'master_rental_id' => 600],
+            ['id' => 1028, 'master_rental_id' => 600],
+        ]);
+        DB::table('job_schedules')->where('id', 10)->update(['type' => 'service', 'job_advice_id' => 70, 'status' => 'in_progress']);
+        DB::table('job_schedule_rooms')->insert([
+            ['id' => 60, 'job_schedule_id' => 10, 'job_advice_room_id' => 80, 'room_name' => 'GUDANG III', 'room_id' => 900, 'status' => $finished === 80 ? 'completed' : 'pending', 'notes' => null],
+            ['id' => 61, 'job_schedule_id' => 10, 'job_advice_room_id' => 81, 'room_name' => 'GUDANG III', 'room_id' => 900, 'status' => $finished === 81 ? 'completed' : 'pending', 'notes' => 'Mobile rental-level tracking'],
+        ]);
+        DB::table('job_schedule_room_rentals')->insert([
+            ['job_schedule_room_id' => 60, 'job_advice_room_id' => 80, 'is_primary' => true],
+            ['job_schedule_room_id' => 60, 'job_advice_room_id' => 81, 'is_primary' => false],
+            ['job_schedule_room_id' => 61, 'job_advice_room_id' => 81, 'is_primary' => false],
+        ]);
+
+        // [id, produk, qty, rental detail]: Cleaner (561) dan Amberwood 100 ml (20) dipakai kedua rental.
+        foreach ([[91, 561, 2, 37], [92, 20, 2, 39], [93, 561, 1, 1026], [94, 20, 1, 1028], [95, 23, 1, 1028]] as [$id, $product, $qty, $detail]) {
+            DB::table('material_issue_items')->insert([
+                'id' => $id, 'material_issue_id' => 30, 'job_assign_schedule_id' => 20, 'product_id' => $product,
+                'room_name' => 'GUDANG III', 'quantity' => $qty, 'notes' => "Room: GUDANG III, Rental: X, RentalDetailID: {$detail}, RoomID: 900",
+            ]);
+            DB::table('inventory_issuing_items')->insert([
+                'id' => $id, 'inventory_issuing_id' => 55, 'job_assign_schedule_id' => 20, 'product_id' => $product,
+                'room_name' => 'GUDANG III', 'quantity_requested' => $qty, 'quantity_issued' => $qty,
+            ]);
+        }
+
+        app(JobWebCompletionService::class)->handlePartialCompletion(JobSchedule::findOrFail(10), now(), 1);
+
+        $followUp = JobSchedule::where('internal_notes', 'like', 'Lanjutan dari Job BDG-IR/26-05/0002%')->sole();
+        $this->assertSame([$pending], $followUp->jobScheduleRooms()->with('rentals')->get()
+            ->flatMap(fn ($room) => $room->rentals->pluck('job_advice_room_id'))->all());
+        $this->assertSame('completed', DB::table('job_schedule_rooms')->where('job_schedule_id', 10)->where('job_advice_room_id', $finished)->value('status'));
+
+        foreach (['inventory_receiving_items' => 'master_product_id', 'material_return_items' => 'product_id'] as $table => $column) {
+            $this->assertEquals($returned, DB::table($table)->orderBy('id')->get()->map(fn ($row) => [(int) $row->{$column}, (int) $row->quantity])->all(), $table);
+        }
+    }
+
+    public static function finishedRentalProvider(): array
+    {
+        return [
+            'W600 selesai, ADS 108 belum' => [81, 80, [[561, 2], [20, 2]]],
+            'ADS 108 selesai, W600 belum' => [80, 81, [[561, 1], [20, 1], [23, 1]]],
+        ];
     }
 
     private function seedPartialCompletionScenario(): void

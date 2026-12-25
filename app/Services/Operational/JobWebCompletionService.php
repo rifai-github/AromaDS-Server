@@ -455,8 +455,9 @@ class JobWebCompletionService
             foreach ($roomsToMove as $room) {
                 $newJob = $this->findOrCreatePartialCompletionFollowUpJob($sourceJob, $room, $now, $userId);
                 $newRoom = $this->findOrCreatePartialCompletionFollowUpRoom($sourceJob, $newJob, $room, $userId);
-                $this->syncPartialCompletionRoomRentals($room, $newRoom);
-                $this->processPartialCompletionMaterialReturnItems($sourceJob, $room, $jobAssignScheduleIds, $returnContext, $userId);
+                $completedAdviceRoomIds = $this->completedRentalAdviceRoomIds($sourceJob, $room);
+                $this->syncPartialCompletionRoomRentals($room, $newRoom, $completedAdviceRoomIds);
+                $this->processPartialCompletionMaterialReturnItems($sourceJob, $room, $jobAssignScheduleIds, $returnContext, $userId, $completedAdviceRoomIds);
 
                 $room->update([
                     'status' => JobScheduleRoom::STATUS_CANCELLED,
@@ -723,10 +724,33 @@ class JobWebCompletionService
         );
     }
 
-    private function syncPartialCompletionRoomRentals($sourceRoom, $targetRoom): void
+    /**
+     * Rental lain di ruangan yang sama yang sudah selesai pada baris rental-nya sendiri (APK
+     * mencatat selesai per rental). Baris induk tetap memuat semua rental ruangan itu di pivot-nya,
+     * jadi rental yang selesai harus dikeluarkan dari yang dipindah ke job lanjutan
+     * (Topan 24 Des 2026, MARS-CSR/27-01/0005: W600 selesai, ADS 108 belum).
+     */
+    private function completedRentalAdviceRoomIds(JobSchedule $sourceJob, $room): array
+    {
+        $roomName = strtolower(trim((string) $room->room_name));
+
+        return $sourceJob->jobScheduleRooms
+            ->where('status', JobScheduleRoom::STATUS_COMPLETED)
+            ->filter(fn ($row) => strtolower(trim((string) $row->room_name)) === $roomName)
+            ->pluck('job_advice_room_id')
+            ->filter()
+            ->reject(fn ($id) => (int) $id === (int) $room->job_advice_room_id)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    private function syncPartialCompletionRoomRentals($sourceRoom, $targetRoom, array $completedAdviceRoomIds): void
     {
         $sourceRoom->loadMissing('rentals');
-        $rentals = $sourceRoom->rentals;
+        $rentals = $sourceRoom->rentals
+            ->reject(fn ($rental) => in_array((int) $rental->job_advice_room_id, $completedAdviceRoomIds, true));
 
         if ($rentals->isEmpty() && $sourceRoom->job_advice_room_id) {
             $rentals = collect([(object) [
@@ -762,7 +786,35 @@ class JobWebCompletionService
             ->all();
     }
 
-    private function processPartialCompletionMaterialReturnItems(JobSchedule $job, $room, $jobAssignScheduleIds, array $returnContext, ?int $userId): void
+    /**
+     * Baris material milik rental yang sudah selesai: materialnya sudah terpakai, tidak diretur.
+     * Baris tanpa rental yang bisa dikenali tetap diretur seperti sebelumnya.
+     * shortcut: rental yang sama persis dua kali di satu ruangan tidak bisa dibedakan dari catatan
+     * MI, jadi keduanya tetap diretur; perlu job_advice_room_id di material_issue_items bila terjadi.
+     */
+    private function materialIssueItemIdsOfCompletedRentals($room, $materialIssueItems, array $completedAdviceRoomIds): array
+    {
+        if ($completedAdviceRoomIds === []) {
+            return [];
+        }
+
+        $detailIds = $materialIssueItems
+            ->mapWithKeys(fn ($item) => [$item->id => preg_match('/RentalDetailID:\s*(\d+)/i', (string) $item->notes, $m) ? (int) $m[1] : null])
+            ->filter();
+        $rentalByDetailId = \App\Models\RentalDetail::withTrashed()
+            ->whereIn('id', $detailIds->unique()->values())
+            ->pluck('master_rental_id', 'id');
+        $pendingAdviceRoomIds = array_diff($this->getJobScheduleRoomAdviceRoomIds($room), $completedAdviceRoomIds);
+        $rentalIdsOf = fn (array $ids) => \App\Models\JobAdviceRoom::whereIn('id', $ids)->pluck('rental_product_id')->filter();
+        $completedRentalIds = $rentalIdsOf($completedAdviceRoomIds)->diff($rentalIdsOf($pendingAdviceRoomIds));
+
+        return $detailIds
+            ->filter(fn ($detailId) => $completedRentalIds->contains($rentalByDetailId[$detailId] ?? null))
+            ->keys()
+            ->all();
+    }
+
+    private function processPartialCompletionMaterialReturnItems(JobSchedule $job, $room, $jobAssignScheduleIds, array $returnContext, ?int $userId, array $completedAdviceRoomIds = []): void
     {
         $materialReturn = $returnContext['material_return'];
         $inventoryReceiving = $returnContext['inventory_receiving'];
@@ -784,19 +836,27 @@ class JobWebCompletionService
                 ->get();
         }
 
+        $usedItemIds = $this->materialIssueItemIdsOfCompletedRentals($room, $materialIssueItems, $completedAdviceRoomIds);
+
         foreach ($materialIssueItems as $issueItem) {
-            if (! $issueItem->product_id) {
+            if (! $issueItem->product_id || in_array($issueItem->id, $usedItemIds, true)) {
                 continue;
             }
 
-            $issuedItem = InventoryIssuingItem::whereIn('job_assign_schedule_id', $jobAssignScheduleIds)
+            $issuedItems = InventoryIssuingItem::whereIn('job_assign_schedule_id', $jobAssignScheduleIds)
                 ->where('product_id', $issueItem->product_id)
                 ->whereRaw('LOWER(TRIM(room_name)) = ?', [strtolower(trim((string) $room->room_name))])
                 ->whereHas('inventoryIssuing', function ($query) {
                     $query->whereIn('status', ['processed', 'sent', 'received']);
                 })
-                ->latest('id')
-                ->first();
+                ->orderBy('id')
+                ->get();
+            // Dua rental seruangan bisa memakai produk yang sama. Issuing dibuat satu baris per baris
+            // MI dan berurutan, jadi pasangkan sesuai urutan; jumlahnya beda = baris terakhir (lama).
+            $sameProductItems = $materialIssueItems->where('product_id', $issueItem->product_id)->sortBy('id')->values();
+            $issuedItem = $issuedItems->count() === $sameProductItems->count()
+                ? $issuedItems->get($sameProductItems->search(fn ($item) => $item->id === $issueItem->id))
+                : $issuedItems->last();
 
             $quantityToReturn = $issuedItem && (float) $issuedItem->quantity_issued > 0
                 ? (float) $issuedItem->quantity_issued
