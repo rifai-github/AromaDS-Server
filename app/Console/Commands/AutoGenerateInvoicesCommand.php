@@ -56,7 +56,8 @@ class AutoGenerateInvoicesCommand extends Command
                 $hasErpInvoice = \App\Models\Invoice::where('contract_id', $contract->id)
                     ->where('invoice_status', '!=', \App\Models\Invoice::STATUS_CANCELLED)
                     ->exists();
-                if ($hasErpInvoice) {
+                // Kontrak DP selalu lewat sini: DP lanjutan saldo awal Catalyst dan invoice CI bulanan.
+                if ($hasErpInvoice || $contract->usesDownPayment()) {
                     $invoiceService->attemptAutoInvoiceForContract($contract->id);
 
                     continue;

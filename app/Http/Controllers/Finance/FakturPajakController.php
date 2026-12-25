@@ -42,6 +42,7 @@ class FakturPajakController extends Controller
         $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount')
             ->with('customer:id,name')
             ->where('invoice_status', '!=', 'cancelled')
+            ->withoutDpServiceInvoices()
             ->get()
             ->map(function ($invoice) {
                 return [
@@ -61,6 +62,7 @@ class FakturPajakController extends Controller
         $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount')
             ->with('customer:id,name')
             ->where('invoice_status', '!=', 'cancelled')
+            ->withoutDpServiceInvoices()
             ->whereNull('faktur_pajak')
             ->get()
             ->map(function ($invoice) {
@@ -162,6 +164,7 @@ class FakturPajakController extends Controller
         $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount')
             ->with('customer:id,name')
             ->where('invoice_status', '!=', 'cancelled')
+            ->withoutDpServiceInvoices()
             ->get()
             ->map(function ($invoice) {
                 return [

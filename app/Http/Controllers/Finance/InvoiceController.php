@@ -377,6 +377,32 @@ class InvoiceController extends Controller
 
         foreach ($contracts as $contract) {
             try {
+                // Kontrak DP: sama dengan jadwal harian, invoice DP dulu lalu CI bulanan.
+                if ($contract->usesDownPayment()) {
+                    $lastInvoiceId = (int) Invoice::where('contract_id', $contract->id)->max('id');
+                    $invoiceService->attemptAutoInvoiceForContract($contract->id);
+                    $created = Invoice::where('contract_id', $contract->id)->where('id', '>', $lastInvoiceId)->orderBy('id')->get();
+                    foreach ($created as $newInvoice) {
+                        $summary['generated']++;
+                        $details[] = [
+                            'contract_number' => $contract->contract_number,
+                            'period' => $newInvoice->period_invoice,
+                            'status' => 'generated',
+                            'message' => $newInvoice->invoice_number,
+                        ];
+                    }
+                    if ($created->isEmpty()) {
+                        $summary['skipped']++;
+                        $details[] = [
+                            'contract_number' => $contract->contract_number,
+                            'status' => 'skipped',
+                            'message' => 'Tidak ada invoice DP atau CI baru yang perlu dibuat.',
+                        ];
+                    }
+
+                    continue;
+                }
+
                 $periods = $invoiceService->getRentalPeriodsForContract($contract->id);
 
                 if (empty($periods)) {
@@ -674,6 +700,10 @@ class InvoiceController extends Controller
     {
         $regenerationContext = $this->resolveInvoiceRegenerationContext($invoice);
 
+        if ($invoice->dp_type) {
+            $invoice->load(['dpAllocations.dpInvoice', 'dpAllocations.dpOpening', 'dpUsages.ciInvoice']);
+        }
+
         $invoice->load([
             'invoiceDetails.updater',
             'invoiceRentalDetails.masterRental',
@@ -835,7 +865,8 @@ class InvoiceController extends Controller
                 $matched = true;
             }
 
-            if ($invoice->contract) {
+            // Invoice CI: job yang ditagih selalu ada di baris rentalnya.
+            if ($invoice->contract && ! $invoice->isDpServiceInvoice()) {
                 $q->orWhere(function ($sub) use ($invoice) {
                     $sub->where('contract_number', $invoice->contract->contract_number);
 
@@ -1198,6 +1229,12 @@ class InvoiceController extends Controller
             ], 422);
         }
 
+        if (in_array($request->invoice_status, ['sent', 'paid', 'overdue'], true)
+            && $request->invoice_status !== $invoice->invoice_status
+            && ($reason = $invoice->dpCoveredBlockReason())) {
+            return response()->json(['success' => false, 'message' => $reason], 422);
+        }
+
         try {
             DB::beginTransaction();
 
@@ -1213,7 +1250,7 @@ class InvoiceController extends Controller
             );
 
             $becomesPaid = $request->invoice_status === 'paid' && $invoice->invoice_status !== 'paid';
-            $totalPaid = $becomesPaid ? $taxPayload['grand_total'] : ($request->total_paid ?? 0);
+            $totalPaid = $becomesPaid ? max($taxPayload['grand_total'] - (float) $invoice->dp_applied, 0) : ($request->total_paid ?? 0);
 
             $invoice->update([
                 'contract_number' => $request->contract_number,
@@ -1464,7 +1501,7 @@ class InvoiceController extends Controller
             (bool) $invoice->ppn_exempt
         );
 
-        $expectedOutstanding = max($taxPayload['grand_total'] - ((float) $invoice->total_paid), 0);
+        $expectedOutstanding = max($taxPayload['grand_total'] - (float) $invoice->total_paid - (float) $invoice->dp_applied, 0);
 
         $shouldSync = round((float) $invoice->subtotal, 2) !== $subtotal
             || round((float) $invoice->discount_amount, 2) !== $discount
@@ -1496,6 +1533,9 @@ class InvoiceController extends Controller
             'grand_total' => $taxPayload['grand_total'],
             'outstanding' => $expectedOutstanding,
         ])->saveQuietly();
+        if ($invoice->dp_type) {
+            $invoice->syncDownPayment();
+        }
 
         $invoice->refresh();
     }
@@ -1526,8 +1566,9 @@ class InvoiceController extends Controller
         $overdue_invoices = Invoice::where('invoice_status', 'overdue')->count();
         $cancelled_invoices = Invoice::where('invoice_status', 'cancelled')->count();
 
-        $total_revenue = Invoice::where('invoice_status', 'paid')->sum('grand_total');
-        $outstanding_amount = Invoice::whereIn('invoice_status', ['sent', 'overdue'])->sum('grand_total');
+        $netAmount = Invoice::netOfDpColumn('grand_total');
+        $total_revenue = Invoice::where('invoice_status', 'paid')->sum($netAmount);
+        $outstanding_amount = Invoice::whereIn('invoice_status', ['sent', 'overdue'])->sum($netAmount);
 
         $recent_invoices = Invoice::with(['contract'])
             ->orderBy('created_at', 'desc')
@@ -1577,7 +1618,8 @@ class InvoiceController extends Controller
         }
 
         try {
-            $count = Invoice::whereIn('id', $request->ids)->delete(); // Soft delete
+            // Per model supaya potongan DP ikut dikembalikan (HasDownPayment).
+            $count = Invoice::whereIn('id', $request->ids)->get()->each->delete()->count();
 
             return response()->json([
                 'success' => true,
@@ -1603,7 +1645,12 @@ class InvoiceController extends Controller
             ], 422);
         }
 
-        if (empty($invoice->faktur_pajak)) {
+        if ($reason = $invoice->dpCoveredBlockReason()) {
+            return response()->json(['status' => 'error', 'message' => $reason], 422);
+        }
+
+        // Invoice CI tidak punya faktur sendiri; fakturnya di invoice DP.
+        if (! $invoice->isDpServiceInvoice() && empty($invoice->faktur_pajak)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Faktur Pajak number is missing.',
@@ -1611,7 +1658,7 @@ class InvoiceController extends Controller
         }
 
         // Check for PDF file (Assuming type 'faktur_pajak' or similar)
-        $hasPdf = $invoice->invoiceFiles()->where('file_name', 'like', '%.pdf')->exists();
+        $hasPdf = $invoice->isDpServiceInvoice() || $invoice->invoiceFiles()->where('file_name', 'like', '%.pdf')->exists();
         if (! $hasPdf) {
             return response()->json([
                 'status' => 'error',
@@ -1647,6 +1694,10 @@ class InvoiceController extends Controller
 
     public function markPaid(Invoice $invoice)
     {
+        if ($reason = $invoice->dpCoveredBlockReason()) {
+            return response()->json(['status' => 'error', 'message' => $reason], 422);
+        }
+
         try {
             DB::beginTransaction();
 
@@ -1654,7 +1705,7 @@ class InvoiceController extends Controller
 
             $invoice->update([
                 'invoice_status' => 'paid',
-                'total_paid' => $invoice->grand_total,
+                'total_paid' => $invoice->payableAmount(),
                 'outstanding' => 0,
             ]);
 
@@ -1931,7 +1982,8 @@ class InvoiceController extends Controller
             }
         }
 
-        if ($isHeaderPrint) {
+        // Invoice CI yang tertutup penuh oleh DP tidak dikirim ke customer, jadi tanpa tanda terima.
+        if ($isHeaderPrint && ! $invoice->isCoveredByDp()) {
             $receiptPdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('finance.invoices.delivery_receipt_pdf', compact('invoice'));
             $tempReceiptPath = storage_path('app/temp/delivery_receipt_'.$invoice->id.'_'.uniqid().'.pdf');
             file_put_contents($tempReceiptPath, $receiptPdf->output());
@@ -2403,6 +2455,10 @@ class InvoiceController extends Controller
             abort(403, $invoice->documentBlockReason().' Tanda terima belum bisa dibuat.');
         }
 
+        if ($reason = $invoice->dpCoveredBlockReason()) {
+            abort(403, $reason);
+        }
+
         // Validasi: delivery info harus terisi
         if (empty($invoice->dikirim_oleh) || empty($invoice->pada)) {
             return response()->json([
@@ -2436,7 +2492,7 @@ class InvoiceController extends Controller
         }
 
         try {
-            $invoices = Invoice::whereIn('id', $request->ids)->get();
+            [$covered, $invoices] = Invoice::whereIn('id', $request->ids)->get()->partition(fn (Invoice $invoice) => $invoice->isCoveredByDp());
             $count = 0;
 
             foreach ($invoices as $invoice) {
@@ -2449,7 +2505,8 @@ class InvoiceController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => "Successfully sent {$count} invoice(s)",
+                'message' => "Successfully sent {$count} invoice(s)"
+                    .($covered->isEmpty() ? '' : '. Dilewati karena tertutup DP: '.$covered->implode('invoice_number', ', ')),
                 'count' => $count,
             ]);
         } catch (\Exception $e) {
@@ -2516,6 +2573,7 @@ class InvoiceController extends Controller
                 'Tax Amount',
                 'Grand Total',
                 'Total Paid',
+                'Potongan DP',
                 'Outstanding',
                 'Payment Method',
                 'Created By',
@@ -2535,6 +2593,7 @@ class InvoiceController extends Controller
                     $invoice->tax_amount,
                     $invoice->grand_total,
                     $invoice->total_paid,
+                    $invoice->dp_applied,
                     $invoice->outstanding,
                     $invoice->payment_method,
                     $invoice->creator->name ?? '',
@@ -3256,7 +3315,8 @@ class InvoiceController extends Controller
         );
 
         $grandTotal = (float) $taxPayload['grand_total'];
-        $outstanding = max($grandTotal - (float) ($invoice->total_paid ?? 0), 0);
+        // Potongan DP saat ini; dihitung ulang setelah diskon disimpan.
+        $outstanding = max($grandTotal - (float) ($invoice->total_paid ?? 0) - min((float) $invoice->dp_applied, $grandTotal), 0);
         $zeroTaxPrint = $taxPayload['finance_tax_code']?->hasZeroTaxPrint() ?? false;
 
         return response()->json([
@@ -3307,7 +3367,7 @@ class InvoiceController extends Controller
                         $invoice
                     );
             } else {
-                $result = app(InvoiceGenerationService::class)
+                $result = $invoice->periodGenerator()
                     ->autoGenerateInvoiceForRentalPeriod(
                         $context['contract_id'],
                         $context['rental_period'],
@@ -3463,7 +3523,7 @@ class InvoiceController extends Controller
             ];
         }
 
-        $period = collect(app(InvoiceGenerationService::class)->getRentalPeriodsForContract($contract->id))
+        $period = collect($invoice->periodGenerator()->getRentalPeriodsForContract($contract->id))
             ->firstWhere('rental_period', $invoice->period_invoice);
 
         if (! $period || empty($period['period_start']) || empty($period['period_end'])) {

@@ -192,9 +192,10 @@ class BillingGroupRepository
         $invoices = Invoice::where('billing_group_id', $billingGroupId)->get();
         
         $totalInvoices = $invoices->count();
-        $totalAmount = $invoices->sum('total_amount');
-        $paidAmount = $invoices->where('status', 'paid')->sum('total_amount');
-        $pendingAmount = $invoices->whereIn('status', ['draft', 'sent', 'overdue'])->sum('total_amount');
+        $netAmount = fn ($invoice) => (float) $invoice->total_amount - (float) $invoice->dp_applied;
+        $totalAmount = $invoices->sum($netAmount);
+        $paidAmount = $invoices->where('status', 'paid')->sum($netAmount);
+        $pendingAmount = $invoices->whereIn('status', ['draft', 'sent', 'overdue'])->sum($netAmount);
         
         return [
             'total_invoices' => $totalInvoices,

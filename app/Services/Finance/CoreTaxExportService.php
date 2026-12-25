@@ -149,6 +149,7 @@ class CoreTaxExportService
 
         $query = Invoice::with(['customer', 'invoiceRentalDetails'])
             ->where('invoice_status', Invoice::STATUS_APPROVED)
+            ->withoutDpServiceInvoices()
             ->whereNotNull('invoice_date');
 
         if (! empty($invoiceIds)) {

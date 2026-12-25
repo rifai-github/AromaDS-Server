@@ -184,7 +184,6 @@ class AccurateReceiptPullService
 
             $accuratePaid = round((float) AccurateReceipt::where('invoice_id', $invoiceId)->sum('amount'), 2);
             $currentPaid = round((float) $invoice->total_paid, 2);
-            $grandTotal = round((float) $invoice->grand_total, 2);
 
             $sync = AccurateInvoiceSync::where('invoice_id', $invoiceId)->first();
 
@@ -206,7 +205,7 @@ class AccurateReceiptPullService
                 return false;
             }
 
-            $outstanding = max(round($grandTotal - $accuratePaid, 2), 0);
+            $outstanding = max(round($invoice->payableAmount() - $accuratePaid, 2), 0);
             $becomesPaid = $outstanding <= 0.009 && $invoice->invoice_status !== Invoice::STATUS_PAID;
 
             $invoice->update(array_merge([

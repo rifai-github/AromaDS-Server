@@ -358,11 +358,15 @@ class BillingGroupInvoiceRegenerationTest extends TestCase
             $table->foreignId('created_by')->nullable();
             $table->timestamps();
         });
+
+        (require base_path('database/migrations/2026_12_25_000001_add_down_payment_to_invoices.php'))->up();
     }
 
     protected function tearDown(): void
     {
         foreach ([
+            'invoice_dp_allocations',
+            'contract_dp_openings',
             'invoice_rental_details',
             'invoice_details',
             'invoices',

@@ -869,7 +869,14 @@
                         <td class="text-center">
                             <input type="checkbox" class="row-checkbox w-4 h-4 bg-white border border-[#888888] rounded cursor-pointer" onclick="event.stopPropagation()" value="{{ $invoice->id }}">
                         </td>
-                        <td class="font-medium">{{ $invoice->invoice_number ?? '-' }}</td>
+                        <td class="font-medium">
+                            {{ $invoice->invoice_number ?? '-' }}
+                            @if($invoice->isDownPaymentInvoice())
+                                <span class="badge bg-info text-dark ms-1" title="Invoice Down Payment">DP</span>
+                            @elseif($invoice->isDpServiceInvoice())
+                                <span class="badge bg-secondary ms-1" title="Invoice service bulanan, dipotong DP">CI</span>
+                            @endif
+                        </td>
                         <td>{{ $invoice->contract_number ?? '-' }}</td>
                         @php
                             $customerName = $invoice->customer->name ?? '-';
@@ -923,13 +930,16 @@
                         </td>
                         <td class="text-right">
                             @php
-                                $outstanding = $invoice->outstanding > 0 ? $invoice->outstanding : ($invoice->total_amount - $invoice->total_paid);
+                                $outstanding = $invoice->outstanding > 0 ? $invoice->outstanding : ($invoice->total_amount - $invoice->total_paid - $invoice->dp_applied);
                                 // Ensure no negative outstanding if paid > total (shouldn't happen but safe to handle)
                                 $outstanding = max(0, $outstanding);
                             @endphp
                             <span class="font-bold {{ $outstanding > 0 ? 'text-red-600' : 'text-green-600' }}">
                                 {{ number_format($outstanding, 0, ',', '.') }}
                             </span>
+                            @if((float) $invoice->dp_applied > 0)
+                                <small class="text-muted d-block">Potongan DP {{ number_format((float) $invoice->dp_applied, 0, ',', '.') }}</small>
+                            @endif
                         </td>
                         <td><span class="cell-ellipsis" title="{{ $billingGroupName }}">{{ $billingGroupName }}</span></td>
                         <td class="text-xs" style="display:none">
@@ -2257,7 +2267,7 @@ function renderTaxFileExportModal(usable, skipped, eligible, locked = {}) {
 
     const skippedNotice = skipped.length === 0 ? '' : `
         <div style="margin-top: 16px; padding: 12px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; font-size: 13px; color: #92400e;">
-            <strong>${skipped.length} invoice dilewati</strong> karena belum Approved, belum punya Tanggal Invoice, atau sudah ada di Tax File Export lain:
+            <strong>${skipped.length} invoice dilewati</strong> karena belum Approved, belum punya Tanggal Invoice, invoice CI (fakturnya di invoice DP), atau sudah ada di Tax File Export lain:
             <br>${skipped.map(row => (row.number || '(tanpa nomor)') + (locked[row.id] ? ` (sudah di ${locked[row.id]})` : '')).join(', ')}
         </div>
     `;

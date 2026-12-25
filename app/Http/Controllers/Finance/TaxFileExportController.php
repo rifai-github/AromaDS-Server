@@ -99,6 +99,7 @@ class TaxFileExportController extends Controller
         $lockedExports = TaxFileExport::activeExportsByInvoice();
         $taxInvoices = Invoice::with('customer')
             ->where('invoice_status', Invoice::STATUS_APPROVED)
+            ->withoutDpServiceInvoices()
             ->whereNotNull('invoice_date')
             ->whereNotIn('id', array_keys($lockedExports))
             ->orderBy('invoice_date', 'desc')
@@ -154,6 +155,14 @@ class TaxFileExportController extends Controller
         // Habitat 9 Des 2026 16.43: invoice yang sudah ada di export aktif (walau masih Pending)
         // tidak bisa di-export lagi; batalkan (hapus) export lamanya dulu.
         if ($request->selection_mode === 'specific_invoices') {
+            $serviceInvoices = Invoice::whereIn('id', $request->invoice_ids)->get()->filter->isDpServiceInvoice();
+            if ($serviceInvoices->isNotEmpty()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invoice CI pemotong DP tidak diexport pajak (fakturnya di invoice DP): '.$serviceInvoices->implode('invoice_number', ', ').'.',
+                ], 422);
+            }
+
             $lockedExports = TaxFileExport::activeExportsByInvoice();
             $taken = collect($request->invoice_ids)
                 ->map(fn ($id) => (int) $id)
@@ -281,6 +290,7 @@ class TaxFileExportController extends Controller
 
         $customers = Customer::orderBy('customer_name')->get();
         $taxInvoices = Invoice::where('invoice_status', Invoice::STATUS_APPROVED)
+            ->withoutDpServiceInvoices()
             ->orderBy('invoice_date', 'desc')
             ->get();
 

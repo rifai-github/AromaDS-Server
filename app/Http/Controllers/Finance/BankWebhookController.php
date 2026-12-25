@@ -99,7 +99,8 @@ class BankWebhookController extends Controller
             $invoice = Invoice::where('customer_id', $virtualAccount->customer_id)
                 ->where('invoice_status', '!=', 'paid')
                 ->orderBy('invoice_date')
-                ->first();
+                ->cursor()
+                ->first(fn (Invoice $candidate) => ! $candidate->isCoveredByDp());
 
             if (! $invoice) {
                 Log::warning('No outstanding invoice for resolved Virtual Account.', [
@@ -116,8 +117,9 @@ class BankWebhookController extends Controller
             }
 
             // Validate payment amount
-            if ($request->amount != $invoice->total_amount) {
-                Log::warning("Payment amount mismatch for VA {$request->virtual_account_number}: Expected {$invoice->total_amount}, Received {$request->amount}");
+            $expectedAmount = $invoice->isDpServiceInvoice() ? $invoice->payableAmount() : $invoice->total_amount;
+            if ($request->amount != $expectedAmount) {
+                Log::warning("Payment amount mismatch for VA {$request->virtual_account_number}: Expected {$expectedAmount}, Received {$request->amount}");
 
                 return response()->json([
                     'status' => 'error',
@@ -248,7 +250,7 @@ class BankWebhookController extends Controller
             if ($request->status === 'verified') {
                 $invoice = Invoice::where('invoice_number', $bankReceipt->invoice_reference)->first();
 
-                if ($invoice && $invoice->invoice_status !== 'paid') {
+                if ($invoice && $invoice->invoice_status !== 'paid' && ! $invoice->isCoveredByDp()) {
                     $invoice->update([
                         'invoice_status' => 'paid',
                         'total_paid' => $bankReceipt->amount,

@@ -169,7 +169,12 @@
                                                 <td>{{ $override ? $override['start']->format('d/M/Y').' - '.$override['end']->format('d/M/Y') : ($inv->period_invoice ?: '-') }}</td>
                                                 <td class="text-end">{{ number_format((float) $inv->grand_total, 0, ',', '.') }}</td>
                                                 <td class="text-end">{{ number_format((float) $inv->total_paid, 0, ',', '.') }}</td>
-                                                <td class="text-end fw-bold">{{ number_format($row['remaining'], 0, ',', '.') }}</td>
+                                                <td class="text-end fw-bold">
+                                                    {{ number_format($row['remaining'], 0, ',', '.') }}
+                                                    @if((float) $inv->dp_applied > 0)
+                                                        <small class="d-block fw-normal text-muted">Potongan DP {{ number_format((float) $inv->dp_applied, 0, ',', '.') }}</small>
+                                                    @endif
+                                                </td>
                                                 <td>
                                                     {{ $inv->diterima_oleh ?: '-' }}<br>
                                                     <small class="text-muted">{{ $inv->pada ? $inv->pada->format('d/M/Y H:i') : 'Belum diterima' }}</small>
