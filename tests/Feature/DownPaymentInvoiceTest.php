@@ -433,7 +433,8 @@ class DownPaymentInvoiceTest extends TestCase
         $controller->exportDeliveryReceipt($ci);
     }
 
-    public function test_partly_covered_ci_is_sent_and_paid_for_the_remainder_only(): void
+    /** CI Rp300.000 (Lobby 100rb, Toilet 200rb) yang DP-nya tinggal Rp200.000: sisanya Rp100.000 + PPN. */
+    private function partlyCoveredCi(): Invoice
     {
         Carbon::setTestNow('2027-04-20');
         $this->opening(2, 200000);
@@ -441,8 +442,19 @@ class DownPaymentInvoiceTest extends TestCase
         $this->generate();
         $ci = $this->invoice('Bulan 4');
         $ci->update(['invoice_status' => 'approved']);
+
+        return $ci;
+    }
+
+    public function test_partly_covered_ci_is_sent_and_paid_for_the_remainder_only(): void
+    {
+        $ci = $this->partlyCoveredCi();
         $controller = app(InvoiceController::class);
 
+        $this->assertFalse($ci->canPrintDocuments(), 'Sisa ber-PPN menunggu faktur pajak.');
+        $this->assertSame(422, $controller->send($ci)->getStatusCode());
+        $ci->update(['faktur_pajak' => '04002700000009']);
+        DB::table('invoice_files')->insert(['invoice_id' => $ci->id, 'file_name' => 'faktur.pdf']);
         $this->assertSame(200, $controller->send($ci)->getStatusCode());
         $this->assertSame(1, Invoice::outstandingForFollowUp()->count());
         $this->assertSame(200, $controller->markPaid($ci)->getStatusCode());
@@ -460,7 +472,7 @@ class DownPaymentInvoiceTest extends TestCase
         $this->assertSame(['Period 1'], Invoice::outstandingForFollowUp()->pluck('period_invoice')->all());
     }
 
-    public function test_tax_export_only_contains_the_dp(): void
+    public function test_tax_export_skips_a_covered_ci(): void
     {
         Schema::create('tax_file_exports', function (Blueprint $table) {
             $table->id();
@@ -487,7 +499,7 @@ class DownPaymentInvoiceTest extends TestCase
         $this->assertStringContainsString($ci->invoice_number, $response->getData()->message);
     }
 
-    public function test_ci_is_never_sent_to_accurate_while_the_dp_is(): void
+    public function test_covered_ci_is_never_sent_to_accurate_while_the_dp_is(): void
     {
         config(['accurate.enabled' => true, 'accurate.push_enabled' => true, 'accurate.send_from_date' => null]);
         (require base_path('database/migrations/2026_12_02_000002_create_accurate_integration_tables.php'))->up();
@@ -507,6 +519,55 @@ class DownPaymentInvoiceTest extends TestCase
         $row = AccurateInvoiceSync::create(['invoice_id' => $ci->id, 'invoice_number' => $ci->invoice_number, 'status' => 'pending', 'next_attempt_at' => now()]);
         $this->assertSame('skipped', $service->push($row));
         Http::assertNothingSent();
+    }
+
+    public function test_tax_export_reports_only_the_remainder_of_a_partly_covered_ci(): void
+    {
+        $ci = $this->partlyCoveredCi();
+        $service = app(\App\Services\Finance\CoreTaxExportService::class);
+        $export = new TaxFileExport(['period_from' => '2027-04-01', 'period_to' => '2027-04-30']);
+
+        $this->assertContains($ci->id, $service->resolveInvoices($export)->pluck('id')->all());
+        $row = (new \ReflectionMethod($service, 'mapInvoice'))->invoke($service, $ci->fresh());
+        $this->assertSame([33333.33, 66666.67], array_column($row['lines'], 'dpp'));
+        $this->assertSame([33333.33, 66666.67], array_column($row['lines'], 'unit_price'));
+        $this->assertSame([1, 1], array_column($row['lines'], 'quantity'));
+        $this->assertEqualsWithDelta(100000, $row['total_dpp'], 0.001);
+        $this->assertEqualsWithDelta(11000, $row['total_ppn'], 0.001);
+        $this->assertEquals(11000, $ci->fresh()->payableTaxAmount());
+    }
+
+    public function test_accurate_gets_the_remainder_of_a_partly_covered_ci_after_its_faktur(): void
+    {
+        config(['accurate.enabled' => true, 'accurate.push_enabled' => true, 'accurate.send_from_date' => null, 'accurate.default_item_no' => 'SEWA']);
+        (require base_path('database/migrations/2026_12_02_000002_create_accurate_integration_tables.php'))->up();
+        DB::table('customers')->update(['customer_code' => 'C-1']);
+        $ci = $this->partlyCoveredCi();
+        $service = app(AccurateInvoiceSyncService::class);
+
+        $this->assertNull($service->enqueue($ci->fresh(), null, true), 'Menunggu faktur pajak dulu.');
+        $ci->update(['coretax_faktur_number' => '04002700000009', 'coretax_status' => 'APPROVED']);
+        $this->assertNotNull($service->enqueue($ci->fresh()));
+
+        $payload = app(\App\Services\Accurate\AccurateInvoicePayloadBuilder::class)->build($ci->fresh());
+        $this->assertSame([33333.33, 66666.67], array_column($payload['detailItem'], 'unitPrice'));
+        $this->assertSame([1, 1], array_column($payload['detailItem'], 'quantity'));
+        $this->assertStringContainsString('Sisa setelah potongan DP', $payload['detailItem'][0]['detailNotes']);
+        $this->assertArrayNotHasKey('cashDiscount', $payload);
+    }
+
+    public function test_reported_remainder_is_not_cut_again_when_dp_is_added_later(): void
+    {
+        $ci = $this->partlyCoveredCi();
+        DB::table('invoices')->where('id', $ci->id)->update(['is_tax_exported' => 1]);
+        ContractDpOpening::query()->update(['base_total' => 700000]);
+        app(\App\Services\Finance\DownPaymentService::class)->syncContract(1);
+        $this->assertEquals(222000, $ci->fresh()->dp_applied, 'Sudah masuk file pajak: potongan tetap.');
+
+        // Faktur dibatalkan di CoreTax: invoice dihitung ulang sebelum diexport lagi.
+        DB::table('invoices')->where('id', $ci->id)->update(['coretax_status' => 'CANCELLED']);
+        app(\App\Services\Finance\DownPaymentService::class)->syncContract(1);
+        $this->assertTrue($ci->fresh()->isSettledByDp());
     }
 
     public function test_draft_snapshot_and_bulk_delete_keep_the_cut_in_sync(): void

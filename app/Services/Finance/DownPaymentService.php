@@ -3,12 +3,14 @@
 namespace App\Services\Finance;
 
 use App\Models\Contract;
+use App\Models\Finance\AccurateInvoiceSync;
 use App\Models\Finance\ContractDpOpening;
 use App\Models\Finance\Invoice;
 use App\Models\Finance\InvoiceDpAllocation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Potongan DP kontrak (aturan Pak Hengky 15 & 24 Des 2026): invoice CI bulanan memotong invoice DP
@@ -109,7 +111,8 @@ class DownPaymentService
 
     /**
      * Hitung ulang potongan semua invoice CI kontrak ini, urut bulan. Invoice CI yang sudah terkirim
-     * atau dibayar mempertahankan potongannya selama DP-nya masih berlaku.
+     * atau dibayar mempertahankan potongannya selama DP-nya masih berlaku. CI yang sisanya sudah
+     * dilaporkan (faktur pajak atau Accurate) juga dikunci: potongannya tidak bertambah lagi.
      */
     public function syncContract(int $contractId): void
     {
@@ -125,7 +128,13 @@ class DownPaymentService
                 ->get();
             $existing = InvoiceDpAllocation::whereIn('ci_invoice_id', $invoices->pluck('id'))->orderBy('id')->get()->groupBy('ci_invoice_id');
 
-            $isLocked = fn (Invoice $invoice) => (float) $invoice->total_paid > 0
+            $inAccurate = Schema::hasTable('accurate_invoice_syncs')
+                ? AccurateInvoiceSync::whereIn('invoice_id', $invoices->pluck('id'))->whereNotNull('accurate_id')->pluck('invoice_id')->flip()
+                : collect();
+            $isReported = fn (Invoice $invoice) => $inAccurate->has($invoice->id)
+                || (($invoice->is_tax_exported || filled($invoice->coretax_faktur_number))
+                    && strtoupper((string) $invoice->coretax_status) !== Invoice::CORETAX_STATUS_CANCELLED);
+            $isLocked = fn (Invoice $invoice) => (float) $invoice->total_paid > 0 || $isReported($invoice)
                 || in_array($invoice->invoice_status, [Invoice::STATUS_SENT, Invoice::STATUS_PAID, Invoice::STATUS_OVERDUE], true);
             $live = $invoices
                 ->filter(fn (Invoice $invoice) => ! $invoice->trashed() && $invoice->invoice_status !== Invoice::STATUS_CANCELLED)
@@ -143,10 +152,11 @@ class DownPaymentService
                     $remaining[$source->key] ??= $source->base;
                 }
 
-                if ($isLocked($invoice) && $existing->has($invoice->id)) {
-                    $keys = $existing[$invoice->id]->map(fn ($row) => $row->dp_invoice_id ? 'invoice:'.$row->dp_invoice_id : 'opening:'.$row->dp_opening_id);
+                if ($isLocked($invoice) && ($existing->has($invoice->id) || $isReported($invoice))) {
+                    $kept = $existing[$invoice->id] ?? collect();
+                    $keys = $kept->map(fn ($row) => $row->dp_invoice_id ? 'invoice:'.$row->dp_invoice_id : 'opening:'.$row->dp_opening_id);
                     $sources = $sources->sortBy(fn ($source) => $keys->contains($source->key) ? 0 : 1);
-                    $need = round((float) $existing[$invoice->id]->sum('base_amount'), 2);
+                    $need = round((float) $kept->sum('base_amount'), 2);
                 } else {
                     $need = $this->baseOf($invoice);
                 }

@@ -99,7 +99,7 @@ class TaxFileExportController extends Controller
         $lockedExports = TaxFileExport::activeExportsByInvoice();
         $taxInvoices = Invoice::with('customer')
             ->where('invoice_status', Invoice::STATUS_APPROVED)
-            ->withoutDpServiceInvoices()
+            ->withoutSettledByDp()
             ->whereNotNull('invoice_date')
             ->whereNotIn('id', array_keys($lockedExports))
             ->orderBy('invoice_date', 'desc')
@@ -110,7 +110,7 @@ class TaxFileExportController extends Controller
                     'invoice_number' => $invoice->invoice_number,
                     'invoice_date' => $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : null,
                     'customer_name' => $invoice->customer ? $invoice->customer->name : null,
-                    'formatted_total_amount' => 'Rp '.number_format($invoice->grand_total ?? $invoice->total_amount ?? 0, 0, ',', '.'),
+                    'formatted_total_amount' => 'Rp '.number_format((float) $invoice->dp_applied > 0 ? $invoice->payableAmount() : ($invoice->grand_total ?? $invoice->total_amount ?? 0), 0, ',', '.'),
                 ];
             });
 
@@ -155,11 +155,11 @@ class TaxFileExportController extends Controller
         // Habitat 9 Des 2026 16.43: invoice yang sudah ada di export aktif (walau masih Pending)
         // tidak bisa di-export lagi; batalkan (hapus) export lamanya dulu.
         if ($request->selection_mode === 'specific_invoices') {
-            $serviceInvoices = Invoice::whereIn('id', $request->invoice_ids)->get()->filter->isDpServiceInvoice();
-            if ($serviceInvoices->isNotEmpty()) {
+            $settledInvoices = Invoice::whereIn('id', $request->invoice_ids)->get()->filter->isSettledByDp();
+            if ($settledInvoices->isNotEmpty()) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Invoice CI pemotong DP tidak diexport pajak (fakturnya di invoice DP): '.$serviceInvoices->implode('invoice_number', ', ').'.',
+                    'message' => 'Invoice CI yang sudah tertutup DP tidak diexport pajak (fakturnya di invoice DP): '.$settledInvoices->implode('invoice_number', ', ').'.',
                 ], 422);
             }
 
@@ -290,7 +290,7 @@ class TaxFileExportController extends Controller
 
         $customers = Customer::orderBy('customer_name')->get();
         $taxInvoices = Invoice::where('invoice_status', Invoice::STATUS_APPROVED)
-            ->withoutDpServiceInvoices()
+            ->withoutSettledByDp()
             ->orderBy('invoice_date', 'desc')
             ->get();
 

@@ -30,13 +30,13 @@ class AccurateInvoiceSyncService
 
     /**
      * Queue an invoice for sending. Returns null when the integration is off,
-     * the invoice still waits for its faktur pajak, it is a CI that cuts a DP
-     * (the DP itself is already in Accurate), or it is outside the cut-off
+     * the invoice still waits for its faktur pajak, it is a CI fully covered by
+     * its DP (the DP itself is already in Accurate), or it is outside the cut-off
      * date (unless $manual).
      */
     public function enqueue(Invoice $invoice, ?int $userId = null, bool $manual = false): ?AccurateInvoiceSync
     {
-        if (! self::pushActive() || ! Schema::hasTable('accurate_invoice_syncs') || self::waitingForFaktur($invoice) || $invoice->isDpServiceInvoice()) {
+        if (! self::pushActive() || ! Schema::hasTable('accurate_invoice_syncs') || self::waitingForFaktur($invoice) || $invoice->isSettledByDp()) {
             return null;
         }
 
@@ -177,8 +177,8 @@ class AccurateInvoiceSyncService
             return 'skipped';
         }
 
-        if ($invoice->isDpServiceInvoice()) {
-            $sync->update(['status' => AccurateInvoiceSync::STATUS_SKIPPED, 'last_error' => 'Invoice CI pemotong DP tidak dikirim ke Accurate.', 'next_attempt_at' => null]);
+        if ($invoice->isSettledByDp()) {
+            $sync->update(['status' => AccurateInvoiceSync::STATUS_SKIPPED, 'last_error' => 'Invoice CI sudah tertutup DP, tidak dikirim ke Accurate.', 'next_attempt_at' => null]);
 
             return 'skipped';
         }
@@ -202,7 +202,7 @@ class AccurateInvoiceSyncService
 
             $accurateTotal = $this->numberOrNull($saved['totalAmount'] ?? null);
             $mismatch = $accurateTotal !== null
-                && abs($accurateTotal - (float) $invoice->grand_total) > (float) config('accurate.total_tolerance', 1);
+                && abs($accurateTotal - $invoice->payableAmount()) > (float) config('accurate.total_tolerance', 1);
 
             $wasSent = $sync->status === AccurateInvoiceSync::STATUS_SENT || $sync->sent_at !== null;
 
@@ -214,7 +214,7 @@ class AccurateInvoiceSyncService
                 'accurate_total' => $accurateTotal,
                 'total_mismatch' => $mismatch,
                 'last_error' => $mismatch
-                    ? 'Total di Accurate ('.number_format($accurateTotal, 2, ',', '.').') beda dengan ERP ('.number_format((float) $invoice->grand_total, 2, ',', '.').').'
+                    ? 'Total di Accurate ('.number_format($accurateTotal, 2, ',', '.').') beda dengan ERP ('.number_format($invoice->payableAmount(), 2, ',', '.').').'
                     : null,
                 'next_attempt_at' => null,
                 'sent_at' => now(),

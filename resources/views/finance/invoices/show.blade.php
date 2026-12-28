@@ -596,6 +596,8 @@
                                                 <div class="text-muted small">
                                                     {{ $invoice->coretax_faktur_date?->format('d M Y') ?? '-' }} &middot; dari CoreTax
                                                 </div>
+                                            @elseif($invoice->isSettledByDp())
+                                                <span class="text-muted">Sudah di invoice DP</span>
                                             @else
                                                 <span class="text-muted">Belum terbit</span>
                                                 <div class="text-muted small">Menunggu impor hasil CoreTax di Tax File Import</div>
@@ -630,12 +632,14 @@
                                                     @if($accurateSync->last_error)
                                                         <div class="text-danger small">{{ $accurateSync->last_error }}</div>
                                                     @endif
+                                                @elseif($invoice->isSettledByDp())
+                                                    <span class="text-muted">Sudah lewat invoice DP</span>
                                                 @elseif(\App\Services\Accurate\AccurateInvoiceSyncService::waitingForFaktur($invoice))
                                                     <span class="text-muted">Menunggu Faktur Pajak CoreTax</span>
                                                 @else
                                                     <span class="text-muted">Belum dikirim</span>
                                                 @endif
-                                                @if(config('accurate.push_enabled') && ! \App\Services\Accurate\AccurateInvoiceSyncService::waitingForFaktur($invoice) && in_array($invoice->invoice_status, ['approved', 'tax_approved', 'sent', 'paid', 'overdue'], true))
+                                                @if(config('accurate.push_enabled') && ! $invoice->isSettledByDp() && ! \App\Services\Accurate\AccurateInvoiceSyncService::waitingForFaktur($invoice) && in_array($invoice->invoice_status, ['approved', 'tax_approved', 'sent', 'paid', 'overdue'], true))
                                                     <div class="mt-1">
                                                         <button type="button" id="btnAccurateResend" class="btn btn-outline-primary btn-sm">
                                                             <i class="fas fa-paper-plane me-1"></i>{{ $accurateSync && $accurateSync->accurate_id ? 'Kirim ulang ke Accurate' : 'Kirim ke Accurate' }}

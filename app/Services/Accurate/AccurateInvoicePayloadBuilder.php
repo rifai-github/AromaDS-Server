@@ -3,6 +3,7 @@
 namespace App\Services\Accurate;
 
 use App\Models\Finance\Invoice;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -57,7 +58,9 @@ class AccurateInvoicePayloadBuilder
         // header-only invoices) carry the discount on the header only.
         $lineDiscount = (float) $invoice->invoiceRentalDetails->sum('discount_amount');
         $headerDiscount = round((float) $invoice->discount_amount, 2);
-        if ($lineDiscount <= 0 && $headerDiscount > 0) {
+        if ((float) $invoice->dp_applied > 0) {
+            $payload['detailItem'] = $this->remainderLines($invoice, $payload['detailItem']);
+        } elseif ($lineDiscount <= 0 && $headerDiscount > 0) {
             $payload['cashDiscount'] = $headerDiscount;
         }
 
@@ -116,6 +119,28 @@ class AccurateInvoicePayloadBuilder
                 $taxable,
                 null
             );
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Invoice CI yang DP-nya kurang: hanya sisanya yang ditagih, jadi tiap baris dikirim sebagai
+     * 1 x bagian sisanya (diskon sudah ikut terhitung).
+     */
+    private function remainderLines(Invoice $invoice, array $lines): array
+    {
+        $shares = $invoice->spreadDpRemainder(array_map(
+            fn (array $line) => $line['quantity'] * $line['unitPrice'] - ($line['itemCashDiscount'] ?? 0),
+            $lines
+        ));
+
+        foreach ($lines as $i => $line) {
+            $lines[$i] = array_merge(Arr::except($line, 'itemCashDiscount'), [
+                'quantity' => 1,
+                'unitPrice' => $shares[$i],
+                'detailNotes' => Str::limit(trim(($line['detailNotes'] ?? '').' | Sisa setelah potongan DP', ' |'), 250, ''),
+            ]);
         }
 
         return $lines;

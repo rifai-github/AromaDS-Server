@@ -33,7 +33,7 @@ class AccuratePushInvoices extends Command
 
             $sync = $service->enqueue($invoice, null, true);
             if (! $sync) {
-                $this->warn("{$number}: tidak dikirim (masih menunggu Faktur Pajak, atau invoice CI pemotong DP).");
+                $this->warn("{$number}: tidak dikirim (masih menunggu Faktur Pajak, atau invoice CI yang sudah tertutup DP).");
 
                 return self::SUCCESS;
             }

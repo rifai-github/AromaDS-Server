@@ -237,7 +237,7 @@ class TaxFileExport extends Model
                 $ids = \App\Models\Finance\Invoice::whereBetween('invoice_date', [
                     $export->period_from->toDateString(),
                     $export->period_to->toDateString(),
-                ])->whereIn('invoice_status', ['approved', 'tax_approved'])->pluck('id');
+                ])->whereIn('invoice_status', ['approved', 'tax_approved'])->withoutSettledByDp()->pluck('id');
             }
 
             if ($export->status === 'completed' && $ids->isNotEmpty()) {

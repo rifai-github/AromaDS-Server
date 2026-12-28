@@ -1649,8 +1649,9 @@ class InvoiceController extends Controller
             return response()->json(['status' => 'error', 'message' => $reason], 422);
         }
 
-        // Invoice CI tidak punya faktur sendiri; fakturnya di invoice DP.
-        if (! $invoice->isDpServiceInvoice() && empty($invoice->faktur_pajak)) {
+        // CI hanya butuh faktur bila masih ada sisa tagihan ber-PPN; selebihnya fakturnya di invoice DP.
+        $needsFaktur = ! $invoice->isDpServiceInvoice() || $invoice->requiresFakturPajak();
+        if ($needsFaktur && empty($invoice->faktur_pajak)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Faktur Pajak number is missing.',
@@ -1658,7 +1659,7 @@ class InvoiceController extends Controller
         }
 
         // Check for PDF file (Assuming type 'faktur_pajak' or similar)
-        $hasPdf = $invoice->isDpServiceInvoice() || $invoice->invoiceFiles()->where('file_name', 'like', '%.pdf')->exists();
+        $hasPdf = ! $needsFaktur || $invoice->invoiceFiles()->where('file_name', 'like', '%.pdf')->exists();
         if (! $hasPdf) {
             return response()->json([
                 'status' => 'error',

@@ -149,7 +149,7 @@ class CoreTaxExportService
 
         $query = Invoice::with(['customer', 'invoiceRentalDetails'])
             ->where('invoice_status', Invoice::STATUS_APPROVED)
-            ->withoutDpServiceInvoices()
+            ->withoutSettledByDp()
             ->whereNotNull('invoice_date');
 
         if (! empty($invoiceIds)) {
@@ -186,9 +186,6 @@ class CoreTaxExportService
                 continue;
             }
 
-            // Code 04 taxes 12% of a reduced base rather than the effective rate of the full base.
-            $dppNilaiLain = $dpp * ($rate / (self::TARIF_PPN / 100));
-
             $lines[] = [
                 'name' => $this->buildItemName($line),
                 'quantity' => $quantity,
@@ -196,10 +193,22 @@ class CoreTaxExportService
                 'gross' => $gross,
                 'discount' => $discount,
                 'dpp' => $dpp,
-                'dpp_nilai_lain' => $dppNilaiLain,
-                'ppn' => $dppNilaiLain * (self::TARIF_PPN / 100),
             ];
         }
+
+        // Invoice CI yang DP-nya kurang: yang dilaporkan hanya sisanya, DP sudah punya faktur sendiri.
+        if ((float) $invoice->dp_applied > 0) {
+            foreach ($invoice->spreadDpRemainder(array_column($lines, 'dpp')) as $i => $share) {
+                $lines[$i] = array_merge($lines[$i], ['quantity' => 1, 'unit_price' => $share, 'gross' => $share, 'discount' => 0, 'dpp' => $share]);
+            }
+        }
+
+        foreach ($lines as &$line) {
+            // Code 04 taxes 12% of a reduced base rather than the effective rate of the full base.
+            $line['dpp_nilai_lain'] = $line['dpp'] * ($rate / (self::TARIF_PPN / 100));
+            $line['ppn'] = $line['dpp_nilai_lain'] * (self::TARIF_PPN / 100);
+        }
+        unset($line);
 
         $buyerTax = $this->resolveBuyerTaxProfile($invoice->customer_id, $invoice->npwp_number);
 

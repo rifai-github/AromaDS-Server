@@ -1057,8 +1057,8 @@ class Invoice extends Model
      */
     public function requiresFakturPajak(): bool
     {
-        // Fakturnya sudah dibuat di invoice DP; invoice CI tidak diexport pajak (Pak Hengky 24 Des 2026).
-        return ! $this->isDpServiceInvoice() && ((bool) $this->tax_obligation || (float) $this->tax_amount > 0);
+        // CI yang tertutup penuh: fakturnya sudah di invoice DP (Pak Hengky 24 Des 2026).
+        return ! $this->isSettledByDp() && ((bool) $this->tax_obligation || (float) $this->tax_amount > 0);
     }
 
     /**

@@ -39,18 +39,18 @@ class FakturPajakController extends Controller
         $fakturPajaks = $query->orderBy('faktur_date', 'desc')->paginateStd(25);
 
         // Get filter options - optimized queries
-        $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount')
+        $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount', 'dp_applied')
             ->with('customer:id,name')
             ->where('invoice_status', '!=', 'cancelled')
-            ->withoutDpServiceInvoices()
+            ->withoutSettledByDp()
             ->get()
             ->map(function ($invoice) {
                 return [
                     'id' => $invoice->id,
                     'invoice_number' => $invoice->invoice_number,
                     'customer_name' => $invoice->customer->name ?? 'N/A',
-                    'total_invoice' => $invoice->grand_total,
-                    'tax_amount' => $invoice->tax_amount
+                    'total_invoice' => $invoice->payableAmount(),
+                    'tax_amount' => $invoice->payableTaxAmount()
                 ];
             });
 
@@ -59,10 +59,10 @@ class FakturPajakController extends Controller
 
     public function create()
     {
-        $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount')
+        $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount', 'dp_applied')
             ->with('customer:id,name')
             ->where('invoice_status', '!=', 'cancelled')
-            ->withoutDpServiceInvoices()
+            ->withoutSettledByDp()
             ->whereNull('faktur_pajak')
             ->get()
             ->map(function ($invoice) {
@@ -70,8 +70,8 @@ class FakturPajakController extends Controller
                     'id' => $invoice->id,
                     'invoice_number' => $invoice->invoice_number,
                     'customer_name' => $invoice->customer->name ?? 'N/A',
-                    'total_invoice' => $invoice->grand_total,
-                    'tax_amount' => $invoice->tax_amount
+                    'total_invoice' => $invoice->payableAmount(),
+                    'tax_amount' => $invoice->payableTaxAmount()
                 ];
             });
         
@@ -161,18 +161,18 @@ class FakturPajakController extends Controller
             ]);
         }
         
-        $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount')
+        $invoices = Invoice::select('id', 'invoice_number', 'customer_id', 'grand_total', 'tax_amount', 'dp_applied')
             ->with('customer:id,name')
             ->where('invoice_status', '!=', 'cancelled')
-            ->withoutDpServiceInvoices()
+            ->withoutSettledByDp()
             ->get()
             ->map(function ($invoice) {
                 return [
                     'id' => $invoice->id,
                     'invoice_number' => $invoice->invoice_number,
                     'customer_name' => $invoice->customer->name ?? 'N/A',
-                    'total_invoice' => $invoice->grand_total,
-                    'tax_amount' => $invoice->tax_amount
+                    'total_invoice' => $invoice->payableAmount(),
+                    'tax_amount' => $invoice->payableTaxAmount()
                 ];
             });
         

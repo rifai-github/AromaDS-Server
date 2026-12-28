@@ -113,6 +113,44 @@ trait HasDownPayment
         return max(round((float) $this->grand_total - (float) $this->dp_applied, 2), 0);
     }
 
+    /**
+     * CI tanpa sisa tagihan: pajak dan Accurate-nya sudah lewat invoice DP. CI yang DP-nya kurang
+     * tetap butuh faktur pajak dan masuk Accurate, sebesar sisanya (Pak Hengky 28 Des 2026).
+     */
+    public function isSettledByDp(): bool
+    {
+        return $this->isDpServiceInvoice() && $this->payableAmount() <= 0;
+    }
+
+    /** PPN dari nilai yang harus dibayar customer. */
+    public function payableTaxAmount(): float
+    {
+        return (float) $this->dp_applied > 0
+            ? round((float) $this->tax_amount * $this->payableAmount() / (float) $this->grand_total, 2)
+            : (float) $this->tax_amount;
+    }
+
+    /**
+     * Bagi sisa tagihan CI (sebelum PPN) ke baris-barisnya sesuai porsi; jumlahnya persis sisa itu.
+     *
+     * @param  array<int, float>  $netAmounts  nilai tiap baris setelah diskon
+     * @return array<int, float>
+     */
+    public function spreadDpRemainder(array $netAmounts): array
+    {
+        $remainder = round($this->payableAmount() - $this->payableTaxAmount(), 2);
+        $total = array_sum($netAmounts);
+        $running = $spread = 0.0;
+
+        return array_map(function ($net) use ($remainder, $total, &$running, &$spread) {
+            $running += $net;
+            $share = round(($total > 0 ? round($remainder * $running / $total, 2) : 0) - $spread, 2);
+            $spread += $share;
+
+            return $share;
+        }, $netAmounts);
+    }
+
     /** Alasan CI yang tertutup penuh tidak boleh dikirim atau ditandai Paid. */
     public function dpCoveredBlockReason(): ?string
     {
@@ -151,13 +189,14 @@ trait HasDownPayment
         return Schema::hasColumn('invoices', 'dp_applied') ? DB::raw("{$column} - dp_applied") : $column;
     }
 
-    /** Tanpa invoice CI: yang punya faktur pajak dan diexport ke CoreTax hanya invoice DP. */
-    public function scopeWithoutDpServiceInvoices($query)
+    /** Tanpa CI yang lunas oleh DP: fakturnya sudah di invoice DP. Lihat isSettledByDp(). */
+    public function scopeWithoutSettledByDp($query)
     {
         if (! Schema::hasColumn('invoices', 'dp_type')) {
             return $query;
         }
 
-        return $query->where(fn ($q) => $q->whereNull('invoices.dp_type')->orWhere('invoices.dp_type', '!=', self::DP_TYPE_SERVICE));
+        return $query->where(fn ($q) => $q->whereNull('invoices.dp_type')->orWhere('invoices.dp_type', '!=', self::DP_TYPE_SERVICE)
+            ->orWhereColumn('invoices.grand_total', '>', 'invoices.dp_applied'));
     }
 }
