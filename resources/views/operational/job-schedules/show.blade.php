@@ -3376,9 +3376,9 @@ document.addEventListener('DOMContentLoaded', function() {
             altInput: true,
             altFormat: "d/M/Y",
             allowInput: true,
-            // BA Date tidak boleh mundur dari tanggal assign tim (hari yang sama boleh),
-            // dan tidak boleh bertanggal di masa depan.
-            minDate: @json(optional($jobSchedule->resolveAssignDate())->format('Y-m-d')),
+            // BA Date tidak boleh lebih awal dari tanggal assign / Schedule Date (mana yang lebih
+            // dulu, hari yang sama boleh), dan tidak boleh bertanggal di masa depan.
+            minDate: @json(optional($jobSchedule->earliestBaDate())->format('Y-m-d')),
             maxDate: @json(\Carbon\Carbon::today()->format('Y-m-d')),
             onReady: function(selectedDates, dateStr, instance) {
                 // Hide the altInput initially since we use the display span

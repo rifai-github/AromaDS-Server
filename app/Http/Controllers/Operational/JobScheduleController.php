@@ -4799,13 +4799,13 @@ class JobScheduleController extends Controller
                 return redirect()->back()->with('error', $msg);
             }
 
-            // Tanggal BA tidak boleh mundur dari tanggal assign tim.
-            // Sama hari tetap sah (assign pagi, BA sore hari yang sama).
-            $assignDate = $jobSchedule->resolveAssignDate();
-            if ($assignDate && $baDate->lessThan($assignDate)) {
+            // Tanggal BA tidak boleh mundur dari tanggal assign tim atau Schedule Date, mana yang
+            // lebih awal. Sama hari tetap sah (assign pagi, BA sore hari yang sama).
+            $earliestBaDate = $jobSchedule->earliestBaDate();
+            if ($earliestBaDate && $baDate->lessThan($earliestBaDate)) {
                 $msg = sprintf(
-                    'BA Date tidak boleh lebih kecil dari tanggal Assign (%s).',
-                    $assignDate->format('d/m/Y')
+                    'BA Date tidak boleh lebih awal dari %s.',
+                    $earliestBaDate->format('d/m/Y')
                 );
                 if ($request->wantsJson()) {
                     return response()->json(['status' => 'error', 'message' => $msg], 422);

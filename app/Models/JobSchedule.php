@@ -193,6 +193,19 @@ class JobSchedule extends Model
         return $assignDate ? \Carbon\Carbon::parse($assignDate)->startOfDay() : null;
     }
 
+    /**
+     * Pak Hengky 28 Des 2026 (MDN-RV/26-09/0001): job yang telat diinput boleh diberi BA mundur
+     * sampai Schedule Date. Job yang di-assign sebelum jadwalnya tetap dibatasi tanggal assign.
+     */
+    public function earliestBaDate(): ?\Carbon\Carbon
+    {
+        $assignDate = $this->resolveAssignDate();
+
+        return $assignDate && $this->schedule_date?->lt($assignDate)
+            ? $this->schedule_date->copy()->startOfDay()
+            : $assignDate;
+    }
+
     public function jobAssignments()
     {
         return $this->hasMany(JobAssignment::class, 'job_number', 'job_number');

@@ -18,7 +18,8 @@ use Tests\TestCase;
 /**
  * Dua penjagaan tanggal yang diminta klien:
  * 1. Tanggal Job tidak boleh lebih kecil dari tanggal kontrak (sama hari boleh).
- * 2. BA Date tidak boleh lebih kecil dari tanggal assign tim (sama hari boleh).
+ * 2. BA Date tidak boleh lebih awal dari tanggal assign tim atau Schedule Date, mana yang lebih
+ *    dulu (sama hari boleh).
  * 3. BA Date tidak boleh bertanggal di masa depan (hari ini boleh).
  */
 class JobDateContractAndBaDateGuardTest extends TestCase
@@ -270,10 +271,35 @@ class JobDateContractAndBaDateGuardTest extends TestCase
 
         $this->assertSame(422, $response->getStatusCode());
         $this->assertSame(
-            'BA Date tidak boleh lebih kecil dari tanggal Assign (10/09/2026).',
+            'BA Date tidak boleh lebih awal dari 10/09/2026.',
             $response->getData(true)['message']
         );
         $this->assertNull($jobSchedule->fresh()->ba_date);
+    }
+
+    /** Pak Hengky 28 Des 2026: job telat diinput, BA boleh mundur sampai Schedule Date (10 Sep). */
+    public function test_late_assigned_job_ba_date_may_go_back_to_schedule_date(): void
+    {
+        $jobSchedule = $this->seedDoneJobWithAssignDate('2026-09-18');
+        $this->grantBaDatePermission();
+
+        foreach (['2026-09-09' => 422, '2026-09-10' => 200] as $baDate => $status) {
+            $request = Request::create('/operational/job-schedules/1/ba-date', 'POST', ['ba_date' => $baDate]);
+            $request->headers->set('Accept', 'application/json');
+
+            $response = app(JobScheduleController::class)->updateBaDate($request, $jobSchedule);
+
+            $this->assertSame($status, $response->getStatusCode(), $baDate);
+        }
+
+        $this->assertSame('2026-09-10', $jobSchedule->fresh()->ba_date->format('Y-m-d'));
+    }
+
+    public function test_job_assigned_before_its_schedule_keeps_the_assign_date_limit(): void
+    {
+        $jobSchedule = $this->seedDoneJobWithAssignDate('2026-09-05');
+
+        $this->assertSame('2026-09-05', $jobSchedule->earliestBaDate()->format('Y-m-d'));
     }
 
     public function test_ba_date_on_the_same_day_as_assign_date_is_allowed(): void
