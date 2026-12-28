@@ -1596,22 +1596,13 @@ class QuotationWizardController extends Controller
             return;
         }
 
-        $contract = Contract::findRenewalSource($request->get('existing_contract_id'))?->load('quotation');
+        $contract = Contract::findRenewalSource($request->get('existing_contract_id'));
         if (!$contract) {
             return;
         }
 
-        if (
-            $request->filled('branch_id')
-            && $contract->quotation
-            && (int) $contract->quotation->branch_id !== (int) $request->get('branch_id')
-        ) {
-            throw ValidationException::withMessages([
-                'existing_contract_id' => 'Contract lama tidak sesuai dengan cabang yang dipilih.',
-            ]);
-        }
-
         // Pak Hengky 13 Des 2026: di SQ Renewal yang tidak boleh berubah hanya Customer.
+        // Cabang boleh beda dari kontrak lama (Pak Hengky 28 Des 2026, ADS-AG/25-12/0039 Jakarta -> Palembang).
         $surveyIds = collect((array) $request->get('survey_tags', []))->filter(fn ($id) => is_numeric($id))->map(fn ($id) => (int) $id);
         if ($contract->customer_id && $surveyIds->isNotEmpty()
             && \App\Models\Survey::whereIn('id', $surveyIds)->whereNotNull('customer_id')

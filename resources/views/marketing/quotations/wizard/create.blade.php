@@ -2505,10 +2505,10 @@ $(document).ready(function() {
         }
 
         if ($('#quotation_type').val() === 'renewal' && $('#contract-field').hasClass('show')) {
-            // The branch changed, so whatever was picked no longer belongs here.
-            // The next search will fetch against the new branch on its own.
-            $('#existing_contract_id').val('').trigger('change.select2');
-            loadEligibleContracts();
+            // Pak Hengky 28 Des 2026: renewal boleh pindah cabang, jadi contract terpilih tetap dipakai.
+            if (!$('#existing_contract_id').val()) {
+                loadEligibleContracts();
+            }
         }
     }
 
@@ -2598,6 +2598,7 @@ $(document).ready(function() {
         // marketing kontrak lama saat kontrak renewal dipilih.
         if (!window.isPopulatingData && !window.isRestoringData) {
             window.marketingChosenByUser = true;
+            window.branchChosenByUser = false;
         }
         loadUserBranches(userId);
     });
@@ -2607,10 +2608,8 @@ $(document).ready(function() {
             return;
         }
 
-        if ($('#quotation_type').val() === 'renewal' && $('#contract-field').hasClass('show')) {
-            $('#existing_contract_id').val('').trigger('change.select2');
-            loadEligibleContracts();
-        }
+        window.branchChosenByUser = true;
+        reloadEligibleContractsIfRenewal();
     });
 
     // Load branches on page load if marketing is pre-selected
@@ -6776,7 +6775,10 @@ $(document).ready(function() {
                         ? chosenMarketing
                         : data.marketing_id;
                     $('#marketing_id').val(renewalMarketing).trigger('change.select2'); // tampilan saja; loadUserBranches dipanggil manual
-                    if (data.branch_id) {
+                    // Cabang yang dipilih sendiri tidak ditimpa cabang contract lama (Pak Hengky 28 Des 2026).
+                    if (window.branchChosenByUser && getCurrentBranchId() && String(renewalMarketing) === String(chosenMarketing)) {
+                        loadUserBranches(renewalMarketing, getCurrentBranchId(), true);
+                    } else if (data.branch_id) {
                         loadUserBranches(renewalMarketing, data.branch_id, true);
                     } else {
                         loadUserBranches(renewalMarketing, null, true);

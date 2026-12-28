@@ -7,7 +7,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class QuotationWizardRenewalContractSelectionTest extends TestCase
@@ -69,16 +68,17 @@ class QuotationWizardRenewalContractSelectionTest extends TestCase
         $this->assertTrue(true);
     }
 
-    public function test_renewal_contract_must_match_selected_branch(): void
+    /** Pak Hengky 28 Des 2026: kontrak lama Jakarta boleh di-renew ke cabang Palembang. */
+    public function test_renewal_contract_may_move_to_another_branch(): void
     {
-        $this->expectException(ValidationException::class);
-
         $this->invokeSelectionValidation(new Request([
             'quotation_type' => 'renewal',
             'existing_contract_id' => 20,
             'marketing_id' => 7,
             'branch_id' => 2,
         ]));
+
+        $this->assertTrue(true);
     }
 
     public function test_matching_renewal_contract_passes_selection_validation(): void
