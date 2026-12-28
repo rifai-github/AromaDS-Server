@@ -188,16 +188,19 @@ class DownPaymentInvoiceTest extends TestCase
         $this->assertEquals(999000, $dp->fresh()->outstanding, 'Tagihan DP sendiri tidak berubah.');
     }
 
-    public function test_next_dp_is_due_after_its_invoice_date(): void
+    public function test_next_dp_is_billed_at_the_start_of_its_period(): void
     {
-        $this->job('install', 1, '2027-01-02');
+        $this->job('install', 1, '2027-01-20');
         $this->generate();
-        Carbon::setTestNow('2027-04-05 01:00:00');
+        Carbon::setTestNow('2027-03-31 01:00:00');
         $this->generate();
+        $this->assertNull($this->invoice('Period 2'));
 
+        Carbon::setTestNow('2027-04-01 01:00:00');
+        $this->generate();
         $next = $this->invoice('Period 2');
-        $this->assertSame('2027-04-02', $next->invoice_date->toDateString());
-        $this->assertSame('2027-07-01', $next->due_date->toDateString(), 'Jarak jatuh tempo sama dengan DP sebelumnya (90 hari).');
+        $this->assertSame('2027-04-01', $next->invoice_date->toDateString(), 'Awal periode, bukan 20 April.');
+        $this->assertSame('2027-06-30', $next->due_date->toDateString(), 'Jarak jatuh tempo sama dengan DP sebelumnya (90 hari).');
     }
 
     public function test_dpf_job_cuts_the_dp_but_a_month_without_service_does_not(): void

@@ -1773,7 +1773,7 @@ class Contract extends Model
 
     /**
      * Kontrak DP: ditagih di muka per periode TOP (invoice DP), lalu dipotong invoice CI bulanan.
-     * Asumsi 24 Des 2026 (belum dijawab klien): semua kontrak Before Service adalah kontrak DP.
+     * Pak Hengky 28 Des 2026: semua kontrak Before Service adalah kontrak DP.
      */
     public function usesDownPayment(): bool
     {

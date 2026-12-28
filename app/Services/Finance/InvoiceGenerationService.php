@@ -2253,7 +2253,7 @@ class InvoiceGenerationService
     /**
      * Klien 27 Nov 2026 (poin 3 & jawaban 4): periode invoice ke-2 dst mengikuti TOP penagihan.
      *  - Tanggal yang diharapkan = tanggal invoice pertama periode sebelumnya + interval TOP.
-     *  - Before Service: terbit pada tanggal itu, tanpa menunggu service.
+     *  - Before Service (kontrak DP): terbit di awal periodenya, tanpa menunggu service.
      *  - After Service: job service ter-assign di periode ini harus sudah selesai + BA; tanggal
      *    invoice = yang lebih akhir antara tanggal harapan dan BA Date service terakhirnya
      *    (service 3 Feb terlaksana 5 Feb → invoice 5 Feb, berikutnya ikut 5 Maret). Periode
@@ -2326,7 +2326,12 @@ class InvoiceGenerationService
                 continue;
             }
 
-            $expectedDate = Carbon::parse($previousInvoices->first()->invoice_date)->addMonthsNoOverflow($topMonths)->startOfDay();
+            // Pak Hengky 28 Des 2026: DP berikutnya terbit saat masuk periodenya (awal periode kontrak),
+            // bukan dari tanggal DP sebelumnya. Tidak pernah lebih awal dari DP sebelumnya.
+            $previousDate = Carbon::parse($previousInvoices->first()->invoice_date)->startOfDay();
+            $expectedDate = $contract->usesDownPayment()
+                ? $periodStart->copy()->startOfDay()->max($previousDate)
+                : $previousDate->copy()->addMonthsNoOverflow($topMonths);
             if (now()->startOfDay()->lt($expectedDate)) {
                 continue;
             }
