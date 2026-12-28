@@ -985,6 +985,26 @@ class ContractRenewalController extends Controller
         ];
     }
 
+    /**
+     * Pak Hengky 28 Des 2026 (ADS-AG/26-01/0051, 5 gedung): dicari di semua survey kontrak, bukan
+     * hanya survey utama. Cadangan per nama hanya di gedung yang sama (AHU 1 ada di dua gedung).
+     */
+    private function renewalSurveyDetailForRoom(Contract $contract, $roomId, ?\App\Models\MasterRoom $room = null): ?\App\Models\SurveyDetail
+    {
+        $surveys = $this->getRenewalSurveys($contract);
+        $detail = $roomId ? $surveys->flatMap->surveyDetails->firstWhere('room_id', $roomId) : null;
+        if ($detail || ! $room) {
+            return $detail;
+        }
+
+        $roomName = strtolower(trim((string) $room->room_name));
+
+        return $surveys
+            ->filter(fn ($survey) => ! $survey->building_id || ! $room->building_id || (int) $survey->building_id === (int) $room->building_id)
+            ->flatMap->surveyDetails
+            ->first(fn ($detail) => strtolower(trim((string) $detail->room_name)) === $roomName);
+    }
+
     private function buildRenewalRooms(Contract $contract, $activeUnitOnWalls)
     {
         $rooms = $contract->contractRooms->map(function ($room) use ($contract, $activeUnitOnWalls) {
@@ -1000,21 +1020,7 @@ class ContractRenewalController extends Controller
                             })->first();
                     }
 
-                    $surveyDetail = null;
-                    if ($contract->quotation?->survey && $room->room_id) {
-                        $surveyDetail = $contract->quotation->survey->surveyDetails
-                            ->where('room_id', $room->room_id)
-                            ->first();
-                    }
-
-                    if (!$surveyDetail && $contract->quotation?->survey && $room->room) {
-                        $roomName = strtolower(trim((string) $room->room->room_name));
-                        $surveyDetail = $contract->quotation->survey->surveyDetails
-                            ->filter(function ($detail) use ($roomName) {
-                                return strtolower(trim((string) $detail->room_name)) === $roomName;
-                            })
-                            ->first();
-                    }
+                    $surveyDetail = $this->renewalSurveyDetailForRoom($contract, $room->room_id, $room->room);
 
                     return [
                         'room_id' => $surveyDetail->id ?? $room->room_id,
@@ -1074,12 +1080,7 @@ class ContractRenewalController extends Controller
                     return null;
                 }
 
-                $surveyDetail = null;
-                if ($contract->quotation?->survey && $resolvedRoomId) {
-                    $surveyDetail = $contract->quotation->survey->surveyDetails
-                        ->where('room_id', $resolvedRoomId)
-                        ->first();
-                }
+                $surveyDetail = $this->renewalSurveyDetailForRoom($contract, $resolvedRoomId);
 
                 $quotRoom = null;
                 if ($resolvedRoomId) {

@@ -75,4 +75,33 @@ class RenewalMergeSameRoomTest extends TestCase
         $this->assertCount(2, $merged['rooms']);
         $this->assertSame(21, $merged['rentals']->first()['contract_room_id']);
     }
+
+    /** Pak Hengky 28 Des 2026 (ADS-AG/26-01/0051): AHU 1 ada di beberapa lantai dan di gedung survey lain. */
+    public function test_room_finds_its_own_survey_detail_across_floors_and_surveys(): void
+    {
+        $survey = function (int $id, int $building, array $details) {
+            $survey = (new \App\Models\Survey)->forceFill(['id' => $id, 'building_id' => $building]);
+
+            return $survey->setRelation('surveyDetails', collect($details)->map(
+                fn ($d) => (new \App\Models\SurveyDetail)->forceFill(['id' => $d[0], 'room_id' => $d[1], 'room_name' => $d[2]])->setRelation('room', null)
+            ));
+        };
+        $main = $survey(1, 7, [[11, 501, 'AHU 1'], [12, 502, 'AHU 1'], [13, null, 'Lobby']]);
+        $other = $survey(2, 8, [[21, 601, 'AHU 1']]);
+        $quotation = (new \App\Models\Quotation)->setRelation('survey', $main)
+            ->setRelation('quotationSurveys', collect([(object) ['survey' => $main], (object) ['survey' => $other]]));
+        $contract = (new \App\Models\Contract)->setRelation('quotation', $quotation)->setRelation('contractSurveys', collect());
+
+        $method = new \ReflectionMethod(ContractRenewalController::class, 'renewalSurveyDetailForRoom');
+        $method->setAccessible(true);
+        $find = function (int $id, int $building, string $name) use ($method, $contract) {
+            $room = (new \App\Models\MasterRoom)->forceFill(['id' => $id, 'building_id' => $building, 'room_name' => $name]);
+
+            return $method->invoke(app(ContractRenewalController::class), $contract, $id, $room)?->id;
+        };
+
+        $this->assertSame([11, 12, 21], [$find(501, 7, 'AHU 1'), $find(502, 7, 'AHU 1'), $find(601, 8, 'AHU 1')]);
+        $this->assertSame(13, $find(503, 7, 'Lobby'));
+        $this->assertNull($find(602, 8, 'Lobby'));
+    }
 }
