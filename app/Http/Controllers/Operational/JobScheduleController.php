@@ -1552,6 +1552,8 @@ class JobScheduleController extends Controller
             ], 422);
         }
 
+        $jobSchedule = $this->jobForSelectedRooms($jobSchedule, (array) $request->input('room_ids', []));
+
         $jobSchedule->load(['jobAssignSchedules.jobAssignMaterialIssues.materialIssue.items.product']);
 
         try {
@@ -4035,6 +4037,10 @@ class JobScheduleController extends Controller
                 $transitionValidation = $this->validateWebCompletionTransition($jobSchedule, $request->status);
                 if ($transitionValidation !== true) {
                     return response()->json($transitionValidation, 422);
+                }
+
+                if (in_array($request->status, ['suspend', 'dpf'], true)) {
+                    $jobSchedule = $this->jobForSelectedRooms($jobSchedule, (array) $request->input('room_ids', []));
                 }
 
                 $updateData['status'] = $request->status;
@@ -11250,6 +11256,68 @@ class JobScheduleController extends Controller
         return str_starts_with((string) $followUp->internal_notes, "Lanjutan dari Job {$candidate->job_number}");
     }
 
+    /** Pindahkan room terpilih ke job baru (salinan job asal); job asal tetap memegang room lainnya. */
+    private function splitRoomsIntoNewJob(JobSchedule $jobSchedule, array $roomIds): JobSchedule
+    {
+        $clonedJob = $jobSchedule->replicate();
+        $clonedJob->ba_date = null;
+        $clonedJob->ba_number = null;
+        $clonedJob->completed_at = null;
+        $clonedJob->save();
+
+        \App\Models\JobScheduleRoom::whereIn('id', $roomIds)
+            ->update(['job_schedule_id' => $clonedJob->id]);
+
+        return $clonedJob;
+    }
+
+    /**
+     * Suspend/Unsuspend/DPF dari Room View hanya mengenai room yang dicentang (DR 29 Des 2026,
+     * ADS-AG/26-09/0182: 1 job berisi 9 room, centang 1 room men-suspend semuanya). Tanpa pilihan
+     * room, atau bila semua room job dicentang, job-nya sendiri yang dipakai.
+     */
+    private function jobForSelectedRooms(JobSchedule $jobSchedule, array $roomIds): JobSchedule
+    {
+        $roomIds = array_values(array_unique(array_map('intval', $roomIds)));
+        if ($roomIds === []) {
+            return $jobSchedule;
+        }
+
+        return DB::transaction(function () use ($jobSchedule, $roomIds) {
+            $rooms = \App\Models\JobScheduleRoom::where('job_schedule_id', $jobSchedule->id)->lockForUpdate()->get();
+            $selected = $rooms->whereIn('id', $roomIds);
+            if ($selected->count() !== count($roomIds)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'room_ids' => 'Data ruangan job ini sudah berubah. Refresh halaman lalu ulangi.',
+                ]);
+            }
+
+            $others = $rooms->whereNotIn('id', $roomIds)
+                ->where('status', '!=', \App\Models\JobScheduleRoom::STATUS_CANCELLED);
+            if ($others->isEmpty()) {
+                return $jobSchedule;
+            }
+
+            // Item material tersimpan di job asal; memindahkan room-nya membuat stok/material lepas dari job.
+            $names = $selected->pluck('room_name')->filter()->unique();
+            $hasMaterial = \App\Models\MaterialIssueItem::whereIn('room_name', $names)
+                ->whereHas('materialIssue.jobAssignMaterialIssues.jobAssignSchedule', fn ($q) => $q->where('job_schedule_id', $jobSchedule->id))
+                ->exists();
+            if ($hasMaterial) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'room_ids' => 'Material ruangan '.$names->implode(', ').' sudah dibuat. Unassign Material dulu, atau centang semua ruangan job ini.',
+                ]);
+            }
+
+            $newJob = $this->splitRoomsIntoNewJob($jobSchedule, $roomIds);
+            \App\Models\JobScheduleRoomAssignment::whereIn('job_schedule_room_id', $roomIds)
+                ->where('job_schedule_id', $jobSchedule->id)
+                ->update(['job_schedule_id' => $newJob->id]);
+
+            return $newJob;
+        });
+    }
+
     /**
      * STUDY CASE B2: Bulk Update Room Assignments
      */
@@ -11324,17 +11392,7 @@ class JobScheduleController extends Controller
                 // The parent JobSchedule safely retains all history/assignments for unselected rooms.
                 if (!empty($unselectedRoomIds)) {
                     
-                    // Clone the Job
-                    $clonedJob = $jobSchedule->replicate();
-                    $clonedJob->ba_date = null;
-                    $clonedJob->ba_number = null;
-                    $clonedJob->completed_at = null;
-                    $clonedJob->save();
-                    
-                    // Move SELECTED rooms to the cloned job!
-                    \App\Models\JobScheduleRoom::whereIn('id', $assignedRoomIds)
-                        ->update(['job_schedule_id' => $clonedJob->id]);
-                    
+                    $this->splitRoomsIntoNewJob($jobSchedule, $assignedRoomIds);
                 }
             }
 

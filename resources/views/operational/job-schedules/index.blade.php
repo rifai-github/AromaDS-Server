@@ -4381,6 +4381,10 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
                 let url = '';
                 let method = 'POST';
                 let body = {};
+                // Room View: Suspend/Unsuspend/DPF hanya untuk room yang dicentang di job ini.
+                const roomIds = viewMode === 'room'
+                    ? Array.from(document.querySelectorAll('.row-checkbox:checked')).filter(cb => cb.dataset.jobId === String(id)).map(cb => cb.value)
+                    : [];
                 
                 if (actionType === 'suspend' || actionType === 'dpf') {
                     // Update Status via PUT
@@ -4388,11 +4392,13 @@ function loadRoomsForJobSchedule(unitId, selectedRoomId = null) {
                     method = 'PUT'; // Laravel resource update uses PUT/PATCH
                     body = { 
                         status: actionType,
+                        room_ids: roomIds,
                         _token: '{{ csrf_token() }}',
                         _method: 'PUT' // Spoof method for Laravel
                     };
                 } else if (actionType === 'unsuspend') {
                     url = `/operational/job-schedules/${id}/unsuspend`;
+                    body = { room_ids: roomIds };
                 } else if (actionType === 'unassign_team') {
                     // Handled by bulk endpoint above
                     continue;
