@@ -6721,21 +6721,9 @@ class JobController extends Controller
         ]);
     }
 
-    /**
-     * PIC yang sudah disimpan untuk kunjungan ini: laporan job sendiri, atau "Simpan PIC" di job
-     * saudara senomor (APK menggabungkan ruangannya dalam satu kartu). Laporan saudara yang sudah
-     * selesai tidak dipakai - itu PIC kunjungan sebelumnya.
-     */
-    private function savedVisitPic(JobSchedule $job): ?\App\Models\JobReport
-    {
-        $report = app(\App\Services\Operational\JobWebCompletionService::class)->visitReportFor($job);
-
-        return $report && ((int) $report->job_schedule_id === (int) $job->id || ! $report->completed_at) ? $report : null;
-    }
-
     private function visitPicPayload(JobSchedule $job): ?array
     {
-        $report = $this->savedVisitPic($job);
+        $report = app(\App\Services\Operational\JobWebCompletionService::class)->savedVisitPic($job);
 
         return $report ? [
             'name' => $report->pic_name,
@@ -6828,7 +6816,7 @@ class JobController extends Controller
 
             $this->syncInstallRoomsFromActiveUnitOnWall($job);
 
-            $savedPic = $this->savedVisitPic($job);
+            $savedPic = app(\App\Services\Operational\JobWebCompletionService::class)->savedVisitPic($job);
             $hasPicPhoto = $request->hasFile('pic_photo') || !empty($savedPic?->photo_pic);
             $hasSignature = $request->filled('signature') || !empty($savedPic?->signature_file) || !empty($savedPic?->signature_data);
 

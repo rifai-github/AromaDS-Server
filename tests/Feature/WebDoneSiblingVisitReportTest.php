@@ -252,6 +252,32 @@ class WebDoneSiblingVisitReportTest extends TestCase
             ->assertSuccessful();
     }
 
+    /** Hengky 29 Des 2026 16.26: PIC dari "Simpan PIC" APK dipakai web, tidak perlu diisi ulang. */
+    public function test_web_ba_reuses_pic_saved_from_the_apk_by_this_visit(): void
+    {
+        $this->insertOfficeVisitReport();
+        DB::table('job_reports')->update(['completed_at' => null]); // baru "Simpan PIC", belum BA
+        DB::table('job_schedules')->update(['ba_number' => 'BA-1', 'ba_date' => '2026-12-29']);
+        $service = app(JobWebCompletionService::class);
+
+        // 52381 = ruangan lain dari nomor job yang sama; 52378 = pemilik "Simpan PIC".
+        foreach ([52381, 52378] as $jobId) {
+            $service->finalizeWithBa(JobSchedule::findOrFail($jobId), [
+                'pic_name' => 'Ibu Mars', 'pic_position' => null, 'notes' => null,
+                'signature_base64' => null, 'pic_photo' => null, 'work_photos' => [],
+            ], 1);
+
+            $report = DB::table('job_reports')->where('job_schedule_id', $jobId)->first();
+            $this->assertSame('job-verifications/pic_52378.jpg', $report->photo_pic);
+            $this->assertSame('job-verifications/signature_52378.png', $report->signature_file);
+            $this->assertSame('data:image/png;base64,c2ln', $report->signature_data);
+            $this->assertSame('Office Manager', $report->pic_position);
+        }
+
+        // Laporan saudara yang sudah selesai = kunjungan sebelumnya, tidak dipakai job yang belum punya PIC.
+        $this->assertNull($service->savedVisitPic(JobSchedule::findOrFail(52384)));
+    }
+
     public function test_web_done_without_any_visit_report_creates_nothing(): void
     {
         $this->completeScheduleRoomsFromWeb(52381);

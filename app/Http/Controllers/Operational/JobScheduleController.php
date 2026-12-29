@@ -3513,9 +3513,11 @@ class JobScheduleController extends Controller
 
         $suspensionBadge = app(\App\Services\Operational\ContractRoomSuspensionService::class)->jobSuspensionBadge($jobSchedule);
         $changeRentalHoldBadge = app(\App\Services\Operational\ChangeRentalHoldService::class)->jobHoldBadge($jobSchedule);
+        $savedPic = app(\App\Services\Operational\JobWebCompletionService::class)->savedVisitPic($jobSchedule);
 
         return view('operational.job-schedules.show', compact(
             'jobSchedule',
+            'savedPic',
             'suspensionBadge',
             'changeRentalHoldBadge',
             'jobScheduleQuotationFallback',
@@ -5852,9 +5854,9 @@ class JobScheduleController extends Controller
 
         // PIC photo + signature are mandatory (mirrors verifyJob:4046-4053),
         // allowing already-saved values from a prior partial submission.
-        $existingReport = \App\Models\JobReport::where('job_schedule_id', $jobSchedule->id)->first();
-        $hasPicPhoto = $request->hasFile('pic_photo') || !empty($existingReport?->photo_pic);
-        $hasSignature = $request->filled('signature') || !empty($existingReport?->signature_file) || !empty($existingReport?->signature_data);
+        $savedPic = app(\App\Services\Operational\JobWebCompletionService::class)->savedVisitPic($jobSchedule);
+        $hasPicPhoto = $request->hasFile('pic_photo') || !empty($savedPic?->photo_pic);
+        $hasSignature = $request->filled('signature') || !empty($savedPic?->signature_file) || !empty($savedPic?->signature_data);
 
         if (!$hasPicPhoto || !$hasSignature) {
             return response()->json([

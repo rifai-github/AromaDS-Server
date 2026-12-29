@@ -102,6 +102,7 @@ class JobWebCompletionService
 
         // Create/update the JobReport, mirroring verifyJob:4167-4195.
         $existingJobReport = JobReport::where('job_schedule_id', $jobScheduleId)->first();
+        $savedPic = $this->savedVisitPic($jobSchedule);
 
         $beforeWorkPhoto = JobPhoto::where('job_schedule_id', $jobScheduleId)
             ->where('photo_type', 'Before Work')
@@ -119,18 +120,18 @@ class JobWebCompletionService
                 'technician_id' => $userId,
                 'job_type' => $jobSchedule->type,
                 'notes' => $verification['notes'] ?? $jobSchedule->internal_notes,
-                'photo_pic' => $picPhotoPath ?: $existingJobReport?->photo_pic,
-                'signature_file' => $signaturePath ?: $existingJobReport?->signature_file,
-                'signature_data' => $verification['signature_base64'] ?: $existingJobReport?->signature_data,
-                'pic_name' => $verification['pic_name'] ?: $existingJobReport?->pic_name,
+                'photo_pic' => $picPhotoPath ?: $savedPic?->photo_pic,
+                'signature_file' => $signaturePath ?: $savedPic?->signature_file,
+                'signature_data' => $verification['signature_base64'] ?: $savedPic?->signature_data,
+                'pic_name' => $verification['pic_name'] ?: $savedPic?->pic_name,
                 ...(\App\Models\JobReport::supportsPicPosition()
-                    ? ['pic_position' => ($verification['pic_position'] ?? null) ?: $existingJobReport?->pic_position]
+                    ? ['pic_position' => ($verification['pic_position'] ?? null) ?: $savedPic?->pic_position]
                     : []),
                 'photos' => ! empty($workPhotoPaths) ? $workPhotoPaths : ($existingJobReport?->photos ?: null),
                 'photo_before' => $beforeWorkPhoto ?: $existingJobReport?->photo_before,
                 'photo_after' => $afterWorkPhoto ?: $existingJobReport?->photo_after,
                 'completed_at' => $now,
-                'signature_at' => $signaturePath ? $now : $existingJobReport?->signature_at,
+                'signature_at' => $signaturePath ? $now : $savedPic?->signature_at,
             ]
         );
 
@@ -265,6 +266,18 @@ class JobWebCompletionService
             ->filter($hasVisitData)
             ->sortByDesc(fn (JobReport $report) => optional($report->signature_at ?? $report->completed_at ?? $report->updated_at)->getTimestamp() ?? 0)
             ->first();
+    }
+
+    /**
+     * PIC yang sudah disimpan untuk kunjungan ini: laporan job sendiri, atau "Simpan PIC" di job
+     * saudara senomor (APK menggabungkan ruangannya dalam satu kartu). Laporan saudara yang sudah
+     * selesai tidak dipakai - itu PIC kunjungan sebelumnya.
+     */
+    public function savedVisitPic(JobSchedule $job): ?JobReport
+    {
+        $report = $this->visitReportFor($job);
+
+        return $report && ((int) $report->job_schedule_id === (int) $job->id || ! $report->completed_at) ? $report : null;
     }
 
     /**

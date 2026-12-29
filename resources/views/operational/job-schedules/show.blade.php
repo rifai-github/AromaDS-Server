@@ -2252,20 +2252,30 @@
                     Pastikan semua ruangan sudah selesai dengan foto before/after sebelum menyimpan PIC, tanda tangan, dan BA.
                     Jika sebagian ruangan belum selesai, centang opsi di bawah agar ruangan tersebut dipindahkan ke Job baru.
                 </p>
+                {{-- PIC dari "Simpan PIC" di APK (Hengky 29 Des 2026 16.26): cukup diperiksa, tidak diisi ulang. --}}
+                @php
+                    $savedPicPhoto = $savedPic?->photo_pic ? asset('uploads/'.preg_replace('#^uploads/#', '', $savedPic->photo_pic)) : null;
+                    $savedPicSignature = $savedPic?->signature_file
+                        ? asset('uploads/'.preg_replace('#^uploads/#', '', $savedPic->signature_file))
+                        : ($savedPic?->signature_data ?: null);
+                @endphp
                 <form id="doneJobBaForm" enctype="multipart/form-data">
                     @csrf
                     <div class="mb-3">
                         <label class="form-label fw-bold">Nama PIC Lapangan <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" name="pic_name" id="baPicName" required>
+                        <input type="text" class="form-control" name="pic_name" id="baPicName" value="{{ $savedPic?->pic_name }}" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold">Jabatan PIC</label>
-                        <input type="text" class="form-control" name="pic_position" id="baPicPosition" maxlength="255" placeholder="Contoh: Building Manager">
+                        <input type="text" class="form-control" name="pic_position" id="baPicPosition" value="{{ $savedPic?->pic_position }}" maxlength="255" placeholder="Contoh: Building Manager">
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold">Foto PIC <span class="text-danger">*</span></label>
-                        <input type="file" class="form-control" name="pic_photo" id="baPicPhoto" accept="image/*" capture="environment">
-                        <div class="form-text">Di tablet/HP tombol ini menawarkan kamera. Bisa juga unggah file.</div>
+                        @if($savedPicPhoto)
+                        <div class="mb-2"><img src="{{ $savedPicPhoto }}" alt="Foto PIC tersimpan" style="max-height:140px;border:1px solid #d1d5db;border-radius:6px;"></div>
+                        @endif
+                        <input type="file" class="form-control" name="pic_photo" id="baPicPhoto" data-saved="{{ $savedPicPhoto ? 1 : 0 }}" accept="image/*" capture="environment">
+                        <div class="form-text">{{ $savedPicPhoto ? 'Foto PIC sudah tersimpan. Unggah hanya jika ingin menggantinya.' : 'Di tablet/HP tombol ini menawarkan kamera. Bisa juga unggah file.' }}</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold">Foto Dokumentasi Tambahan (opsional)</label>
@@ -2273,8 +2283,12 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold">Tanda Tangan PIC <span class="text-danger">*</span></label>
+                        @if($savedPicSignature)
+                        <div class="mb-2"><img src="{{ $savedPicSignature }}" alt="Tanda tangan PIC tersimpan" style="max-height:140px;border:1px solid #d1d5db;border-radius:6px;background:#fff;"></div>
+                        <div class="form-text mb-2">Tanda tangan sudah tersimpan. Isi kotak di bawah hanya jika ingin menggantinya.</div>
+                        @endif
                         <div style="border:1px solid #d1d5db;border-radius:6px;background:#fff;">
-                            <canvas id="baSignaturePad" style="width:100%;height:180px;touch-action:none;"></canvas>
+                            <canvas id="baSignaturePad" data-saved="{{ $savedPicSignature ? 1 : 0 }}" style="width:100%;height:180px;touch-action:none;"></canvas>
                         </div>
                         <button type="button" class="btn btn-outline-secondary btn-sm mt-2" onclick="clearBaSignature()">
                             <i class="fas fa-eraser"></i> Hapus Tanda Tangan
@@ -2282,7 +2296,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold">Catatan (opsional)</label>
-                        <textarea class="form-control" name="notes" id="baNotes" rows="2"></textarea>
+                        <textarea class="form-control" name="notes" id="baNotes" rows="2">{{ $savedPic?->notes }}</textarea>
                     </div>
                     <div class="mb-3 form-check">
                         <input type="checkbox" class="form-check-input" name="cannot_complete_all_rooms" id="baCannotCompleteAllRooms">
@@ -3713,12 +3727,14 @@ function submitDoneJobBa() {
         Swal.fire('Lengkapi Data', 'Nama PIC wajib diisi.', 'warning');
         return;
     }
-    if (!baSignaturePad || baSignaturePad.isEmpty()) {
+    const signatureDrawn = baSignaturePad && !baSignaturePad.isEmpty();
+    if (!signatureDrawn && document.getElementById('baSignaturePad').dataset.saved !== '1') {
         Swal.fire('Lengkapi Data', 'Tanda tangan PIC wajib diisi.', 'warning');
         return;
     }
-    const picPhoto = document.getElementById('baPicPhoto').files;
-    if (!picPhoto.length) {
+    const picPhotoInput = document.getElementById('baPicPhoto');
+    const picPhoto = picPhotoInput.files;
+    if (!picPhoto.length && picPhotoInput.dataset.saved !== '1') {
         Swal.fire('Lengkapi Data', 'Foto PIC wajib diunggah.', 'warning');
         return;
     }
@@ -3727,8 +3743,8 @@ function submitDoneJobBa() {
     fd.append('pic_name', picName);
     const picPosition = (document.getElementById('baPicPosition')?.value || '').trim();
     if (picPosition) fd.append('pic_position', picPosition);
-    fd.append('signature', baSignaturePad.toDataURL('image/png'));
-    fd.append('pic_photo', picPhoto[0]);
+    if (signatureDrawn) fd.append('signature', baSignaturePad.toDataURL('image/png'));
+    if (picPhoto.length) fd.append('pic_photo', picPhoto[0]);
     const work = document.getElementById('baWorkPhotos').files;
     for (let i = 0; i < work.length; i++) fd.append('photos[]', work[i]);
     const notes = document.getElementById('baNotes').value;
