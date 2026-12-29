@@ -3955,7 +3955,8 @@ class JobAdviceController extends Controller
             DB::beginTransaction();
             
             $addedCount = 0;
-            $errors = [];
+            $addedRoomCount = 0;
+            $roomsWithoutRental = [];
             
             foreach ($request->rooms as $roomData) {
                 // MOM9: Validate that either contract_room_id or quotation_room_id is provided
@@ -4173,8 +4174,11 @@ class JobAdviceController extends Controller
                 // Skip if still no rental found
                 if (empty($rentalProductDetails)) {
                     \Log::warning("No rental found for room", ['room_data' => $roomData]);
+                    $roomsWithoutRental[] = $roomName;
                     continue;
                 }
+
+                $addedBeforeRoom = $addedCount;
 
                 // FIX ISSUE 1: Create JobAdviceRoom for EACH rental
                 foreach ($rentalProductDetails as $detail) {
@@ -4225,14 +4229,18 @@ class JobAdviceController extends Controller
                         $addedCount++;
                     }
                 }
+
+                $addedRoomCount += $addedCount > $addedBeforeRoom ? 1 : 0;
             }
             
             DB::commit();
             
-            if (count($errors) > 0) {
+            // DR 29 Des 2026 (MKS-JA/26-12/0023): layar menulis "6 ruangan berhasil" padahal nol yang masuk.
+            if (count($roomsWithoutRental) > 0) {
                 return response()->json([
                     'status' => 'warning', // Use warning to show partial success or specific errors
-                    'message' => implode("\\n", $errors) . ($addedCount > 0 ? "\\n\\n{$addedCount} room berhasil ditambahkan." : ""),
+                    'message' => ($addedRoomCount > 0 ? "{$addedRoomCount} ruangan berhasil ditambahkan. " : '')
+                        . 'Tidak ditambahkan karena rentalnya tidak ditemukan di SQ/kontrak: ' . implode(', ', $roomsWithoutRental) . '.',
                     'success' => $addedCount > 0, // success is true if at least one was added, or usage depends on FE
                     'added_count' => $addedCount
                 ]);
@@ -4240,7 +4248,7 @@ class JobAdviceController extends Controller
             
             return response()->json([
                 'status' => 'success',
-                'message' => "{$addedCount} ruangan berhasil ditambahkan.",
+                'message' => "{$addedRoomCount} ruangan berhasil ditambahkan.",
                 'added_count' => $addedCount
             ]);
             

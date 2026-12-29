@@ -65,4 +65,30 @@ class QuotationRoomSameNameFloorTest extends TestCase
         $this->assertSame([70, 'TOILET PRIA'], $resolve(1));
         $this->assertSame([50, 'TOILET PRIA'], $resolve(2));
     }
+
+    /** DR 29 Des 2026 (MKS-SQ/26-12/0027 rev 1): survey header diganti, ruangan lama jadi "custom_...". */
+    public function test_rental_of_a_restored_custom_room_keeps_its_survey_room(): void
+    {
+        $controller = app(QuotationWizardController::class);
+        $call = fn (string $method, ...$args) => (new \ReflectionMethod($controller, $method))->invoke($controller, ...$args);
+
+        $items = $call('rentalItemsWithSelectedRooms', \Illuminate\Http\Request::create('/x', 'POST', [
+            'rental_items' => [
+                'a' => ['survey_id' => 1, 'room_id' => 'custom_9_50', 'room_name' => 'TOILET PRIA - Custom Room', 'product_id' => 22],
+                'b' => ['survey_id' => 1, 'room_id' => 'custom_new', 'room_name' => 'GUDANG - Office', 'product_id' => 22],
+                'c' => ['survey_id' => 1, 'room_id' => 1, 'room_name' => 'TOILET PRIA', 'product_id' => 22],
+            ],
+            'room_selections_data' => [
+                ['room_id' => 'custom_9_50', 'master_room_id' => 50, 'room_name' => 'TOILET PRIA'],
+                ['room_id' => 'custom_new', 'master_room_id' => '', 'room_name' => 'GUDANG'],
+                ['room_id' => 1, 'master_room_id' => 70, 'room_name' => 'TOILET PRIA'],
+            ],
+        ]));
+
+        $this->assertSame([1, 2], $call('resolveQuotationDetailSurveyAndRoom', $items['a'], [1]), 'Lantai 5, bukan lantai 7');
+        $this->assertSame('TOILET PRIA', $items['a']['room_name']);
+        $this->assertSame([1, null], $call('resolveQuotationDetailSurveyAndRoom', $items['b'], [1]));
+        $this->assertSame('GUDANG', $items['b']['room_name']);
+        $this->assertSame([1, 1], $call('resolveQuotationDetailSurveyAndRoom', $items['c'], [1]));
+    }
 }

@@ -416,4 +416,23 @@ class JobAdviceRemoveHeaderOnlyTest extends TestCase
             DB::table('job_advice_rooms')->where('job_advice_id', 70)->pluck('remove_job_schedule_id')->map(fn ($id) => (int) $id)->all()
         );
     }
+
+    /** DR 29 Des 2026 (MKS-JA/26-12/0023): layar bilang berhasil padahal ruangan tanpa rental dilewati. */
+    public function test_add_rooms_reports_rooms_that_have_no_rental(): void
+    {
+        $jobAdvice = $this->draftRemoveJobAdvice();
+        DB::table('job_schedules')->delete();
+        DB::table('contract_rentals')->where('room_id', 46191)->delete();
+        $add = fn (array $ids) => app(JobAdviceController::class)->addRooms(
+            $this->jsonRequest('/x', ['rooms' => array_map(fn ($id) => ['contract_room_id' => $id], $ids)]), $jobAdvice
+        )->getData(true);
+
+        $none = $add([44181]);
+        $this->assertSame(['warning', false], [$none['status'], $none['success']]);
+        $this->assertStringContainsString('Ruang Receptionis', $none['message']);
+
+        $partial = $add([44181, 44182]);
+        $this->assertSame(['warning', true], [$partial['status'], $partial['success']]);
+        $this->assertStringContainsString('1 ruangan berhasil ditambahkan', $partial['message']);
+    }
 }

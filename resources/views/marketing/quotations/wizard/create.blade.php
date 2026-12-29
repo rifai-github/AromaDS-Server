@@ -1991,6 +1991,7 @@ function initializeFromExistingQuotation(data) {
 
                  roomSelections.push({
                      room_id: room.room_id,
+                     master_room_id: room.room_id, // quotation_rooms.room_id = master room
                      survey_id: surveyId, 
                      aroma_product_id: room.aroma_product_id,
                      aroma_variant: room.aroma_variant,

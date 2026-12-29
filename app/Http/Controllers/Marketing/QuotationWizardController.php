@@ -956,7 +956,7 @@ class QuotationWizardController extends Controller
             
             // Create quotation details from rental items
             // Structure: rental_items[uniqueId][field] where uniqueId is like "surveyId-timestamp"
-            $rentalItems = $request->get('rental_items', []);
+            $rentalItems = $this->rentalItemsWithSelectedRooms($request);
             foreach ($rentalItems as $uniqueId => $item) {
                 // Extract survey_id from item (it's stored in the item data)
                 [$surveyId, $surveyDetailId] = $this->resolveQuotationDetailSurveyAndRoom(
@@ -1267,7 +1267,7 @@ class QuotationWizardController extends Controller
                 // First delete existing
                 $quotation->quotationDetails()->delete();
 
-                $rentalItems = $request->get('rental_items', []);
+                $rentalItems = $this->rentalItemsWithSelectedRooms($request);
                 foreach ($rentalItems as $uniqueId => $item) {
                      [$surveyId, $surveyDetailId] = $this->resolveQuotationDetailSurveyAndRoom(
                          $item,
@@ -1655,6 +1655,38 @@ class QuotationWizardController extends Controller
         }
 
         return [$customer->id, $prospect->id, $customer->name];
+    }
+
+    /**
+     * DR 29 Des 2026 (MKS-SQ/26-12/0027 rev 1): ruangan yang tidak ada di survey terpilih dikirim layar
+     * sebagai "custom_..." bernama "LOBBY GATE 1 - Custom Room". Rental lalu tersimpan dengan room_id 0,
+     * sehingga lepas dari ruangannya di Job Advice dan kontrak. Ruangan aslinya ada di room_selections_data.
+     */
+    private function rentalItemsWithSelectedRooms(Request $request): array
+    {
+        $selections = collect($request->get('room_selections_data', []))
+            ->filter(fn ($room) => str_starts_with((string) ($room['room_id'] ?? ''), 'custom_'))
+            ->keyBy('room_id');
+
+        return collect($request->get('rental_items', []))
+            ->map(function (array $item) use ($selections) {
+                $selection = $selections->get((string) ($item['room_id'] ?? ''));
+                if (! $selection) {
+                    return $item;
+                }
+
+                $surveyDetailId = ! empty($selection['master_room_id'])
+                    ? \App\Models\SurveyDetail::where('survey_id', $item['survey_id'] ?? null)
+                        ->where('room_id', $selection['master_room_id'])
+                        ->value('id')
+                    : null;
+
+                return array_merge($item, [
+                    'room_id' => $surveyDetailId,
+                    'room_name' => $selection['room_name'] ?: ($item['room_name'] ?? null),
+                ]);
+            })
+            ->all();
     }
 
     private function resolveQuotationDetailSurveyAndRoom(array $item, array $surveyIds = []): array

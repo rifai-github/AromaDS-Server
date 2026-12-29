@@ -1587,9 +1587,9 @@ function addRoomsToJobAdvice(selectedRooms) {
     .then(data => {
         if (data.status === 'success' || data.success) {
             Swal.fire({
-                icon: 'success',
-                title: 'Success!',
-                text: `${selectedRooms.length} ruangan berhasil ditambahkan.`,
+                icon: data.status === 'warning' ? 'warning' : 'success',
+                title: data.status === 'warning' ? 'Sebagian ditambahkan' : 'Success!',
+                text: data.message,
                 confirmButtonColor: '#3085d6',
             }).then(() => {
                 location.reload();
