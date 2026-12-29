@@ -968,6 +968,24 @@ class ChangeRentalCompletionTest extends TestCase
         $this->assertNull($holds->jobBlockReason(JobSchedule::where('type', 'remove')->first()), 'job Remove tetap jalan');
     }
 
+    /** DR 29 Des 2026: Room View (baris JobScheduleRoom) error 500 selama ada hold aktif. */
+    public function test_list_hold_badge_works_for_job_view_and_room_view_rows(): void
+    {
+        $scenario = $this->makeScenario();
+        $scenario['changeJob']->update(['status' => 'scheduled']);
+        $this->service()->createRemoveJobsForNewChangeJob($scenario['changeJob']->fresh());
+        $job = $scenario['pendingServiceJobs'][4]->fresh();
+        $this->app->instance(ChangeRentalHoldService::class, $this->holds());
+
+        $method = new \ReflectionMethod(\App\Http\Controllers\Operational\JobScheduleController::class, 'changeRentalHoldBadgesFor');
+        $badges = fn ($rows) => $method->invoke(app(\App\Http\Controllers\Operational\JobScheduleController::class), collect($rows));
+
+        $jobView = $badges([$job, $scenario['changeJob']->fresh()]);
+        $this->assertSame([$job->id], array_keys($jobView));
+        $this->assertTrue($jobView[$job->id]['all_rooms']);
+        $this->assertSame($jobView, $badges(JobScheduleRoom::where('job_schedule_id', $job->id)->get()->all()));
+    }
+
     public function test_change_unit_job_advice_gets_no_early_remove_job(): void
     {
         $scenario = $this->makeScenario();

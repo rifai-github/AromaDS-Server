@@ -682,16 +682,8 @@ class JobScheduleController extends Controller
         // room terbuka yang dihitung, supaya halaman daftar tidak menambah query per baris.
         $suspensionBadges = $this->suspensionBadgesFor(collect($jobSchedules->items()));
 
-        // Tim 3 Des 2026: badge HOLD Ganti Rental. Hold aktif dibaca sekali; tanpa hold, nol query per baris.
-        $changeRentalHoldBadges = [];
-        $changeRentalHolds = app(\App\Services\Operational\ChangeRentalHoldService::class);
-        if ($changeRentalHolds->activeHolds()->isNotEmpty()) {
-            foreach ($jobSchedules->items() as $holdJob) {
-                if ($badge = $changeRentalHolds->jobHoldBadge($holdJob)) {
-                    $changeRentalHoldBadges[$holdJob->id] = $badge;
-                }
-            }
-        }
+        // Tim 3 Des 2026: badge HOLD Ganti Rental.
+        $changeRentalHoldBadges = $this->changeRentalHoldBadgesFor(collect($jobSchedules->items()));
 
         return view('operational.job-schedules.index', compact(
             'jobSchedules', 'technicians', 'teams', 'viewMode',
@@ -733,6 +725,27 @@ class JobScheduleController extends Controller
         }
 
         return $badges;
+    }
+
+    /**
+     * Hold aktif dibaca sekali; tanpa hold, nol query per baris. Baris Room View adalah
+     * JobScheduleRoom, badge-nya tetap per job (DR 29 Des 2026: Room View error 500).
+     *
+     * @return array<int, array{rooms: string, job_advices: string, all_rooms: bool}> job_schedules.id => badge
+     */
+    private function changeRentalHoldBadgesFor(\Illuminate\Support\Collection $rows): array
+    {
+        $holds = app(\App\Services\Operational\ChangeRentalHoldService::class);
+        if ($holds->activeHolds()->isEmpty()) {
+            return [];
+        }
+
+        return $rows->map(fn ($row) => $row instanceof JobSchedule ? $row : $row->jobSchedule)
+            ->filter()
+            ->keyBy('id')
+            ->map(fn ($job) => $holds->jobHoldBadge($job))
+            ->filter()
+            ->all();
     }
 
     private function attachGroupedRoomsToJobs($jobSchedules): void
