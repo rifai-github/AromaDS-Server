@@ -165,6 +165,37 @@ class CatalystUat19NovImportTest extends TestCase
         $this->assertSame(['BC001', 'BC003'], DB::table('banks')->orderBy('bank_code')->pluck('bank_code')->all());
     }
 
+    /** Pak Hengky 29 Des 2026: gedung nonaktif tetap diimport bila dipakai kontrak yang masih jalan. */
+    public function test_inactive_building_is_kept_only_when_a_running_contract_uses_it(): void
+    {
+        $this->create('MsBuilding', function (Blueprint $table) {
+            $table->string('BuildingCode');
+            $table->string('FgActive')->nullable();
+        });
+        $this->create('MKTContractDt', function (Blueprint $table) {
+            $table->string('TransNmbr');
+            $table->string('Building');
+        });
+        DB::table('MsBuilding')->insert([
+            ['BuildingCode' => 'AKTIF', 'FgActive' => 'Y'],
+            ['BuildingCode' => '01583', 'FgActive' => 'N'],
+            ['BuildingCode' => 'KONTRAK-LAMA', 'FgActive' => 'N'],
+            ['BuildingCode' => 'TAK-DIPAKAI', 'FgActive' => 'N'],
+        ]);
+        DB::table('MKTContractDt')->insert([
+            ['TransNmbr' => 'JALAN', 'Building' => '01583'],
+            ['TransNmbr' => 'HABIS', 'Building' => 'KONTRAK-LAMA'],
+        ]);
+
+        $importer = $this->importer();
+        (new \ReflectionProperty(CatalystMasterDataImporter::class, 'eligibleContractNumbersCache'))->setValue($importer, ['JALAN' => true]);
+
+        $this->assertSame(
+            ['01583', 'AKTIF'],
+            $importer->call('applyActiveOnlyScope', 'buildings', DB::table('MsBuilding'))->orderBy('BuildingCode')->pluck('BuildingCode')->all()
+        );
+    }
+
     public function test_active_filter_can_be_switched_off_and_never_applies_to_employees(): void
     {
         $this->assertNotContains('users', CatalystMasterDataImporter::ACTIVE_ONLY_STEPS);

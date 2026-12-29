@@ -1577,9 +1577,34 @@ class CatalystMasterDataImporter
             return $query;
         }
 
-        return $query->where(function ($inner) {
+        $inUse = $step === 'buildings' ? $this->inactiveBuildingCodesInUse() : [];
+
+        return $query->where(function ($inner) use ($inUse) {
             $inner->whereNull('FgActive')->orWhere('FgActive', '<>', 'N');
+            if ($inUse) {
+                $inner->orWhereIn('BuildingCode', $inUse);
+            }
         });
+    }
+
+    /**
+     * Pak Hengky 29 Des 2026 (MKS-AG/24-11/0004-1): gedung dinonaktifkan supaya tidak dipakai di
+     * kontrak baru, tetapi kontrak yang masih jalan tetap butuh gedung itu untuk ruangannya.
+     *
+     * @return array<int, string>
+     */
+    protected function inactiveBuildingCodesInUse(): array
+    {
+        return $this->source()->table('MKTContractDt')
+            ->join('MsBuilding', 'MsBuilding.BuildingCode', '=', 'MKTContractDt.Building')
+            ->where('MsBuilding.FgActive', 'N')
+            ->distinct()
+            ->get(['MKTContractDt.TransNmbr', 'MsBuilding.BuildingCode'])
+            ->filter(fn ($row) => $this->contractPassesClientFilter($row->TransNmbr))
+            ->pluck('BuildingCode')
+            ->unique()
+            ->values()
+            ->all();
     }
 
     protected function runRows(string $step, string $sourceTable, array $rows, callable $mapper): array
