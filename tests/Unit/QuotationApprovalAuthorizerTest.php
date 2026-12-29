@@ -298,6 +298,24 @@ class QuotationApprovalAuthorizerTest extends TestCase
         $this->assertFalse($this->authorizer()->canApprove($this->userWithLevels('gm'), $quotation), 'tanpa izin bypass tetap level tertinggi');
     }
 
+    /** Pak Hengky 29 Des 2026 (JKT-SQ/26-12/0162): yang menahan pemegang izin adalah baris free, dan itu yang ditampilkan. */
+    public function test_free_line_with_a_floor_still_blocks_the_bypass_user_and_is_the_reason_shown(): void
+    {
+        $quotation = $this->quotationWithMissingBottomPrice(otherLineDiscount: 100);
+        DB::table('quotation_details')->where('master_rental_id', 11)->update(['quantity' => 0, 'qty_free' => 1]);
+        $user = $this->grantMissingBottomPriceBypass($this->userWithLevels('gm'));
+        $evaluation = $this->authorizer()->evaluate($quotation);
+
+        $this->assertSame(['Ruang 1'], collect($evaluation['issues'])->pluck('room_name')->all());
+        $this->assertFalse($this->authorizer()->canApprove($user, $quotation, $evaluation));
+
+        $shown = $this->authorizer()->evaluationFor($user, $quotation, $evaluation)['issues'];
+        $this->assertSame([['Ruang 2', 'below_bottom_price', 100.0]], collect($shown)->map(fn ($i) => [$i['room_name'], $i['type'], (float) $i['discount_percentage']])->all());
+
+        DB::table('rental_bottom_prices')->where('master_rental_id', 11)->delete();
+        $this->assertTrue($this->authorizer()->canApprove($user, $quotation->fresh()));
+    }
+
     /**
      * Tim/Pak Hengky 8 Des 2026: SQ milik marketing yang punya role khusus langsung lolos (tanpa
      * approval) walau bottom price belum diatur; rental lain di bawah bottom price tetap dinilai.

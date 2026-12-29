@@ -596,6 +596,12 @@ class QuotationController extends Controller
         $authorizer = app(QuotationApprovalAuthorizer::class);
         $bottomPriceEvaluation = $authorizer->evaluate($quotation);
         $canApproveQuotation = $authorizer->canApprove(Auth::user(), $quotation, $bottomPriceEvaluation);
+
+        // Pak Hengky 29 Des 2026 (JKT-SQ/26-12/0162): pemegang izin "Bottom Price Belum Diatur" tertahan
+        // baris free (Office Rp 0 vs Rp 50.000), tapi kartu hanya menampilkan rental yang belum diatur.
+        if (!$canApproveQuotation) {
+            $bottomPriceEvaluation = $authorizer->evaluationFor(Auth::user(), $quotation, $bottomPriceEvaluation);
+        }
         $currentUserApprovalLevel = $authorizer->highestLevelFor(Auth::user());
 
         return view('marketing.quotations.show', compact(

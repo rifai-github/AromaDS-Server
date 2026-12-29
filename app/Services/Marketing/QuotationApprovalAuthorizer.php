@@ -61,14 +61,7 @@ class QuotationApprovalAuthorizer
 
         $evaluation ??= $this->evaluate($quotation);
 
-        if ($bypassesMissingBottomPrice && $this->hasMissingBottomPrice($evaluation)) {
-            // Nilai ulang tanpa rental yang belum punya bottom price.
-            $evaluation = $this->evaluator->evaluate($quotation, skipMissingBottomPrice: true);
-
-            if (empty($evaluation['requires_approval'])) {
-                return true;
-            }
-        }
+        $evaluation = $this->evaluationFor($user, $quotation, $evaluation);
 
         // Nothing breached the floor, so there is no level to satisfy.
         if (empty($evaluation['requires_approval'])) {
@@ -91,6 +84,14 @@ class QuotationApprovalAuthorizer
         return $this->assignedLevelsQuery($user)
             ->where('max_discount_percentage', '>=', $required->max_discount_percentage)
             ->exists();
+    }
+
+    /** Penilaian yang berlaku untuk user ini: pemegang izin dinilai tanpa rental yang belum punya bottom price. */
+    public function evaluationFor(?User $user, Quotation $quotation, array $evaluation): array
+    {
+        return $this->bypassesMissingBottomPrice($user) && $this->hasMissingBottomPrice($evaluation)
+            ? $this->evaluator->evaluate($quotation, skipMissingBottomPrice: true)
+            : $evaluation;
     }
 
     public function bypassesMissingBottomPrice(?User $user): bool
