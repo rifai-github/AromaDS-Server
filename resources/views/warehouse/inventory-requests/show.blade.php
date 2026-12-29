@@ -111,7 +111,8 @@
         color: #94a3b8 !important;
     }
     
-    .row-locked input {
+    /* Kotak kekurangan (tombol Duplikasi) tetap bisa dicentang walau barisnya terkunci. */
+    .row-locked input:not(.shortfall-checkbox) {
         background-color: #f1f5f9 !important;
         border-color: #e2e8f0 !important;
         cursor: not-allowed !important;
