@@ -586,13 +586,18 @@ class StockAdjustmentController extends Controller
     /**
      * Aturan SN item adjustment, dipakai Add Item dan Edit Item: produk wajib SN harus punya
      * tepat qty SN; increase tidak boleh SN unit yang sudah terdaftar, decrease harus SN yang
-     * tersedia di warehouse. Mengembalikan daftar SN yang sudah dinormalisasi, atau pesan error.
+     * tersedia di warehouse dan tidak melebihi stok. Mengembalikan daftar SN yang sudah
+     * dinormalisasi, atau pesan error.
      *
      * @return array<int, string>|string
      */
     private function validateItemSerialNumbers(StockAdjustment $adjustment, MasterProduct $product, int $quantity, string $type, $rawSerialNumbers)
     {
         $serialNumbers = $this->normalizeSerialNumbers($rawSerialNumbers ?? []);
+
+        if ($type === 'decrease' && ($stockError = $adjustment->decreaseStockError($product, $quantity))) {
+            return $stockError;
+        }
 
         if (! $product->requiresSerialNumber()) {
             return [];

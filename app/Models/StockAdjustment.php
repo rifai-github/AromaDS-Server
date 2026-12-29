@@ -261,6 +261,13 @@ class StockAdjustment extends Model
             $this->validateSerialNumbersForItem($item);
         }
 
+        foreach ($this->items->where('adjustment_type', 'decrease')->groupBy('master_product_id') as $items) {
+            $error = $this->decreaseStockError($items->first()->masterProduct, (int) $items->sum('adjustment_qty'));
+            if ($error) {
+                throw ValidationException::withMessages(['stock' => $error]);
+            }
+        }
+
         $this->update([
             'status' => 'approved',
             'approved_by' => $userId,
@@ -310,6 +317,19 @@ class StockAdjustment extends Model
                 'updated_by' => $userId,
             ]);
         }
+    }
+
+    /** Pak Hengky 29 Des 2026 (MARS-ADJ/26-12/0007): decrease tidak boleh membuat stok gudang minus. */
+    public function decreaseStockError(MasterProduct $product, int $quantity): ?string
+    {
+        $stock = (int) WarehouseProduct::where('warehouse_id', $this->warehouse_id)
+            ->where('master_product_id', $product->id)
+            ->lockForUpdate()
+            ->value('quantity');
+
+        return $quantity > $stock
+            ? "Stok {$product->name} di gudang ini {$stock}, tidak bisa dikurangi {$quantity}."
+            : null;
     }
 
     private function validateSerialNumbersForItem(StockAdjustmentItem $item): void

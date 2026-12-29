@@ -697,4 +697,38 @@ class StockAdjustmentSerialNumberTest extends TestCase
         $controller = file_get_contents(app_path('Http/Controllers/Warehouse/StockAdjustmentController.php'));
         $this->assertStringContainsString("->where(fn (\$q) => \$q->where('is_active', true)->orWhereIn('id', \$keepProductIds))", $controller);
     }
+
+    /** Pak Hengky 29 Des 2026 (MARS-ADJ/26-12/0007): decrease 2 dari stok 0 dulu membuat stok -2. */
+    public function test_decrease_cannot_make_stock_negative(): void
+    {
+        $warehouse = Warehouse::create(['name' => 'Gudang Mars', 'is_active' => true]);
+        $product = MasterProduct::create(['name' => 'Fragrance Lemon Citegrass 100 ml', 'sku' => 'REFCITEGRASS100', 'is_active' => true]);
+        WarehouseProduct::create(['warehouse_id' => $warehouse->id, 'master_product_id' => $product->id, 'quantity' => 3]);
+        $adjustment = StockAdjustment::create([
+            'adjustment_no' => 'ADJ-MIN', 'warehouse_id' => $warehouse->id, 'reason' => 'Test',
+            'adjustment_date' => now()->toDateString(), 'status' => 'draft',
+        ]);
+        $controller = app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class);
+        $add = fn (int $qty) => $controller->addItem(\Illuminate\Http\Request::create('/x', 'POST', [
+            'master_product_id' => $product->id, 'adjustment_qty' => $qty, 'adjustment_type' => 'decrease',
+        ]), $adjustment);
+        $stock = fn () => (int) WarehouseProduct::where('master_product_id', $product->id)->value('quantity');
+
+        $tooMany = $add(4);
+        $this->assertSame(422, $tooMany->getStatusCode());
+        $this->assertSame('Stok Fragrance Lemon Citegrass 100 ml di gudang ini 3, tidak bisa dikurangi 4.', $tooMany->getData(true)['message']);
+
+        // Dua baris masing-masing cukup, tapi totalnya 4 melebihi stok 3: tertahan saat approve.
+        $this->assertSame(200, $add(2)->getStatusCode());
+        $this->assertSame(200, $add(2)->getStatusCode());
+        $blocked = $controller->approve(new \Illuminate\Http\Request, $adjustment->fresh());
+        $this->assertSame(422, $blocked->getStatusCode());
+        $this->assertSame('draft', $adjustment->fresh()->status);
+        $this->assertSame(3, $stock());
+        $this->assertSame(0, InventoryMovement::count());
+
+        StockAdjustmentItem::latest('id')->first()->update(['adjustment_qty' => 1]);
+        $adjustment->fresh()->approve(1);
+        $this->assertSame(0, $stock(), 'tepat habis tetap boleh');
+    }
 }
