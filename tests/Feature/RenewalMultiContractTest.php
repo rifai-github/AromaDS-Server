@@ -704,6 +704,22 @@ class RenewalMultiContractTest extends TestCase
         );
     }
 
+    /** Pak Hengky 30 Des 2026 (MDN-CA/26-12/0007): rental tanpa ruangan dulu berujung JA Remove. */
+    public function test_activation_is_blocked_while_a_rental_has_no_room(): void
+    {
+        $this->contract(1, 'CA-A');
+        $new = $this->renewal(50, 1, [], 9);
+        $this->rental(1, 101, 11, 1);
+        $this->rental(9, 101, 11, 1);
+        $service = app(RenewalContractLifecycleService::class);
+
+        $this->assertStringNotContainsString('belum terhubung ke ruangan', (string) $service->activationBlockReason($new));
+
+        DB::table('contract_rentals')->where('contract_id', 9)->update(['room_id' => null]);
+
+        $this->assertStringContainsString('belum terhubung ke ruangan', (string) $service->activationBlockReason($new));
+    }
+
     // ------------------------------------------------------------------ auto jobs at JA approval
 
     public function test_renewal_ja_approval_raises_auto_jobs_only_once_the_contract_is_active(): void

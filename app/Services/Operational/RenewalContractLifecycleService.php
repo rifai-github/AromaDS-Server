@@ -65,6 +65,12 @@ class RenewalContractLifecycleService
             return 'Contract lama untuk renewal tidak ditemukan.';
         }
 
+        // Pak Hengky 30 Des 2026 (MDN-CA/26-12/0007): rental tanpa ruangan dikira tidak dilanjutkan,
+        // sehingga unitnya dibuatkan JA Remove dan CSR pertama dilewati.
+        if ($contract->contractRentals()->whereNull('room_id')->exists()) {
+            return 'Ada rental di contract ini yang belum terhubung ke ruangan. Perbaiki ruangannya di SQ lalu buat ulang contract-nya.';
+        }
+
         foreach ($sourceIds as $sourceId) {
             $oldContract = Contract::findRenewalSource($sourceId);
             if (! $oldContract) {
