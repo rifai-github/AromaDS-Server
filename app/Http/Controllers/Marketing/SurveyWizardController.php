@@ -1526,7 +1526,10 @@ class SurveyWizardController extends Controller
             'new_contact_email' => 'required_if:add_new_contact,true|nullable|email',
             'new_contact_phone' => 'required_if:add_new_contact,true|nullable|string|max:20',
             'new_contact_position' => 'required_if:add_new_contact,true|nullable|string|max:255',
-            'building_id' => 'nullable|exists:buildings,id',
+            'building_id' => [
+                \Illuminate\Validation\Rule::requiredIf(fn () => ! filter_var($request->input('add_new_building'), FILTER_VALIDATE_BOOLEAN)),
+                'nullable', 'exists:buildings,id',
+            ],
             'add_new_building' => 'nullable|in:true,false,1,0',
             'new_building_name' => 'required_if:add_new_building,true|nullable|string|max:255',
             'new_building_type' => 'nullable|string|max:255',
@@ -1553,12 +1556,14 @@ class SurveyWizardController extends Controller
             'rooms.*.height' => 'required|numeric|min:0',
             'rooms.*.remark' => 'nullable|string|max:500',
             'action' => 'required|in:save_draft,finalize'
+        ], [
+            'building_id.required' => 'Gedung belum dipilih. Kembali ke langkah 4 (Lokasi Survey) lalu pilih gedungnya.',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Validation failed',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors()
             ], 422);
         }

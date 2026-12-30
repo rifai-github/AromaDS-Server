@@ -159,6 +159,17 @@ class SurveyWizardAllBuildingsAndNewPicTest extends TestCase
         $this->assertStringContainsString("buildingName = surveyBuildingNameOf($('#building_id option:selected'));", $view);
     }
 
+    /** 30 Des 2026: menyimpan tanpa gedung dulu error 500 "Terjadi kesalahan", user tidak tahu sebabnya. */
+    public function test_saving_without_a_building_says_so(): void
+    {
+        $save = fn (string $addNew) => app(SurveyWizardController::class)->save(Request::create('/save', 'POST', [
+            'action' => 'save_draft', 'add_new_building' => $addNew,
+        ]))->getData(true)['errors'];
+
+        $this->assertStringContainsString('Gedung belum dipilih', $save('false')['building_id'][0]);
+        $this->assertArrayNotHasKey('building_id', $save('true'));
+    }
+
     public function test_survey_save_clears_contacts_cache_after_commit(): void
     {
         $controller = preg_replace('/\s+/', ' ', file_get_contents(app_path('Http/Controllers/Marketing/SurveyWizardController.php')));

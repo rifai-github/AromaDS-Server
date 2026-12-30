@@ -1380,6 +1380,7 @@ $(document).ready(function() {
     function fillExistingBuildingSelect(data) {
         const $select = $('#building_id');
         const selected = $select.val();
+        const $selectedOption = $select.find('option:selected');
         $select.empty().append('<option value="">Pilih Building</option>');
         $.each(data || [], function(index, building) {
             const buildingName = building.name || building.nama_gedung || 'Unnamed Building';
@@ -1402,6 +1403,10 @@ $(document).ready(function() {
         });
         if (selected) {
             $select.val(selected);
+            // Gedung yang baru dibuat bisa belum ada di daftar yang diunduh sebelumnya.
+            if (!$select.val()) {
+                $select.append($selectedOption).val(selected);
+            }
         }
         if (typeof $.fn.select2 !== 'undefined') {
             if ($select.hasClass('select2-hidden-accessible')) {
@@ -2176,46 +2181,11 @@ $(document).ready(function() {
                     $('#contact_id').empty().append('<option value="">Error loading contacts</option>');
                 });
 
-            // Load buildings
+            // Kosongkan gedung customer sebelumnya sekarang, bukan saat unduhan selesai: dulu unduhan yang
+            // terlambat menghapus gedung yang sudah dipilih tanpa terlihat, lalu survey gagal disimpan (30 Des 2026).
+            $('#building_id').val('').trigger('change');
             $.get('{{ route("marketing.surveys.wizard.get-buildings") }}', {customer_id: customerId})
-                .done(function(data) {
-                    $('#building_id').empty().append('<option value="">Pilih Building</option>');
-                    $.each(data, function(index, building) {
-                        // Use nama_gedung if name is null/empty
-                        const buildingName = building.name || building.nama_gedung || 'Unnamed Building';
-                        const option = $('<option></option>').val(building.id).text(surveyBuildingOptionLabel(building, buildingName));
-                        option.attr('data-name', buildingName);
-
-                        // Add data attributes for summary
-                        option.attr('data-address1', building.alamat_1 || '');
-                        option.attr('data-address2', building.alamat_2 || '');
-                        option.attr('data-province', building.province ? building.province.name : '');
-                        option.attr('data-city', building.city ? building.city.name : '');
-                        option.attr('data-district', building.district ? building.district.name : '');
-                        option.attr('data-subdistrict', building.subdistrict ? building.subdistrict.name : '');
-                        option.attr('data-postal-code', building.kode_pos || '');
-                        option.attr('data-phone1', building.phone_1 || '');
-                        option.attr('data-phone2', building.phone_2 || '');
-                        option.attr('data-province-id', building.province_id || '');
-                        option.attr('data-city-id', building.city_id || '');
-                        option.attr('data-district-id', building.district_id || '');
-                        option.attr('data-subdistrict-id', building.subdistrict_id || '');
-                        
-                        $('#building_id').append(option);
-                    });
-                    
-                    // Reinitialize Select2 for building dropdown
-                    if (typeof $.fn.select2 !== 'undefined') {
-                        if ($('#building_id').hasClass('select2-hidden-accessible')) {
-                            $('#building_id').select2('destroy');
-                        }
-                        $('#building_id').select2({
-                            placeholder: 'Pilih atau ketik untuk mencari...',
-                            allowClear: true
-                        });
-                        console.log('Building dropdown Select2 reinitialized');
-                    }
-                });
+                .done(fillExistingBuildingSelect);
         }
     });
 
