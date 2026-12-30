@@ -257,15 +257,25 @@ class StockAdjustment extends Model
     {
         $this->loadMissing(['items.masterProduct.productCategory', 'items.masterProduct.productType']);
 
+        // Pak Hengky 30 Des 2026: kumpulkan semua kesalahan dulu, supaya bisa dibetulkan sekaligus.
+        $errors = [];
         foreach ($this->items as $item) {
-            $this->validateSerialNumbersForItem($item);
+            try {
+                $this->validateSerialNumbersForItem($item);
+            } catch (ValidationException $e) {
+                $errors['serial_numbers'] = array_merge($errors['serial_numbers'] ?? [], $e->errors()['serial_numbers']);
+            }
         }
 
         foreach ($this->items->where('adjustment_type', 'decrease')->groupBy('master_product_id') as $items) {
             $error = $this->decreaseStockError($items->first()->masterProduct, (int) $items->sum('adjustment_qty'));
             if ($error) {
-                throw ValidationException::withMessages(['stock' => $error]);
+                $errors['stock'][] = $error;
             }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
         }
 
         $this->update([
@@ -372,7 +382,7 @@ class StockAdjustment extends Model
 
                 if ($existing->isNotEmpty()) {
                     throw ValidationException::withMessages([
-                        'serial_numbers' => 'Serial number sudah terdaftar: '.$existing->implode(', '),
+                        'serial_numbers' => "{$product->name}: serial number sudah terdaftar: ".$existing->implode(', '),
                     ]);
                 }
             }
@@ -392,7 +402,7 @@ class StockAdjustment extends Model
             ->values();
         if ($missing->isNotEmpty()) {
             throw ValidationException::withMessages([
-                'serial_numbers' => 'Serial number tidak tersedia di warehouse ini: '.$missing->implode(', '),
+                'serial_numbers' => "{$product->name}: serial number tidak tersedia di warehouse ini: ".$missing->implode(', '),
             ]);
         }
     }

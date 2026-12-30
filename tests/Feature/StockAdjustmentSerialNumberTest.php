@@ -526,6 +526,27 @@ class StockAdjustmentSerialNumberTest extends TestCase
         $adjustment->rollback(1);
     }
 
+    /** Pak Hengky 30 Des 2026 (JKT-ADJ/26-12/0013): semua kesalahan muncul sekaligus saat approve. */
+    public function test_approve_reports_every_problem_at_once(): void
+    {
+        [$warehouse, $product] = $this->createWarehouseAndSerialProduct();
+        SerialNumber::create(['serial_number' => 'SN-LAMA', 'status' => 'ready', 'warehouse_id' => $warehouse->id, 'master_product_id' => $product->id]);
+        $adjustment = StockAdjustment::create(['adjustment_no' => 'ADJ-MULTI', 'warehouse_id' => $warehouse->id, 'reason' => 'Test', 'status' => 'waiting for approval']);
+        foreach ([['increase', ['SN-LAMA']], ['decrease', ['SN-TIDAK-ADA']]] as [$type, $serials]) {
+            StockAdjustmentItem::create(['stock_adjustment_id' => $adjustment->id, 'master_product_id' => $product->id, 'adjustment_qty' => 1, 'adjustment_type' => $type, 'serial_numbers' => $serials]);
+        }
+
+        $response = app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class)->approve(new \Illuminate\Http\Request, $adjustment);
+
+        $this->assertSame(422, $response->getStatusCode());
+        $message = $response->getData(true)['message'];
+        $this->assertStringContainsString('Ada 3 hal', $message);
+        $this->assertStringContainsString('sudah terdaftar: SN-LAMA', $message);
+        $this->assertStringContainsString('tidak tersedia di warehouse ini: SN-TIDAK-ADA', $message);
+        $this->assertStringContainsString('tidak bisa dikurangi 1', $message);
+        $this->assertSame('waiting for approval', $adjustment->fresh()->status);
+    }
+
     private function createWarehouseAndSerialProduct(): array
     {
         $warehouse = Warehouse::create(['name' => 'Gudang Surabaya', 'is_active' => true]);

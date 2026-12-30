@@ -70,14 +70,20 @@ class StockOpnameController extends Controller
         }
 
         $scanned = collect($this->normalizeSerialNumbers($detail->scanned_serial_numbers ?? []));
-        if ($scanned->isEmpty()) {
+        // Pak Hengky 30 Des 2026 (SMG-SO/26-12/0010): fisik 0/kosong = barangnya sudah tidak ada, jadi
+        // semua SN-nya di gudang ini ikut dikurangi tanpa minta SN. Fisik > 0 tanpa scan tetap kosong.
+        if ($scanned->isEmpty() && (int) $detail->physical_stock > 0) {
             return [];
         }
 
         $available = $this->availableWarehouseSerialNumbers($warehouseId, (int) $detail->master_product_id);
 
         if ($variance > 0) {
-            $newSerials = $scanned->diff($available)->values();
+            // SN yang belum terdaftar didahulukan: SN terdaftar (mis. keluar gudang setelah discan) ditolak adjustment.
+            $registered = \App\Models\SerialNumber::whereIn('serial_number', $scanned)->pluck('serial_number');
+            $newSerials = $scanned->diff($available)
+                ->sortBy(fn ($serialNumber) => $registered->contains($serialNumber) ? 1 : 0)
+                ->values();
 
             if ($newSerials->count() === $requiredQuantity) {
                 return $newSerials->all();
@@ -91,6 +97,78 @@ class StockOpnameController extends Controller
         }
 
         return $available->diff($scanned)->take($requiredQuantity)->values()->all();
+    }
+
+    /**
+     * Pak Hengky 30 Des 2026 (JKT-SO/26-12/0001): kesalahan SN harus ketahuan saat approve opname,
+     * semuanya sekaligus, bukan satu per satu saat approve adjustment. Hanya hal yang bisa
+     * diperbaiki di opname; stok yang berubah setelah opname tetap dicek adjustment.
+     * Null = tidak ada masalah.
+     */
+    private function opnameSerialProblemsMessage(StockOpname $stockOpname): ?string
+    {
+        $details = $stockOpname->stockOpnameDetails()
+            ->with(['masterProduct.productCategory', 'masterProduct.productType'])
+            ->get()
+            ->filter(fn ($detail) => (bool) $detail->masterProduct?->requiresSerialNumber());
+        if ($details->isEmpty()) {
+            return null;
+        }
+
+        $scans = $details->mapWithKeys(fn ($detail) => [
+            $detail->id => $this->normalizeOpnameScanList($detail->scanned_serial_numbers ?? []),
+        ]);
+        $registered = \App\Models\SerialNumber::with(['masterProduct', 'warehouse'])
+            ->whereIn('serial_number', $scans->flatten()->unique()->values())
+            ->get()
+            ->groupBy('serial_number');
+
+        $problems = [];
+        $productsBySerial = [];
+
+        foreach ($details as $detail) {
+            $product = $detail->masterProduct;
+            $scanned = $scans[$detail->id];
+
+            if ($product->requiresUniqueSerialNumber()) {
+                $otherProducts = [];
+                foreach (array_unique($scanned) as $serialNumber) {
+                    $productsBySerial[$serialNumber][] = $product->name;
+                    $records = $registered->get($serialNumber);
+                    if ($records && ! $records->contains('master_product_id', $detail->master_product_id)) {
+                        $otherProducts[$records->first()->masterProduct?->name ?? 'produk lain'][] = $serialNumber;
+                    }
+                }
+                foreach ($otherProducts as $otherName => $serialNumbers) {
+                    $problems[] = "{$product->name}: SN ".implode(', ', $serialNumbers)." terdaftar sebagai {$otherName}.";
+                }
+            }
+
+            if ((int) $detail->variance === 0) {
+                continue;
+            }
+
+            if (count($scanned) !== (int) $detail->physical_stock) {
+                $problems[] = "{$product->name}: fisik ".(int) $detail->physical_stock.', tapi SN yang discan '.count($scanned).'.';
+            } elseif ($detail->variance > 0 && $product->requiresUniqueSerialNumber()) {
+                foreach ($this->resolveAdjustmentSerialNumbersFromOpnameDetail($detail, (int) $stockOpname->warehouse_id) as $serialNumber) {
+                    $record = $registered->get($serialNumber)?->firstWhere('master_product_id', $detail->master_product_id);
+                    if ($record) {
+                        $problems[] = "{$product->name}: SN {$serialNumber} sudah terdaftar di ".($record->warehouse?->name ?? 'gudang lain')." dengan status {$record->status}.";
+                    }
+                }
+            }
+        }
+
+        foreach ($productsBySerial as $serialNumber => $productNames) {
+            if (count($productNames) > 1) {
+                $problems[] = "SN {$serialNumber} discan di lebih dari satu produk: ".implode(', ', $productNames).'.';
+            }
+        }
+
+        return $problems === []
+            ? null
+            : 'Ada '.count($problems)." hal yang harus diperbaiki. Klik Unpost, perbaiki hasil scan, lalu ajukan lagi:\n\n- ".implode("\n- ", $problems);
     }
 
     private function resolveWarehouseFromRequest(Request $request): Warehouse
@@ -387,6 +465,11 @@ class StockOpnameController extends Controller
             ], 422);
         }
 
+        if ($request->status === 'approved' && $stockOpname->status !== 'approved'
+            && $problems = $this->opnameSerialProblemsMessage($stockOpname)) {
+            return response()->json(['status' => 'error', 'message' => $problems], 422);
+        }
+
         try {
             DB::beginTransaction();
 
@@ -600,6 +683,14 @@ class StockOpnameController extends Controller
                 ->with('error', 'Only opnames waiting for approval can be approved.');
         }
 
+        if ($problems = $this->opnameSerialProblemsMessage($stockOpname)) {
+            if ($request->expectsJson()) {
+                return response()->json(['status' => 'error', 'message' => $problems], 422);
+            }
+            return redirect()->route('warehouse.stock-opnames.show', $stockOpname->id)
+                ->with('error', $problems);
+        }
+
         try {
             DB::beginTransaction();
             $stockOpname->approve();
@@ -659,15 +750,16 @@ class StockOpnameController extends Controller
 
     public function unpost(Request $request, StockOpname $stockOpname)
     {
-        if ($stockOpname->status !== 'approved') {
+        // Waiting for Approval juga boleh, supaya hasil scan yang ditolak saat approve bisa diperbaiki.
+        if (! in_array($stockOpname->status, ['approved', 'waiting for approval'], true)) {
             if (!$request->expectsJson()) {
                 return redirect()->route('warehouse.stock-opnames.show', $stockOpname->id)
-                    ->with('error', 'Only approved opnames can be unposted.');
+                    ->with('error', 'Only approved or waiting for approval opnames can be unposted.');
             }
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Only approved opnames can be unposted.'
+                'message' => 'Only approved or waiting for approval opnames can be unposted.'
             ], 400);
         }
 
@@ -890,7 +982,7 @@ class StockOpnameController extends Controller
                     'scanned_count' => (int) $detail->physical_stock,
                     // A unit found here while the system has it elsewhere is a real opname
                     // finding, so it is recorded and flagged - not refused.
-                    'warehouse_note' => $this->resolveSerialWarehouseNote($stockOpname, $serialNumber),
+                    'warehouse_note' => $this->resolveSerialWarehouseNote($stockOpname, $serialNumber, (int) $detail->master_product_id),
                 ],
                 'checklist' => $this->buildOpnameScanChecklist($stockOpname),
             ]);
@@ -1067,14 +1159,18 @@ class StockOpnameController extends Controller
         return ['status' => 'ok', 'detail' => $candidates->first()];
     }
 
-    private function resolveSerialWarehouseNote(StockOpname $stockOpname, string $serialNumber): ?string
+    private function resolveSerialWarehouseNote(StockOpname $stockOpname, string $serialNumber, int $productId): ?string
     {
-        $records = \App\Models\SerialNumber::with('warehouse')
+        $records = \App\Models\SerialNumber::with(['warehouse', 'masterProduct'])
             ->where('serial_number', $serialNumber)
             ->get();
 
         if ($records->isEmpty()) {
             return 'SN belum terdaftar - akan dibuat saat adjustment.';
+        }
+
+        if (! $records->contains('master_product_id', $productId)) {
+            return 'PERHATIAN: SN ini terdaftar sebagai '.($records->first()->masterProduct?->name ?? 'produk lain').'.';
         }
 
         if ($records->contains(fn ($record) => (int) $record->warehouse_id === (int) $stockOpname->warehouse_id)) {
@@ -1237,6 +1333,10 @@ class StockOpnameController extends Controller
                             'status' => 'error',
                             'message' => 'Only approved opnames can create adjustment.'
                         ], 400);
+                    }
+
+                    if ($problems = $this->opnameSerialProblemsMessage($stockOpname)) {
+                        return response()->json(['status' => 'error', 'message' => $problems], 422);
                     }
 
                     $detailsWithVariance = $stockOpname->stockOpnameDetails()

@@ -472,7 +472,7 @@
             .then(r => r.json())
             .then(res => {
                 if(res.status === 'success') location.reload();
-                else showErrorDialog('Gagal', res.message);
+                else showErrorDialog(res.message, 'Gagal');
             });
         });
     }
@@ -493,7 +493,7 @@
             .then(r => r.json())
             .then(res => {
                 if(res.status === 'success') location.reload();
-                else showErrorDialog('Gagal', res.message);
+                else showErrorDialog(res.message, 'Gagal');
             });
         });
     }
@@ -514,7 +514,7 @@
             .then(r => r.json())
             .then(res => {
                 if(res.status === 'success') location.reload();
-                else showErrorDialog('Gagal', res.message);
+                else showErrorDialog(res.message, 'Gagal');
             });
         });
     }
@@ -535,7 +535,7 @@
             .then(r => r.json())
             .then(res => {
                 if(res.status === 'success') location.reload();
-                else showErrorDialog('Gagal', res.message);
+                else showErrorDialog(res.message, 'Gagal');
             });
         });
     }
@@ -1044,7 +1044,7 @@
         .then(r => r.json())
         .then(res => {
             if(res.status === 'success') location.reload();
-            else showErrorDialog('Gagal', res.message);
+            else showErrorDialog(res.message, 'Gagal');
         });
     }
 
@@ -1063,7 +1063,7 @@
         .then(r => r.json())
         .then(res => {
             if(res.status === 'success') location.reload();
-            else showErrorDialog('Gagal', res.message);
+            else showErrorDialog(res.message, 'Gagal');
         });
     }
 
@@ -1105,7 +1105,7 @@
             .then(r => r.json())
             .then(res => {
                 if(res.status === 'success') location.reload();
-                else showErrorDialog('Gagal', res.message);
+                else showErrorDialog(res.message, 'Gagal');
             });
         });
     }

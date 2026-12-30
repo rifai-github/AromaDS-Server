@@ -490,6 +490,66 @@ class StockOpnameScanSerialAutoResolveTest extends TestCase
         ]);
     }
 
+    private function approveJson(): array
+    {
+        $request = Request::create('/', 'POST');
+        $request->headers->set('Accept', 'application/json');
+
+        return app(StockOpnameController::class)->approve($request, StockOpname::findOrFail(1))->getData(true);
+    }
+
+    /** Pak Hengky 30 Des 2026 (JKT-SO/26-12/0001): semua kesalahan SN muncul sekaligus saat approve opname. */
+    public function test_approve_lists_every_serial_problem_at_once(): void
+    {
+        $this->seedUnitProduct(10, 100, 'Diffuser 108');
+        $this->seedUnitProduct(11, 101, 'Diffuser A1');
+        $this->seedUnitProduct(12, 102, 'Diffuser A301C');
+        $this->seedUnitProduct(13, 103, 'Diffuser 303');
+        $this->seedDetail(200, 100, systemStock: 1);
+        $this->seedDetail(201, 101, systemStock: 0);
+        $this->seedDetail(202, 102, systemStock: 13);
+        $this->seedDetail(203, 103, systemStock: 5);
+        $this->seedDetail(204, 103, systemStock: 0);
+        $this->seedSerial(500, '202201002204', 100);
+        $this->seedSerial(501, '25110047', 103, warehouseId: 2);
+
+        $scan = $this->scan(['serial_number' => '202201002204', 'detail_id' => 201]);
+        $this->assertStringContainsString('terdaftar sebagai Diffuser 108', $scan['data']['warehouse_note']);
+        DB::table('stock_opname_details')->where('id', 200)->update(['physical_stock' => 0]);
+        DB::table('stock_opname_details')->where('id', 203)->update(['physical_stock' => 3, 'variance' => -2]);
+        DB::table('stock_opname_details')->where('id', 204)
+            ->update(['physical_stock' => 1, 'variance' => 1, 'scanned_serial_numbers' => json_encode(['25110047'])]);
+        DB::table('stock_opnames')->update(['status' => 'waiting for approval']);
+
+        $payload = $this->approveJson();
+
+        $this->assertSame('error', $payload['status']);
+        $this->assertStringContainsString('Ada 3 hal', $payload['message']);
+        $this->assertStringContainsString('Diffuser A1: SN 202201002204 terdaftar sebagai Diffuser 108.', $payload['message']);
+        $this->assertStringNotContainsString('Diffuser A301C', $payload['message'], 'fisik kosong = 0, bukan kesalahan');
+        $this->assertStringContainsString('Diffuser 303: fisik 3, tapi SN yang discan 0.', $payload['message']);
+        $this->assertStringContainsString('Diffuser 303: SN 25110047 sudah terdaftar di Gudang Surabaya', $payload['message']);
+        $this->assertSame('waiting for approval', StockOpname::find(1)->status);
+    }
+
+    public function test_uncounted_unit_retires_all_its_serials_without_asking_for_them(): void
+    {
+        $this->seedUnitProduct(10, 100, 'Diffuser 108');
+        $this->seedUnitProduct(11, 101, 'Diffuser A1');
+        $this->seedDetail(200, 100, systemStock: 2);
+        $this->seedDetail(201, 101, systemStock: 0);
+        $this->seedSerial(500, 'SN-A', 100);
+        $this->seedSerial(501, 'SN-B', 100);
+        $this->scan(['serial_number' => 'SN-BARU', 'detail_id' => 201]);
+        DB::table('stock_opnames')->update(['status' => 'waiting for approval']);
+
+        $detail = \App\Models\StockOpnameDetail::findOrFail(200);
+        $this->assertSame(['SN-A', 'SN-B'], app(StockOpnameController::class)->resolveAdjustmentSerialNumbersFromOpnameDetail($detail, 1));
+
+        $this->approveJson();
+        $this->assertSame('approved', StockOpname::find(1)->status);
+    }
+
     private function seedDetail(int $detailId, int $productId, int $systemStock): void
     {
         DB::table('stock_opname_details')->insert([

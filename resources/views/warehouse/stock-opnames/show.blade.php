@@ -75,7 +75,7 @@
                             </button>
                             @endif
 
-                            @if($stockOpname->status === 'approved')
+                            @if(in_array($stockOpname->status, ['approved', 'waiting for approval'], true))
                             @if($canApprove && ! $stockOpname->unpostBlockedReason())
                             <button type="button" class="btn btn-warning btn-sm me-1" onclick="unpostOpname()">
                                 <i class="fas fa-undo"></i> Unpost
@@ -244,12 +244,13 @@
                         <table class="table table-bordered table-striped" style="margin-bottom: 0;">
                             <thead>
                                 <tr>
-                                    <th style="width: 30%; background-color: #f8f9fa; color: #495057;">Product</th>
-                                    <th style="width: 15%; background-color: #f8f9fa; color: #495057;">Package</th>
+                                    <th style="width: 20%; background-color: #f8f9fa; color: #495057;">Product</th>
+                                    <th style="width: 10%; background-color: #f8f9fa; color: #495057;">Package</th>
                                     @if($canViewSystemStock)
                                     <th class="text-center" style="width: 15%; background-color: #f8f9fa; color: #495057;">System Stock</th>
                                     @endif
-                                    <th class="text-center" style="width: 25%; background-color: #f8f9fa; color: #495057;">Physical Stock</th>
+                                    <th class="text-center" style="width: 15%; background-color: #f8f9fa; color: #495057;">Physical Stock</th>
+                                    <th style="width: 30%; background-color: #f8f9fa; color: #495057;">Serial Numbers</th>
                                     @if($canViewSystemStock)
                                     <th class="text-center" style="width: 15%; background-color: #f8f9fa; color: #495057;">Variance</th>
                                     @endif
@@ -309,6 +310,13 @@
                                                 <small class="d-block mt-1 {{ $snCount < (int) $detail->physical_stock ? 'text-danger' : 'text-muted' }}">{{ $snCount }} SN Scanned</small>
                                             @endif
                                         @endif
+                                    </td>
+                                    <td style="vertical-align: middle; padding: 12px;">
+                                        <div id="sn-list-{{ $detail->id }}" style="display: flex; flex-wrap: wrap; gap: 4px;">
+                                            @foreach((array) ($detail->scanned_serial_numbers ?? []) as $serialNumber)
+                                                <span class="badge badge-info font-mono">{{ $serialNumber }}</span>
+                                            @endforeach
+                                        </div>
                                     </td>
                                     @if($canViewSystemStock)
                                     <td class="text-center variance-c" id="variance-{{ $detail->id }}" style="vertical-align: middle; padding: 12px;">
@@ -749,6 +757,11 @@
     // SN-counted row is the number of serials scanned into it.
     function syncOpnameTableFromChecklist(changedDetailId = null) {
         (opnameScanState.checklist?.rows || []).forEach(row => {
+            const serialList = document.getElementById(`sn-list-${row.detail_id}`);
+            if (serialList) {
+                serialList.innerHTML = row.scanned.map(sn => `<span class="badge badge-info font-mono">${escapeHtml(sn)}</span>`).join('');
+            }
+
             if (row.detail_id === changedDetailId) {
                 updateDetailRowAfterSN(row.detail_id, { variance: row.variance }, row.scanned_count);
                 return;
@@ -1049,9 +1062,19 @@
             'Ya, setujui',
             'Batal'
         ).then((confirmed) => {
-            if (confirmed) {
-                document.getElementById('approveForm').submit();
-            }
+            if (!confirmed) return;
+
+            const form = document.getElementById('approveForm');
+            fetch(form.action, {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' }
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') window.location.reload();
+                else showErrorDialog(data.message, 'Belum bisa di-approve');
+            })
+            .catch(() => showErrorDialog('Stock opname tidak berhasil di-approve. Muat ulang halaman lalu coba lagi.', 'Gagal'));
         });
     }
 
@@ -1098,7 +1121,7 @@
                     showSuccessDialog('Berhasil', 'Stock Adjustment berhasil dibuat. ID: ' + (data.data?.adjustment_number || 'N/A'));
                     window.location.reload();
                 } else {
-                    showErrorDialog('Gagal', 'Stock Adjustment tidak berhasil dibuat: ' + (data.message || 'Unknown error'));
+                    showErrorDialog(data.message || 'Unknown error', 'Stock Adjustment tidak berhasil dibuat');
                     btn.innerHTML = originalHtml;
                     btn.disabled = false;
                 }

@@ -461,10 +461,13 @@ class StockAdjustmentController extends Controller
             ]);
         } catch (\Illuminate\Validation\ValidationException $e) {
             DB::rollback();
+            $messages = collect($e->errors())->flatten();
 
             return response()->json([
                 'status' => 'error',
-                'message' => collect($e->errors())->flatten()->first() ?: 'Serial number validation failed.',
+                'message' => $messages->count() > 1
+                    ? "Ada {$messages->count()} hal yang harus diperbaiki:\n\n- ".$messages->implode("\n- ")
+                    : ($messages->first() ?: 'Serial number validation failed.'),
                 'errors' => $e->errors(),
             ], 422);
         } catch (\Exception $e) {

@@ -2015,7 +2015,14 @@
                     confirmButtonText,
                     confirmButtonColor,
                     allowOutsideClick,
-                    allowEscapeKey
+                    allowEscapeKey,
+                    // Pesan berisi daftar (beberapa baris): rata kiri dan bisa di-scroll.
+                    ...(String(text ?? '').includes('\n') ? {
+                        width: 760,
+                        didOpen: () => Object.assign(Swal.getHtmlContainer().style, {
+                            whiteSpace: 'pre-line', textAlign: 'left', fontSize: '0.9rem', maxHeight: '50vh', overflowY: 'auto'
+                        })
+                    } : {})
                 });
             }
 

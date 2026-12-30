@@ -137,4 +137,13 @@ class StockOpnameUnpostTest extends TestCase
         $this->assertNull($opname->completed_at);
         $this->assertSame('hitung ulang rak B', $opname->completion_notes);
     }
+
+    /** Pak Hengky 30 Des 2026: SN bermasalah menahan approve, jadi opname yang menunggu approval bisa dibuka lagi. */
+    public function test_waiting_opname_can_be_unposted(): void
+    {
+        DB::table('stock_opnames')->update(['status' => 'waiting for approval']);
+
+        $this->assertSame(200, $this->unpost()->getStatusCode());
+        $this->assertSame('in-progress', StockOpname::find(31)->status);
+    }
 }

@@ -832,7 +832,7 @@
                                 Post
                             </button>
                             @endif
-                            @if($canApprove && $opname->status === 'approved')
+                            @if($canApprove && in_array($opname->status, ['approved', 'waiting for approval'], true))
                             <button type="button"
                                 class="btn btn-warning btn-sm"
                                 style="font-size:11px;padding:3px 8px;margin:1px;"
@@ -1553,7 +1553,7 @@ function submitForApproval(id) {
             if (result.status === 'success') {
                 location.reload();
             } else {
-                showErrorDialog('Gagal', result.message);
+                showErrorDialog(result.message, 'Gagal');
             }
         });
     });
@@ -1581,7 +1581,7 @@ function postOpname(id) {
             if (result.status === 'success') {
                 location.reload();
             } else {
-                showErrorDialog('Gagal', result.message);
+                showErrorDialog(result.message, 'Gagal');
             }
         });
     });
@@ -1636,7 +1636,7 @@ function approveOpname(id) {
             if (result.status === 'success') {
                 location.reload();
             } else {
-                showErrorDialog('Gagal', result.message);
+                showErrorDialog(result.message, 'Gagal');
             }
         });
     });
@@ -1675,7 +1675,7 @@ function createStockAdjustment(id) {
                 showSuccessDialog('Berhasil', 'Stock Adjustment berhasil dibuat. Anda akan diarahkan ke halaman stock adjustment.');
                 window.location.href = '/warehouse/stock-adjustments';
             } else {
-                showErrorDialog('Gagal', result.message);
+                showErrorDialog(result.message, 'Gagal');
             }
         })
         .catch(error => {
