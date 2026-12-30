@@ -399,7 +399,7 @@ class SerialNumberController extends Controller
                 'badge' => 'success',
                 'notes' => 'Received at '.($serialNumber->warehouse->name ?? 'Warehouse'),
                 'reference' => $serialNumber->inventoryReceiving->receiving_number,
-                'user' => $serialNumber->createdBy->name ?? '-',
+                'user' => $serialNumber->inventoryReceiving->updatedBy->name ?? '-',
             ]);
         }
 

@@ -176,6 +176,19 @@ class JobSchedule extends Model
     }
 
     /**
+     * Waktu barang job dikeluarkan gudang (Submit Issue), untuk kolom Issue At. Pak Hengky 30 Des 2026
+     * (SMG-IF/26-12/0003): kolom issue_date tidak pernah diisi alur issue, jadi dibaca dari issuing-nya.
+     * Pemanggil membatasi job lewat job_assign_schedules.job_schedule_id.
+     */
+    public static function issuedAtQuery()
+    {
+        return InventoryIssuing::query()
+            ->join('inventory_issuing_items', 'inventory_issuing_items.inventory_issuing_id', '=', 'inventory_issuings.id')
+            ->join('job_assign_schedules', 'job_assign_schedules.id', '=', 'inventory_issuing_items.job_assign_schedule_id')
+            ->selectRaw('max(inventory_issuings.issued_at) as issued_at');
+    }
+
+    /**
      * Tanggal job ini di-assign ke tim. Pakai kolom assign_date lebih dulu, lalu
      * jatuh ke assigned_date paling awal di job_assign_schedules bila kolomnya kosong.
      * Dipakai sebagai batas bawah BA Date.

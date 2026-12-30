@@ -20,6 +20,8 @@ class SerialNumberDetailDeletedOpnameTest extends TestCase
             'unit_on_wall_histories' => ['unit_on_wall_id', 'action', 'metadata', 'action_date'],
             'unit_installations' => ['serial_number', 'job_schedule_id', 'room_id'],
             'unit_repairs' => ['unit_id', 'reported_at'],
+            'users' => ['name'],
+            'inventory_receivings' => ['receiving_number', 'receive_date', 'created_by', 'updated_by'],
             'inventory_issuings' => ['issuing_number'],
             'inventory_issuing_items' => ['serial_number_id', 'inventory_issuing_id', 'created_by'],
             'stock_opnames' => ['opname_no', 'warehouse_id', 'created_by'],
@@ -36,7 +38,9 @@ class SerialNumberDetailDeletedOpnameTest extends TestCase
             });
         }
 
-        DB::table('serial_numbers')->insert(['id' => 1, 'serial_number' => '23100001']);
+        DB::table('users')->insert([['id' => 1, 'name' => 'Pembuat SN'], ['id' => 2, 'name' => 'Penerima Gudang']]);
+        DB::table('inventory_receivings')->insert(['id' => 9, 'receiving_number' => 'IRC-9', 'receive_date' => '2026-12-23', 'created_by' => 1, 'updated_by' => 2]);
+        DB::table('serial_numbers')->insert(['id' => 1, 'serial_number' => '23100001', 'inventory_receiving_id' => 9, 'created_by' => 1]);
         DB::table('stock_opnames')->insert([
             ['id' => 1, 'opname_no' => 'SO-HAPUS', 'deleted_at' => now()],
             ['id' => 2, 'opname_no' => 'SO-ADA', 'deleted_at' => null],
@@ -50,6 +54,9 @@ class SerialNumberDetailDeletedOpnameTest extends TestCase
 
         $view = app(SerialNumberController::class)->show(SerialNumber::findOrFail(1));
 
-        $this->assertSame(['SO-ADA'], $view->getData()['movementHistories']->pluck('reference')->all());
+        $histories = $view->getData()['movementHistories'];
+        $this->assertEqualsCanonicalizing(['SO-ADA', 'IRC-9'], $histories->pluck('reference')->all());
+        // Pak Hengky 30 Des 2026 19.37: Receiving memakai nama yang menerima, bukan pembuat SN.
+        $this->assertSame('Penerima Gudang', $histories->firstWhere('reference', 'IRC-9')->user);
     }
 }

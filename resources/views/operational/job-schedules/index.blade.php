@@ -1041,8 +1041,8 @@
                         <!-- 17/15. Assign Date -->
                         <th data-column="assign_date" data-type="date">Assign Date</th>
                         
-                        <!-- 18/16. Issue Date -->
-                        <th data-column="issue_date" data-type="date">Issue Date</th>
+                        <!-- 18/16. Issue At -->
+                        <th data-column="issue_date" data-type="date">Issue At</th>
                         
                         <!-- 19/17. Receive Date -->
                         <!-- 19/17. Receive Date -->
@@ -1394,8 +1394,15 @@
                         <!-- 17. Assign Date -->
                         <td>{{ $job->assign_date ? \Carbon\Carbon::parse($job->assign_date)->format('d/M/Y') : '-' }}</td>
                         
-                        <!-- 18. Issue Date -->
-                        <td>{{ $job->issue_date ? \Carbon\Carbon::parse($job->issue_date)->format('d/M/Y') : '-' }}</td>
+                        <!-- 18. Issue At -->
+                        <td>
+                            @if($issuedAt = $issuedAtByJob[$job->id] ?? null)
+                                {{ $issuedAt->format('d/M/Y') }}<br>
+                                at {{ $issuedAt->format('H.i') }} WIB
+                            @else
+                                -
+                            @endif
+                        </td>
                         
                         <!-- 19. Receive Date (Created At) -->
                         <td>

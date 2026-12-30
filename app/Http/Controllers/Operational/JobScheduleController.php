@@ -557,6 +557,15 @@ class JobScheduleController extends Controller
                     continue;
                 }
 
+                if ($normalizedKey === 'issue_date') {
+                    $query->where(
+                        JobSchedule::issuedAtQuery()->whereColumn('job_assign_schedules.job_schedule_id', $viewMode === 'room' ? 'job_schedule_rooms.job_schedule_id' : 'job_schedules.id'),
+                        'like',
+                        "%{$value}%"
+                    );
+                    continue;
+                }
+
                 // Hengky 12 Des 2026 (MARS-RV/26-11/0001): kolom Reference menampilkan nomor JA,
                 // tapi filternya hanya membaca job_schedules.reference_number yang kosong untuk
                 // job Remove. Cocokkan ke sumber yang sama dengan tampilan.
@@ -578,7 +587,7 @@ class JobScheduleController extends Controller
                     $jobColumns = [
                         'job_number', 'type', 'company_name', 'contract_number', 'period',
                         'schedule_date', 'expected_date', 'ba_date',
-                        'assign_date', 'issue_date', 'postal_code', 'district',
+                        'assign_date', 'postal_code', 'district',
                         'internal_notes', 'reference_number'
                     ];
                     if (in_array($key, $jobColumns)) {
@@ -593,7 +602,7 @@ class JobScheduleController extends Controller
                 $allowedDirectColumns = [
                     'job_number', 'type', 'company_name', 'contract_number', 'period',
                     'schedule_date', 'expected_date', 'ba_date',
-                    'assign_date', 'issue_date', 'postal_code', 'district',
+                    'assign_date', 'postal_code', 'district',
                     'internal_notes', 'reference_number', 'status', 'day', 'sub_district'
                 ];
                 
@@ -623,7 +632,12 @@ class JobScheduleController extends Controller
         $sortColumn = $request->get('sort');
         if (in_array($sortColumn, $sortableColumns, true)) {
             $sortDirection = strtolower((string) $request->get('direction')) === 'desc' ? 'desc' : 'asc';
-            if ($viewMode === 'room') {
+            if ($sortColumn === 'issue_date') {
+                $query->orderBy(
+                    JobSchedule::issuedAtQuery()->whereColumn('job_assign_schedules.job_schedule_id', $viewMode === 'room' ? 'job_schedule_rooms.job_schedule_id' : 'job_schedules.id'),
+                    $sortDirection
+                );
+            } elseif ($viewMode === 'room') {
                 $query->orderBy(
                     JobSchedule::select($sortColumn)->whereColumn('job_schedules.id', 'job_schedule_rooms.job_schedule_id')->limit(1),
                     $sortDirection
@@ -652,6 +666,12 @@ class JobScheduleController extends Controller
         if ($viewMode !== 'room') {
             $this->attachGroupedRoomsToJobs($jobSchedules);
         }
+
+        $issuedAtByJob = JobSchedule::issuedAtQuery()
+            ->selectRaw('job_assign_schedules.job_schedule_id')
+            ->whereIn('job_assign_schedules.job_schedule_id', $jobSchedules->pluck($viewMode === 'room' ? 'job_schedule_id' : 'id'))
+            ->groupBy('job_assign_schedules.job_schedule_id')
+            ->pluck('issued_at', 'job_schedule_id');
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
@@ -689,7 +709,7 @@ class JobScheduleController extends Controller
             'jobSchedules', 'technicians', 'teams', 'viewMode',
             'canSuspend', 'canDPF', 'canUnpostBA', 'canUnpostIssue',
             'canUnassignTeam', 'canMaterialAssign', 'canUnassignMaterial',
-            'canPrint', 'canAssignTeam', 'suspensionBadges', 'changeRentalHoldBadges'
+            'canPrint', 'canAssignTeam', 'suspensionBadges', 'changeRentalHoldBadges', 'issuedAtByJob'
         ));
     }
 
