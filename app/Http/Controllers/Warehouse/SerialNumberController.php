@@ -405,6 +405,7 @@ class SerialNumberController extends Controller
 
         // Issuing
         $issuingItems = \App\Models\InventoryIssuingItem::where('serial_number_id', $serialNumber->id)
+            ->whereHas('inventoryIssuing')
             ->with(['inventoryIssuing', 'createdBy'])
             ->get();
 
@@ -421,7 +422,9 @@ class SerialNumberController extends Controller
         }
 
         // Stock Opname Scans
+        // Opname yang sudah dihapus tetap punya baris detail; tanpa whereHas halaman ini error 500 (Pak Hengky 30 Des 2026).
         $opnameDetails = \App\Models\StockOpnameDetail::whereJsonContains('scanned_serial_numbers', $serialNumber->serial_number)
+            ->whereHas('stockOpname')
             ->with(['stockOpname.warehouse', 'stockOpname.createdBy'])
             ->get();
 
