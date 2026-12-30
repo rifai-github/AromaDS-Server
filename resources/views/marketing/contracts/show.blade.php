@@ -1367,6 +1367,8 @@
                                             // RUANGAN, dulu hanya dirender di baris rental pertama tiap ruangan, jadi
                                             // ruangan dengan 2 rental terlihat "sebagian bisa dicentang, sebagian tidak".
                                             // Kini setiap baris punya checkbox; baris satu ruangan saling ikut (JS).
+                                            $rowMasterRoom = $rowRoom?->room ?? $rowRental?->room;
+                                            $rowBuilding = $rowRoom?->building ?? $rowMasterRoom?->building;
                                             $showRoomCheckbox = $canSuspendRooms && $rowRoom;
                                             $roomRentalCount = $rowRoom ? $roomRentalRows->filter(fn ($candidate) => $candidate['room'] && $candidate['room']->id === $rowRoom->id)->count() : 0;
                                         @endphp
@@ -1385,14 +1387,14 @@
                                             </td>
                                             <td>{{ $index + 1 }}</td>
                                             <td>
-                                                @if($rowRoom && $rowRoom->building)
-                                                    <a href="{{ route('operational.buildings.show', $rowRoom->building) }}" target="_blank" rel="noopener noreferrer">{{ $rowRoom->building->building_name ?? '-' }}</a>
+                                                @if($rowBuilding)
+                                                    <a href="{{ route('operational.buildings.show', $rowBuilding) }}" target="_blank" rel="noopener noreferrer">{{ $rowBuilding->building_name ?? '-' }}</a>
                                                 @else
                                                     -
                                                 @endif
                                             </td>
                                             <td>
-                                                {{ $rowRoom?->room?->room_name ?? ($rowRental?->room?->room_name ?? '-') }}
+                                                {{ $rowMasterRoom?->room_name ?? '-' }}
                                                 @if($rowSuspension)
                                                     <br>
                                                     @if($rowSuspension->suspend_date && $rowSuspension->suspend_date->isFuture())
@@ -1405,8 +1407,8 @@
                                                     @endif
                                                 @endif
                                             </td>
-                                            <td>{{ $rowRoom?->room?->room_type ?? '-' }}</td>
-                                            <td>{{ $rowRoom?->room?->room_floor ?? '-' }}</td>
+                                            <td>{{ $rowMasterRoom?->room_type ?? '-' }}</td>
+                                            <td>{{ $rowMasterRoom?->room_floor ?? '-' }}</td>
                                             <td>
                                                 @if($rowRental)
                                                     {{ $rowRental->masterRental->rental_name ?? ($rowRental->rental_alias ?: '-') }}

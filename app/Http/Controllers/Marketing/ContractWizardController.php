@@ -1011,7 +1011,17 @@ class ContractWizardController extends Controller
                     }
                 }
             } else {
-                \Log::warning("No quotation rooms found for quotation ID: {$quotation->id}");
+                // DR 30 Des 2026 (JKT-CA/26-12/0126): SQ tanpa quotation_rooms dulu menghasilkan kontrak
+                // tanpa ruangan; pakai ruangan dari rental kontraknya.
+                \Log::warning("No quotation rooms found for quotation ID: {$quotation->id}, using rental rooms");
+                foreach ($contract->contractRentals()->whereNotNull('room_id')->distinct()->pluck('room_id') as $rentalRoomId) {
+                    \App\Models\ContractRoom::create([
+                        'contract_id' => $contract->id,
+                        'room_id' => $rentalRoomId,
+                        'created_by' => Auth::id(),
+                        'updated_by' => Auth::id()
+                    ]);
+                }
             }
 
             // Update quotation status to 'contract' after successful contract creation
