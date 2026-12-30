@@ -267,11 +267,11 @@ class JobAssignMaterialIssueController extends Controller
             ->get()
             ->keyBy('id');
 
-        // QA "1 Rental banyak Qty": the BOM target scales with the rental qty. Build a
-        // (room|masterRental) => qty map from the job schedule advice rooms so the target
-        // matches the generated material (which is already scaled by the same multiplier).
-        $rentalQtyMap = $this->buildRentalQuantityMultiplierMap(
-            $jobAssignMaterialIssue->jobAssignSchedule?->jobSchedule
+        // QA "1 Rental banyak Qty": the BOM target scales with the rental qty, with the same map the
+        // list page uses. DR 30 Des 2026 (SMD-CSR/26-12/0053): one material issue can cover several
+        // jobs (1 room each), so the map must hold every linked job, not only the one being checked.
+        $rentalQtyMap = $this->buildIndexRentalQtyMap(
+            JobAssignMaterialIssue::where('material_issue_id', $materialIssue->id)->get()
         );
 
         $groups = [];
@@ -282,11 +282,12 @@ class JobAssignMaterialIssueController extends Controller
             }
 
             $rentalDetail = $rentalDetails->get($rentalDetailId);
-            $rentalQtyMultiplier = $this->resolveRentalQtyMultiplier(
+            $rentalQtyMultiplier = self::lookupRentalQtyMultiplier(
                 $rentalQtyMap,
                 $item->room_name,
                 $rentalDetail->master_rental_id ?? null,
-                $this->extractRoomIdFromMaterialIssueItem($item)
+                $this->extractRoomIdFromMaterialIssueItem($item),
+                $item->job_assign_schedule_id . '|'
             );
 
             $targetBomQty = (float) ($rentalDetail->bom_rental_qty ?? 0) * $rentalQtyMultiplier;
@@ -368,50 +369,6 @@ class JobAssignMaterialIssueController extends Controller
     }
 
     /**
-     * QA "1 Rental banyak Qty": build a lookup of the rental quantity multiplier keyed by
-     * "normalized room name|master_rental_id". The multiplier is the JobAdviceRoom
-     * operational quantity (quantity + qty_free) — the number of physical units installed.
-     * Material generation scales BOM/kemasan by the same value, so targets stay in sync.
-     */
-    private function buildRentalQuantityMultiplierMap(?\App\Models\JobSchedule $jobSchedule): array
-    {
-        if (!$jobSchedule) {
-            return [];
-        }
-
-        $jobSchedule->loadMissing([
-            'jobScheduleRooms.jobAdviceRoom.contractRoom',
-            'jobScheduleRooms.jobAdviceRoom.quotationRoom',
-            'jobScheduleRooms.jobAdviceRooms.contractRoom',
-            'jobScheduleRooms.jobAdviceRooms.quotationRoom',
-        ]);
-
-        $map = [];
-        $register = function ($jaRoom) use (&$map) {
-            if (!$jaRoom || !$jaRoom->rental_product_id) {
-                return;
-            }
-            // Floor at 1 to stay in sync with autoCreateMaterialIssue(): a legacy contract row
-            // with qty 0 still gets material, so its BOM target must not collapse to 0 either
-            // (a 0 target silently skips the Submit-to-Issue BOM validation entirely).
-            $qty = max(1, (int) round((float) ($jaRoom->operational_quantity ?? 1)));
-            // Keep the largest qty seen for the key (defensive against duplicate advice rows).
-            foreach ($this->rentalQtyMapKeys($jaRoom->room_name, $jaRoom->rental_product_id, $this->jobAdviceRoomRefId($jaRoom)) as $key) {
-                $map[$key] = max($map[$key] ?? 1, $qty);
-            }
-        };
-
-        foreach ($jobSchedule->jobScheduleRooms as $scheduleRoom) {
-            foreach ($scheduleRoom->jobAdviceRooms as $jaRoom) {
-                $register($jaRoom);
-            }
-            $register($scheduleRoom->jobAdviceRoom);
-        }
-
-        return $map;
-    }
-
-    /**
      * Topan 15 Des 2026 (SMD-CSR/26-12/0009): dua "LOBBY" beda lantai dengan rental sama dulu
      * berbagi satu qty, jadi target lobby qty 1 ikut qty 2. Kunci per RoomID, nama = cadangan.
      */
@@ -434,11 +391,6 @@ class JobAssignMaterialIssueController extends Controller
         $keys = self::rentalQtyMapKeys($roomName, $masterRentalId, $roomRefId, $prefix);
 
         return (int) ($rentalQtyMap[end($keys)] ?? $rentalQtyMap[$keys[0]] ?? 1);
-    }
-
-    private function resolveRentalQtyMultiplier(array $rentalQtyMap, $roomName, $masterRentalId, ?int $roomRefId = null): int
-    {
-        return self::lookupRentalQtyMultiplier($rentalQtyMap, $roomName, $masterRentalId, $roomRefId);
     }
 
     private function extractRoomIdFromMaterialIssueItem($item): ?int
@@ -2931,7 +2883,7 @@ class JobAssignMaterialIssueController extends Controller
 
                     $bomTargetErrors = $this->validateMaterialIssueBomTargets($jobAssignMaterialIssue);
                     if (!empty($bomTargetErrors)) {
-                        $errors = array_merge($errors, $bomTargetErrors);
+                        $errors = array_values(array_unique(array_merge($errors, $bomTargetErrors)));
                         \Log::warning("Material issue {$materialIssue->issue_number} does not match BOM rental target.", [
                             'errors' => $bomTargetErrors,
                         ]);
@@ -3767,7 +3719,9 @@ class JobAssignMaterialIssueController extends Controller
                 if (!$jaRoom || !$jaRoom->rental_product_id) {
                     return;
                 }
-                // Floor at 1 — see buildRentalQuantityMultiplierMap().
+                // Floor at 1 to stay in sync with autoCreateMaterialIssue(): a legacy contract row
+                // with qty 0 still gets material, so its BOM target must not collapse to 0 either
+                // (a 0 target silently skips the Submit-to-Issue BOM validation entirely).
                 $qty = max(1, (int) round((float) ($jaRoom->operational_quantity ?? 1)));
                 foreach (self::rentalQtyMapKeys($jaRoom->room_name, $jaRoom->rental_product_id, $this->jobAdviceRoomRefId($jaRoom), $jobAssignScheduleId . '|') as $key) {
                     $map[$key] = max($map[$key] ?? 1, $qty);

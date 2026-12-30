@@ -5,6 +5,8 @@ namespace Tests\Unit;
 use App\Http\Controllers\Operational\JobAssignMaterialIssueController;
 use App\Models\ContractRental;
 use App\Models\JobAdviceRoom;
+use App\Models\JobAssignMaterialIssue;
+use App\Models\JobAssignSchedule;
 use App\Models\JobSchedule;
 use App\Models\JobScheduleRoom;
 use Illuminate\Database\Eloquent\Collection;
@@ -81,23 +83,46 @@ class MaterialIssueRentalQtyMultiplierTest extends TestCase
         $this->assertSame(2, $this->resolve($map, 'LOBBY', 302), 'Baris lama tanpa RoomID tetap pakai kunci nama');
     }
 
+    /** DR 30 Des 2026 (SMD-CSR/26-12/0053): satu material issue untuk 16 job, tiap job satu ruangan. */
+    public function test_each_job_of_a_shared_material_issue_keeps_its_own_quantity(): void
+    {
+        $map = $this->buildMap(
+            $this->jobScheduleWithRoom('Toilet Pria', 159, $this->contractRental(1, 0)),
+            $this->jobScheduleWithRoom('Corridor Room - 9', 159, $this->contractRental(2, 0)),
+        );
+
+        $this->assertSame(1, $this->resolve($map, 'Toilet Pria', 159, null, 1));
+        $this->assertSame(2, $this->resolve($map, 'Corridor Room - 9', 159, null, 2));
+    }
+
     public function test_unknown_room_resolves_to_one(): void
     {
         $this->assertSame(1, $this->resolve([], 'Not In Map', 999));
     }
 
-    private function buildMap(JobSchedule $jobSchedule): array
+    /** Setiap job mendapat jobAssignSchedule id 1, 2, ... sesuai urutannya. */
+    private function buildMap(JobSchedule ...$jobSchedules): array
     {
+        $issues = new Collection;
+        foreach ($jobSchedules as $index => $jobSchedule) {
+            $assign = new JobAssignSchedule;
+            $assign->id = $index + 1;
+            $assign->setRelation('jobSchedule', $jobSchedule);
+            $issue = new JobAssignMaterialIssue;
+            $issue->setRelation('jobAssignSchedule', $assign);
+            $issues->push($issue);
+        }
+
         $controller = new JobAssignMaterialIssueController;
-        $method = (new ReflectionClass($controller))->getMethod('buildRentalQuantityMultiplierMap');
+        $method = (new ReflectionClass($controller))->getMethod('buildIndexRentalQtyMap');
         $method->setAccessible(true);
 
-        return $method->invoke($controller, $jobSchedule);
+        return $method->invoke($controller, $issues);
     }
 
-    private function resolve(array $map, string $roomName, int $masterRentalId, ?int $roomRefId = null): int
+    private function resolve(array $map, string $roomName, int $masterRentalId, ?int $roomRefId = null, int $jobAssignScheduleId = 1): int
     {
-        return JobAssignMaterialIssueController::lookupRentalQtyMultiplier($map, $roomName, $masterRentalId, $roomRefId);
+        return JobAssignMaterialIssueController::lookupRentalQtyMultiplier($map, $roomName, $masterRentalId, $roomRefId, $jobAssignScheduleId.'|');
     }
 
     private function contractRental(int $quantity, int $qtyFree): ContractRental
