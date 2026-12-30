@@ -72,6 +72,25 @@ class ProductCategoryRentalDetailScopeTest extends TestCase
         $this->assertNotContains($inactiveProductRootId, $availableIds);
     }
 
+    /** Pak Hengky 30 Des 2026 16.48: Refill Shampoo (kategori utama) hilang dari form Edit Product. */
+    public function test_root_categories_that_hold_products_or_have_no_children_are_available_for_products(): void
+    {
+        $shampoo = $this->insertCategory('Refill Shampoo');
+        $this->insertProduct($shampoo, false);
+        $sparePart = $this->insertCategory('Spare Part');
+        $this->insertProduct($sparePart, true);
+        $pump = $this->insertCategory('Pump', $sparePart);
+        $newRoot = $this->insertCategory('Kategori Baru');
+        $grouping = $this->insertCategory('Dispenser');
+        $wall = $this->insertCategory('Wall', $grouping);
+        $inactive = $this->insertCategory('Nonaktif');
+        DB::table('product_categories')->where('id', $inactive)->update(['is_active' => false]);
+
+        $response = app(\App\Http\Controllers\Warehouse\ProductTypeController::class)->getProductCategories();
+
+        $this->assertEqualsCanonicalizing([$shampoo, $sparePart, $pump, $newRoot, $wall], array_column($response->getData(true)['data'], 'id'));
+    }
+
     private function insertCategory(string $name, ?int $parentId = null): int
     {
         return DB::table('product_categories')->insertGetId([

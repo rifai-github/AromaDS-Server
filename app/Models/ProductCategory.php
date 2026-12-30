@@ -158,6 +158,20 @@ class ProductCategory extends Model
             });
     }
 
+    /**
+     * Kategori yang boleh dipilih di form Master Product (Pak Hengky 30 Des 2026: Refill Shampoo).
+     * Hanya kategori utama yang murni pengelompok (punya anak, tanpa produk langsung) yang tidak ikut.
+     */
+    public function scopeAvailableForProduct($query)
+    {
+        return $query
+            ->where('is_active', true)
+            ->where(fn ($categoryQuery) => $categoryQuery
+                ->whereNotNull('parent_id')
+                ->orWhereDoesntHave('children')
+                ->orWhereHas('masterProducts'));
+    }
+
     public function scopeOrdered($query)
     {
         return $query->orderBy('sort_order')->orderBy('name');
