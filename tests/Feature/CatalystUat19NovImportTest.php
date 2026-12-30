@@ -165,6 +165,56 @@ class CatalystUat19NovImportTest extends TestCase
         $this->assertSame(['BC001', 'BC003'], DB::table('banks')->orderBy('bank_code')->pluck('bank_code')->all());
     }
 
+    /** Pak Hengky 30 Des 2026 (SBY-AG/26-07/0039): NIK Catalyst jadi record sendiri; NPWP nol diganti NIK. */
+    public function test_customer_tax_imports_nik_as_its_own_record(): void
+    {
+        $this->createImportMaps();
+        $this->create('MsCustTaxAddress', function (Blueprint $table) {
+            foreach (['CustCode', 'ItemNo', 'CustTaxAddress', 'CustTaxNPWP', 'CustTaxNIK', 'FgActive'] as $column) {
+                $table->string($column)->nullable();
+            }
+        });
+        $this->create('customers', function (Blueprint $table) {
+            $table->id();
+            foreach (['name', 'ppn_code', 'npwp', 'nik'] as $column) {
+                $table->string($column)->nullable();
+            }
+        });
+        $this->create('customer_tax_settings', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('customer_id');
+            foreach (['label', 'tax_number', 'nitku', 'tax_name', 'tax_type', 'tax_address'] as $column) {
+                $table->string($column)->nullable();
+            }
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        foreach ([1 => 'C1', 2 => 'C2'] as $id => $code) {
+            DB::table('customers')->insert(['id' => $id, 'name' => "Customer {$code}"]);
+            DB::table('source_import_maps')->insert(['source_system' => 'catalyst', 'source_table' => 'MsCustomer', 'source_key' => $code, 'target_table' => 'customers', 'target_id' => $id]);
+        }
+        DB::table('MsCustTaxAddress')->insert([
+            ['CustCode' => 'C1', 'ItemNo' => '1', 'CustTaxAddress' => 'Malang', 'CustTaxNPWP' => '0000000000000000', 'CustTaxNIK' => '3500000000000005', 'FgActive' => 'Y'],
+            ['CustCode' => 'C2', 'ItemNo' => '1', 'CustTaxAddress' => 'Batu', 'CustTaxNPWP' => '0123456789012000', 'CustTaxNIK' => '3500000000000006', 'FgActive' => 'Y'],
+        ]);
+
+        $importer = $this->importer();
+        $importer->call('customer_tax_settings');
+        $importer->call('customer_tax_settings'); // import ulang tidak menggandakan
+
+        $this->assertSame([
+            [1, '3500000000000005', 'NIK', null],
+            [2, '0123456789012000', 'Customer C2', 'npwp'],
+            [2, '3500000000000006', 'NIK', null],
+        ], DB::table('customer_tax_settings')->orderBy('id')->get()->map(fn ($r) => [(int) $r->customer_id, $r->tax_number, $r->tax_name, $r->tax_type])->all());
+
+        // Billing group: NIK hanya bila MKTContractDt tidak punya NPWP sungguhan.
+        $nik = $importer->call('resolveBillingGroupTaxPayload', 1, '0000000000000000', null, '3500000000000005');
+        $this->assertSame(['NIK', '3500000000000005', null, null, 'Malang'], [$nik['tax_type'], $nik['nik'], $nik['npwp'], $nik['npwp_number'], $nik['npwp_address']]);
+        $npwp = $importer->call('resolveBillingGroupTaxPayload', 2, '0123456789012000', null, '3500000000000006');
+        $this->assertSame(['NPWP', '0123456789012000'], [$npwp['tax_type'], $npwp['npwp']]);
+    }
+
     /** Pak Hengky 29 Des 2026: gedung nonaktif tetap diimport bila dipakai kontrak yang masih jalan. */
     public function test_inactive_building_is_kept_only_when_a_running_contract_uses_it(): void
     {

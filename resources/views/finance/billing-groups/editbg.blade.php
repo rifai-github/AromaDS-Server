@@ -400,7 +400,9 @@
                                     // ===== Options 2+: CABANG (CustomerTax entries) =====
                                     $taxSettings = $customer->customerTaxSettings ?? $customer->customer_tax_settings ?? [];
                                     foreach ($taxSettings as $setting) {
-                                        $settingType = strtoupper($setting->tax_type ?? '');
+                                        // Record dari layar Customer Tax menyimpan jenisnya di tax_name; record import di tax_type.
+                                        $settingType = strtoupper(in_array($setting->tax_name, ['NPWP', 'NIK', 'NITKU'], true) || ! $setting->tax_type
+                                            ? (string) $setting->tax_name : $setting->tax_type);
                                         $settingNumber = trim($setting->tax_number ?? '');
                                         $settingAddress = trim($setting->tax_address ?? '');
                                         
@@ -439,14 +441,18 @@
                                                 $nitku = $settingNumber;
                                                 $labelParts[] = "NPWP/NITKU: {$nitku}";
                                             }
+                                        } elseif ($settingType === 'NIK') {
+                                            // Hanya NIK: tidak dicampur NPWP induk supaya invoice memakai NIK ini.
+                                            $npwp = $nitku = '';
+                                            $labelParts[] = "NIK: {$settingNumber}";
                                         } else {
-                                            // NIK, KITAS, etc.
+                                            // KITAS, etc.
                                             $npwp = $indukNpwp ?: $settingNumber;
                                             $nitku = (strlen($settingNumber) <= 16) ? $settingNumber . '000000' : $settingNumber;
                                             
                                             $typeName = $settingType === 'OTHER' ? 'KITAS/PASSPORT/KTP WNA' : $settingType;
                                             $labelParts[] = "{$typeName}: {$settingNumber}";
-                                            if ($indukNpwp && $settingType !== 'NIK') {
+                                            if ($indukNpwp) {
                                                 $labelParts[] = "NPWP (induk): {$indukNpwp}";
                                             }
                                         }
@@ -459,12 +465,15 @@
                                             'setting_id' => $setting->id,
                                             'npwp' => $npwp,
                                             'nitku' => $nitku,
-                                            'nik' => $indukNik, // NIK always from Induk
+                                            'nik' => $settingType === 'NIK' ? $settingNumber : $indukNik,
                                             'address' => $address
                                         ]);
                                         
                                         // Check if this option matches stored values
-                                        $isSelected = (! $taxOptionSelected && $taxOptionMatchesStored($npwp, $nitku)) ? 'selected' : '';
+                                        $isMatch = $settingType === 'NIK'
+                                            ? $storedNpwpKey === '' && $storedNitkuKey === '' && $taxDigits($storedNik) === $taxDigits($settingNumber)
+                                            : $taxOptionMatchesStored($npwp, $nitku);
+                                        $isSelected = (! $taxOptionSelected && $isMatch) ? 'selected' : '';
                                         $taxOptionSelected = $taxOptionSelected || $isSelected !== '';
 
                                         echo "<option value='" . htmlspecialchars($valueData, ENT_QUOTES) . "' {$isSelected}
@@ -472,7 +481,7 @@
                                             data-setting-id='{$setting->id}'
                                             data-npwp='{$npwp}' 
                                             data-nitku='{$nitku}' 
-                                            data-nik='{$indukNik}' 
+                                            data-nik='" . ($settingType === 'NIK' ? $settingNumber : $indukNik) . "' 
                                             data-address='{$address}'>{$label}</option>";
                                     }
 

@@ -1869,7 +1869,10 @@ function displayQuotationSummary(quotation) {
 
 // Step 4: Billing Address functions
 function normalizeTaxSettingForBilling(setting) {
-    const taxName = (setting.tax_name || '').toUpperCase();
+    // Record import Catalyst: tax_name = nama customer, jenisnya di tax_type. Tanpa ini NPWP tersimpan sebagai NIK.
+    const savedName = (setting.tax_name || '').toUpperCase();
+    const savedType = (setting.tax_type || '').toUpperCase();
+    const taxName = !['NPWP', 'NIK', 'NITKU'].includes(savedName) && ['NPWP', 'NIK', 'NITKU'].includes(savedType) ? savedType : savedName;
     const taxNumber = (setting.tax_number || '').replace(/\D/g, '');
     const savedNitku = (setting.nitku || '').replace(/\D/g, '');
 
@@ -1897,7 +1900,7 @@ function normalizeTaxSettingForBilling(setting) {
         return {
             label: `NIK: ${taxNumber}`,
             npwp: '',
-            nitku: savedNitku || '000000',
+            nitku: '',
             nik: taxNumber,
         };
     }

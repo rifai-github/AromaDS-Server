@@ -417,6 +417,35 @@ class TaxFileExportDataTest extends TestCase
         }
     }
 
+    /** Pak Hengky 30 Des 2026: billing group NIK diexport dengan NIK-nya, bukan NPWP lain milik customer. */
+    public function test_nik_billing_group_exports_its_nik(): void
+    {
+        $this->seedSellerAndLines();
+        Schema::table('invoices', function (Blueprint $table) {
+            $table->unsignedBigInteger('billing_group_id')->nullable();
+            $table->string('nik_number')->nullable();
+        });
+        Schema::create('billing_groups', function (Blueprint $table) {
+            $table->id();
+            $table->string('tax_type')->nullable();
+            $table->softDeletes();
+        });
+        DB::table('billing_groups')->insert(['id' => 1, 'tax_type' => 'NIK']);
+        DB::table('customer_tax_settings')->insert(['customer_id' => 1, 'tax_number' => '0002026088072026', 'nitku' => '000003', 'is_active' => true]);
+        DB::table('invoices')->where('id', 1)->update(['npwp_number' => null, 'nik_number' => '3500000000000005', 'billing_group_id' => 1]);
+
+        $result = app(CoreTaxExportService::class)->generate($this->newExport('TFE-TEST-NIK'));
+        $fullPath = public_path('uploads/'.$result['file_path']);
+        try {
+            $book = (new XlsxReader)->load($fullPath);
+            $this->assertSame('3500000000000005', $book->getSheetByName('Faktur')->getCell('J4')->getValue());
+            $book->disconnectWorksheets();
+        } finally {
+            @unlink($fullPath);
+            Schema::dropIfExists('billing_groups');
+        }
+    }
+
     /** Topan 16 Des 2026: snapshot invoice sudah NPWP + NITKU, jangan tempel NITKU dua kali. */
     public function test_buyer_tku_does_not_repeat_nitku_already_in_the_invoice_number(): void
     {

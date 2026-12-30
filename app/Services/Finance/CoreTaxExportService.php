@@ -210,13 +210,15 @@ class CoreTaxExportService
         }
         unset($line);
 
-        $buyerTax = $this->resolveBuyerTaxProfile($invoice->customer_id, $invoice->npwp_number);
+        // Billing group ber-NIK: invoice tanpa NPWP, pembelinya NIK itu, bukan NPWP lain milik customer.
+        $buyerNumber = $invoice->npwp_number ?: ($invoice->billingGroup?->usesNikOnly() ? $invoice->nik_number : null);
+        $buyerTax = $this->resolveBuyerTaxProfile($invoice->customer_id, $buyerNumber);
 
         // The invoice keeps a snapshot taken when it was raised; when that is blank
         // fall back to the customer's tax profile, which is where this app actually
         // stores the NPWP (`customers.npwp` is unused).
         $buyerNpwp = $this->normalizeNpwp(
-            $invoice->npwp_number ?: ($buyerTax['npwp'] ?: ($customer->npwp ?? ''))
+            $buyerNumber ?: ($buyerTax['npwp'] ?: ($customer->npwp ?? ''))
         );
         $buyerNitku = $buyerTax['nitku'];
 

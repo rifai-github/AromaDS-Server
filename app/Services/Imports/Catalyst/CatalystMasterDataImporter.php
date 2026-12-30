@@ -1247,6 +1247,16 @@ class CatalystMasterDataImporter
             $fullNitku = $this->cleanString($row['NITKU'] ?? null);
             $nitkuBranchCode = $this->normalizeNitkuBranchCode($fullNitku);
 
+            // Pak Hengky 30 Des 2026 (SBY-AG/26-07/0039): Catalyst menyimpan NPWP dan NIK dalam satu
+            // baris, di ERP satu record = satu nomor. NPWP kosong/nol = yang dipakai NIK-nya.
+            $npwpNumber = $taxNumber;
+            $nik = $this->validNik($row['CustTaxNIK'] ?? null);
+            $nikOnly = $nik !== null && trim((string) preg_replace('/\D/', '', (string) $taxNumber), '0') === '';
+            if ($nikOnly) {
+                $taxNumber = $nik;
+                $nitkuBranchCode = '000000';
+            }
+
             if (!$customerId || !$sourceKey) {
                 return $this->skippedRow('Customer tax setting could not resolve its customer.', $sourceKey);
             }
@@ -1265,8 +1275,8 @@ class CatalystMasterDataImporter
             ], [
                 'label' => ((int) ($row['ItemNo'] ?? 1)) === 1 ? 'Primary Tax' : 'Tax Address ' . (int) ($row['ItemNo'] ?? 1),
                 'nitku' => $nitkuBranchCode,
-                'tax_name' => $customerName,
-                'tax_type' => 'npwp',
+                'tax_name' => $nikOnly ? 'NIK' : $customerName,
+                'tax_type' => $nikOnly ? null : 'npwp',
                 'ppn_code' => $customerPpnCode,
                 'effective_date' => $this->toDate($row['ExpectedPeriod'] ?? null),
                 'description' => $this->buildSourceDescription([
@@ -1279,9 +1289,26 @@ class CatalystMasterDataImporter
                 'is_active' => $this->yesNoToBool($row['FgActive'] ?? null, true),
             ], $row);
 
+            if ($nik !== null && $nik !== preg_replace('/\D/', '', $taxNumber)) {
+                $this->syncRecord('customer_tax_settings', 'MsCustTaxAddress', $sourceKey . '||NIK', 'customer_tax_settings', [
+                    'customer_id' => $customerId,
+                    'tax_number' => $nik,
+                ], [
+                    'label' => 'NIK',
+                    'nitku' => '000000',
+                    'tax_name' => 'NIK',
+                    'tax_type' => null,
+                    'tax_address' => $this->cleanString($row['CustTaxAddress'] ?? null),
+                    'ppn_code' => $customerPpnCode,
+                    'effective_date' => $this->toDate($row['ExpectedPeriod'] ?? null),
+                    'status' => $this->yesNoToBool($row['FgActive'] ?? null, true) ? 'active' : 'inactive',
+                    'is_active' => $this->yesNoToBool($row['FgActive'] ?? null, true),
+                ], $row);
+            }
+
             if ($this->apply && ($result['target_id'] ?? 0) > 0) {
                 DB::table('customers')->where('id', $customerId)->update($this->filterPayload('customers', array_filter([
-                    'npwp' => $taxNumber,
+                    'npwp' => $npwpNumber,
                     'npwp_address' => $this->cleanString($row['CustTaxAddress'] ?? null),
                     'npwp_registration_date' => $this->toDate($row['ExpectedPeriod'] ?? null),
                     'nik' => $this->cleanString($row['CustTaxNIK'] ?? null),
@@ -4261,9 +4288,32 @@ class CatalystMasterDataImporter
         return null;
     }
 
-    protected function resolveBillingGroupTaxPayload(?int $customerId, ?string $npwpNumber, ?object $legacyBillingGroup = null): array
+    /** NIK 16 digit yang bukan nol semua; selain itu null. */
+    protected function validNik($value): ?string
+    {
+        $digits = (string) preg_replace('/\D/', '', (string) $value);
+
+        return strlen($digits) === 16 && trim($digits, '0') !== '' ? $digits : null;
+    }
+
+    protected function resolveBillingGroupTaxPayload(?int $customerId, ?string $npwpNumber, ?object $legacyBillingGroup = null, $nik = null): array
     {
         $npwpNumber = $this->cleanString($npwpNumber);
+
+        // Kontrak yang MKTContractDt-nya hanya berisi NIK memakai NIK, bukan NPWP customer.
+        $nik = $this->validNik($nik);
+        if ($nik !== null && trim((string) preg_replace('/\D/', '', (string) $npwpNumber), '0') === '') {
+            return [
+                'tax_type' => 'NIK',
+                'tax_number' => $nik,
+                'npwp' => null,
+                'nik' => $nik,
+                'nitku' => null,
+                'npwp_number' => null,
+                'npwp_address' => DB::table('customer_tax_settings')->where('customer_id', $customerId)->where('tax_number', $nik)
+                    ->whereNull('deleted_at')->value('tax_address') ?? $this->cleanString($legacyBillingGroup->Address ?? null),
+            ];
+        }
 
         $taxRow = null;
         if ($customerId && Schema::hasTable('customer_tax_settings')) {
@@ -6059,7 +6109,7 @@ class CatalystMasterDataImporter
             $contract = DB::table('contracts')->where('id', $contractId)->first();
             $legacyBilling = $billingCode ? ($legacyBillingGroups[$this->makeKey($billingCode)] ?? null) : null;
             $customer = $contract?->customer_id ? DB::table('customers')->where('id', $contract->customer_id)->first() : null;
-            $taxPayload = $this->resolveBillingGroupTaxPayload($contract->customer_id ?? null, $row['NPWP'] ?? null, $legacyBilling);
+            $taxPayload = $this->resolveBillingGroupTaxPayload($contract->customer_id ?? null, $row['NPWP'] ?? null, $legacyBilling, $row['NIK'] ?? null);
             $sourceHeader = $this->sourceContractHeadersByNumber()[$this->makeKey($contractNo)] ?? [];
             $bankFields = $this->billingGroupBankPaymentFields($sourceHeader['BankPayment'] ?? null);
             $billingCustomerCode = $this->makeKey($legacyBilling->CustCode ?? null) ?: $this->makeKey($sourceHeader['Customer'] ?? null);
