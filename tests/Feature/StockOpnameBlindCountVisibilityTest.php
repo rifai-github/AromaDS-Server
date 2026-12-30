@@ -433,8 +433,14 @@ class StockOpnameBlindCountVisibilityTest extends TestCase
         $this->assertStringContainsString('class="form-control text-center physical-input font-weight-bold"', $inProgressHtml);
         $this->assertStringContainsString('onclick="openQRModal(', $inProgressHtml);
 
-        $approvedHtml = $this->renderStockOpname('approved');
-        $this->assertStringContainsString('Create Stock Adjustment', $approvedHtml);
+        // Pak Hengky 30 Des 2026: Create Stock Adjustment butuh izin Stock Adjustment juga.
+        $this->assertStringNotContainsString('Create Stock Adjustment', $this->renderStockOpname('approved'));
+
+        DB::table('permissions')->insert(['id' => 99, 'name' => 'warehouse.stock-adjustments.create', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('role_permissions')->insert(['role_id' => 5, 'permission_id' => 99, 'created_at' => now(), 'updated_at' => now()]);
+        Auth::login(User::findOrFail(10));
+
+        $this->assertStringContainsString('Create Stock Adjustment', $this->renderStockOpname('approved'));
     }
 
     // Pak Hengky 7 Des 2026: Unpost kembali ke In-Progress, bukan Draft (Start Opname).

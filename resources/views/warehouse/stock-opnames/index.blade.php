@@ -13,6 +13,7 @@
     $canDeleteStockOpname = $hasStockOpnamePermissionBypass || $stockOpnameUser->hasPermission('warehouse.stock-opnames.delete');
     $canApprove = $hasStockOpnamePermissionBypass || $stockOpnameUser->hasPermission('warehouse.stock-opnames.approve');
     $canUpdate = $hasStockOpnamePermissionBypass || $stockOpnameUser->hasPermission('warehouse.stock-opnames.update');
+    $canCreateAdjustment = $hasStockOpnamePermissionBypass || $stockOpnameUser->hasPermission('warehouse.stock-adjustments.create');
     $canViewSystemStock = auth()->user()->hasPermission('warehouse.stock-opnames.view-system-stock')
         || $hasStockOpnamePermissionBypass;
 @endphp
@@ -945,6 +946,7 @@
 let selectedIdsForRetry = [];
 let successModalTimer = null;
 const canDeleteStockOpname = @json($canDeleteStockOpname);
+const canCreateAdjustment = @json($canCreateAdjustment);
 
 // Select All functionality
 const selectAll = document.getElementById('selectAll');
@@ -1184,7 +1186,7 @@ function openViewModal(id) {
                 footerHtml += `<button type="button" class="btn btn-success" onclick="approveOpname(${id})">Approve & Finalize</button>`;
             }
 
-            if (status === 'approved' && isApprover) {
+            if (status === 'approved' && canCreateAdjustment) {
                 footerHtml += `<button type="button" class="btn btn-primary" onclick="createStockAdjustment(${id})">Create Stock Adjustment</button>`;
             }
 

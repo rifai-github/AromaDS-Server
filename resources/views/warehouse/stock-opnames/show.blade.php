@@ -9,6 +9,8 @@
     $hasStockOpnamePermissionBypass = $user->hasRole('Admin')
         || $user->hasRole('super_admin')
         || $user->hasManagementBypassRole();
+    // Pak Hengky 30 Des 2026: membuat Stock Adjustment butuh izin Stock Adjustment, bukan hanya Stock Opname.
+    $canCreateAdjustment = $hasStockOpnamePermissionBypass || $user->hasPermission('warehouse.stock-adjustments.create');
     $canApprove = $hasStockOpnamePermissionBypass
         || $user->hasPermission('warehouse.stock-opnames.approve');
     $canUpdate = $hasStockOpnamePermissionBypass
@@ -81,7 +83,7 @@
                             @endif
                             @endif
 
-                            @if($canUpdate && $stockOpname->canCreateStockAdjustment())
+                            @if($canUpdate && $canCreateAdjustment && $stockOpname->canCreateStockAdjustment())
                             <button type="button" class="btn btn-info btn-sm" onclick="createStockAdjustment()">
                                 <i class="fas fa-exchange-alt"></i> Create Stock Adjustment
                             </button>

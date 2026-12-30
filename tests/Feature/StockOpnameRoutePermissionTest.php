@@ -86,6 +86,11 @@ class StockOpnameRoutePermissionTest extends TestCase
                 'warehouse.stock-opnames.create-adjustment',
                 'warehouse.stock-opnames.update',
             ],
+            // Pak Hengky 30 Des 2026: wajib juga izin Stock Adjustment.
+            'create stock opname adjustment needs adjustment permission' => [
+                'warehouse.stock-opnames.create-adjustment',
+                'warehouse.stock-adjustments.create',
+            ],
             'update stock opname detail' => [
                 'warehouse.stock-opnames.details.update',
                 'warehouse.stock-opnames.update',
