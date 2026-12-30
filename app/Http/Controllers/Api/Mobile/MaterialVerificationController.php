@@ -470,6 +470,15 @@ class MaterialVerificationController extends Controller
                     'message' => 'Inventory issuing tidak ditemukan'
                 ], 404);
             }
+
+            // DR 30 Des 2026 (SBY-WI/26-12/0180): gudang belum Ready to Issue, belum ada yang bisa diverifikasi.
+            if ($inventoryIssuing->status === 'pending') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Material masih disiapkan gudang. Verifikasi bisa dilakukan setelah gudang selesai (Ready to Issue).',
+                    'code' => 'MATERIAL_NOT_READY',
+                ], 409);
+            }
             
             // Load MaterialIssueItem to get room_name mapping
             $materialIssue->load('items');

@@ -779,6 +779,11 @@ class CompleteRoomMissingUnitSerialNumberTest extends TestCase
         ]);
 
         $controller = app(MaterialVerificationController::class);
+        // DR 30 Des 2026 (SBY-WI/26-12/0180): selama gudang belum Ready to Issue, daftar material ditolak.
+        InventoryIssuing::query()->update(['status' => 'pending']);
+        $this->assertSame(409, $controller->getMaterialsForVerification($job->id)->getStatusCode());
+        InventoryIssuing::query()->update(['status' => 'processed']);
+
         $materialsResponse = $controller->getMaterialsForVerification($job->id);
         $materialsPayload = $materialsResponse->getData(true);
         $materialPayload = $materialsPayload['data']['materials'][0];
