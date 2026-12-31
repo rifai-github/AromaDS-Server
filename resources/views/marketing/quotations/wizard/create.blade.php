@@ -1326,6 +1326,7 @@
     
     // ===== GLOBAL VARIABLES (Moved out of $(document).ready for scope accessibility) =====
     window.rentalAliasOptions = @json($rentalAliases);
+    window.fragranceRentalIds = @json(\App\Models\RentalDetail::fragranceRentalIds());
     let currentStep = 1;
     const totalSteps = 7;
     let globalSurveySelections = [];
@@ -4387,6 +4388,7 @@ $(document).ready(function() {
                                 <div class="alert alert-info">
                                     <i class="fas fa-spray-can me-2"></i>
                                     <strong>Pilih Aroma/Variant untuk Ruangan yang Dipilih</strong>
+                                    <br><small>Wajib hanya untuk rental fragrance. Hand soap, sanitizer, shampoo, dan lainnya boleh dikosongkan.</small>
                                 </div>
                                 <div id="aroma-selection-container-${survey.id}">
                                     <!-- Aroma dropdowns will be dynamically added here -->
@@ -5835,6 +5837,9 @@ $(document).ready(function() {
                                     <select class="form-control rental-product-select" name="rental_items[${uniqueId}][product_id]" required>
                                         <option value="">Pilih Produk Rental</option>
                                     </select>
+                                    <small class="text-danger rental-aroma-warning" style="display:none;">
+                                        Rental ini memakai aroma. Pilih dulu aroma ruangan ini di Step 3.
+                                    </small>
                                 </div>
                             </div>
                         </div>
@@ -6409,39 +6414,8 @@ $(document).ready(function() {
                 if (selectedRooms.length === 0) {
                     missingFields.push('Room');
                     isValid = false;
-                } else {
-                    // Check if aroma is selected for each selected room
-                    let missingAroma = false;
-                    selectedRooms.each(function() {
-                        const checkbox = $(this);
-                        const isCustom = checkbox.hasClass('custom-room-checkbox');
-                        let aromaSelect;
-                        
-                        const roomId = checkbox.val();
-                        const surveyId = isCustom ? 'custom' : checkbox.data('survey');
-                        
-                        if (isCustom) {
-                            aromaSelect = $(`.custom-aroma-select[data-room-id="${roomId}"]`);
-                        } else {
-                            aromaSelect = $(`.aroma-select[data-survey="${surveyId}"][data-room="${roomId}"]`);
-                        }
-                        
-                        if (aromaSelect.length > 0 && !aromaSelect.val()) {
-                            console.log(`Validation FAIL: Aroma not selected for Room ${roomId} (Survey ${surveyId})`);
-                            missingAroma = true;
-                            return false; // break loop
-                        } else if (aromaSelect.length === 0) {
-                            console.warn(`Validation WARNING: Aroma select not found for checked Room ${roomId} (Survey ${surveyId})`);
-                        } else {
-                            console.log(`Validation OK: Room ${roomId} has aroma ${aromaSelect.val()}`);
-                        }
-                    });
-                    
-                    if (missingAroma) {
-                        missingFields.push('Aroma untuk setiap ruangan');
-                        isValid = false;
-                    }
                 }
+                // Aroma dicek di Step 4: hanya wajib untuk ruangan yang rentalnya memakai fragrance.
                 break;
             case 4:
                 // Step 4: Unit Configuration - Check rental configurations are complete
@@ -6460,6 +6434,7 @@ $(document).ready(function() {
                     let missingProducts = [];
                     let missingPrices = [];
                     let missingQuantities = [];
+                    let missingAromas = [];
                     
                     rentalConfigs.each(function() {
                         const config = $(this);
@@ -6481,6 +6456,13 @@ $(document).ready(function() {
                             missingProducts.push(roomDisplay);
                             console.log('Missing product for room:', roomDisplay, 'Val:', val);
                         }
+
+                        const aromaSelect = $(`.aroma-select[data-survey="${config.data('survey-id')}"][data-room="${roomId}"], .custom-aroma-select[data-room-id="${roomId}"]`);
+                        const aromaMissing = window.fragranceRentalIds.includes(Number(val)) && aromaSelect.length > 0 && !aromaSelect.val();
+                        config.find('.rental-aroma-warning').toggle(aromaMissing);
+                        if (aromaMissing) {
+                            missingAromas.push(roomDisplay);
+                        }
                         
                         if (paidQty <= 0 && freeQty <= 0) {
                             incompleteConfigs++;
@@ -6497,6 +6479,10 @@ $(document).ready(function() {
                     
                     if (missingProducts.length > 0) {
                         missingFields.push('Produk Rental untuk: ' + missingProducts.join(', '));
+                        isValid = false;
+                    }
+                    if (missingAromas.length > 0) {
+                        missingFields.push('Aroma untuk: ' + missingAromas.join(', '));
                         isValid = false;
                     }
                     if (missingQuantities.length > 0) {

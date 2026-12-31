@@ -166,6 +166,19 @@ class RentalDetail extends Model
         return str_contains(strtolower($names), 'fragran');
     }
 
+    /** ID master rental yang punya komponen Fragrance: hanya ruangan rental ini yang wajib aroma di SQ. */
+    public static function fragranceRentalIds(): array
+    {
+        return static::query()
+            ->where(fn ($query) => $query
+                ->whereHas('productCategory', fn ($category) => $category->where('name', 'like', '%fragran%'))
+                ->orWhereHas('productType', fn ($type) => $type->where('name', 'like', '%fragran%')))
+            ->distinct()
+            ->pluck('master_rental_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
     /**
      * Inti aturan, dipakai juga oleh pembaca berbasis query builder.
      *

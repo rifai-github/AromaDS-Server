@@ -42,6 +42,27 @@ class FragranceDefaultAndTerminationCodeTest extends TestCase
         $this->assertFalse(RentalDetail::isFragranceScope(2, 1));
     }
 
+    /** Pak Hengky 31 Des 2026: aroma di SQ wajib hanya untuk rental yang punya komponen Fragrance. */
+    public function test_only_rentals_with_a_fragrance_component_need_an_aroma(): void
+    {
+        Schema::dropIfExists('rental_details');
+        Schema::create('rental_details', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('master_rental_id');
+            $t->unsignedBigInteger('product_category_id')->nullable();
+            $t->unsignedBigInteger('product_type_id')->nullable();
+            $t->softDeletes();
+        });
+        DB::table('rental_details')->insert([
+            ['master_rental_id' => 10, 'product_category_id' => 1, 'product_type_id' => null, 'deleted_at' => null],
+            ['master_rental_id' => 10, 'product_category_id' => 2, 'product_type_id' => null, 'deleted_at' => null],
+            ['master_rental_id' => 20, 'product_category_id' => 2, 'product_type_id' => 1, 'deleted_at' => null],
+            ['master_rental_id' => 30, 'product_category_id' => 1, 'product_type_id' => null, 'deleted_at' => now()],
+        ]);
+
+        $this->assertSame([10], RentalDetail::fragranceRentalIds());
+    }
+
     public function test_termination_code_follows_the_contract_branch_prefix(): void
     {
         $method = new \ReflectionMethod(ContractTerminationController::class, 'contractBranchCode');
