@@ -48,6 +48,20 @@ class StockOpnameDeleteAndResubmitGuardTest extends TestCase
             });
         }
 
+        // Get Approved mengunci stok sistem tiap produk opname.
+        Schema::create('warehouse_products', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('warehouse_id')->nullable();
+            $table->foreignId('master_product_id')->nullable();
+            $table->integer('quantity')->default(0);
+            $table->softDeletes();
+        });
+        Schema::create('stock_opname_details', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('stock_opname_id')->nullable();
+            $table->timestamps();
+        });
+
         Schema::create('stock_adjustments', function (Blueprint $table) {
             $table->id();
             $table->string('adjustment_no')->nullable();
@@ -74,7 +88,7 @@ class StockOpnameDeleteAndResubmitGuardTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['stock_adjustments', 'stock_opnames', 'branches', 'warehouses', 'users'] as $table) {
+        foreach (['stock_opname_details', 'warehouse_products', 'stock_adjustments', 'stock_opnames', 'branches', 'warehouses', 'users'] as $table) {
             Schema::dropIfExists($table);
         }
 

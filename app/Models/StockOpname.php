@@ -200,6 +200,7 @@ class StockOpname extends Model
     {
         // Complete → Waiting for Approval (bukan langsung completed)
         // Pusat akan approve dulu sebelum stock adjustment
+        $this->lockSystemStock();
         $this->update([
             'status' => 'waiting for approval',
             'completed_at' => now(),
@@ -207,6 +208,26 @@ class StockOpname extends Model
             'completion_notes' => $completionNotes,
             'updated_by' => auth()->id()
         ]);
+    }
+
+    /**
+     * Pak Hengky 31 Des 2026 (JKT-SO/26-12/0001): stok sistem dikunci di posisi opname SELESAI, bukan saat
+     * opname dibuat, supaya barang keluar/masuk selama penghitungan tidak terhitung dua kali.
+     * Setelah Unpost, hanya produk yang dihitung ulang yang dikunci lagi (completion_date = kunci terakhir).
+     */
+    private function lockSystemStock(): void
+    {
+        $stocks = WarehouseProduct::where('warehouse_id', $this->warehouse_id)->pluck('quantity', 'master_product_id');
+
+        $this->stockOpnameDetails()
+            ->when($this->completion_date, fn ($query, $lockedAt) => $query->where('updated_at', '>', $lockedAt))
+            ->get()
+            ->each(function ($detail) use ($stocks) {
+                $detail->system_stock = (int) ($stocks[$detail->master_product_id] ?? 0);
+                $detail->variance = (int) $detail->physical_stock - $detail->system_stock;
+                $detail->timestamps = false;
+                $detail->save();
+            });
     }
 
     public function adjustmentReason(): string
@@ -312,6 +333,7 @@ class StockOpname extends Model
         // Pak Hengky 8 Des 2026: Get Approved dari Draft/In Progress = Complete, jadi waktunya
         // juga dicatat (sebelumnya hanya tombol Complete yang mengisi completed_at).
         if (in_array($this->status, ['draft', 'in-progress'], true)) {
+            $this->lockSystemStock();
             $attributes['started_at'] = $this->started_at ?? now();
             $attributes['completed_at'] = now();
             $attributes['completion_date'] = now();
@@ -401,8 +423,7 @@ class StockOpname extends Model
     {
         $this->update([
             'status' => 'in-progress',
-            'completed_at' => null,
-            'completion_date' => null,
+            'completed_at' => null, // completion_date tetap: dipakai lockSystemStock()
             'updated_by' => auth()->id()
         ]);
     }

@@ -267,17 +267,33 @@ class StockAdjustment extends Model
             }
         }
 
+        $limited = [];
         foreach ($this->items->groupBy('master_product_id') as $items) {
             // Opname bisa berisi increase + decrease untuk produk yang sama (SN ditukar): yang dicek selisihnya.
             $quantity = (int) $items->sum(fn ($item) => $item->adjustment_type === 'decrease' ? $item->adjustment_qty : -$item->adjustment_qty);
-            $error = $quantity > 0 ? $this->decreaseStockError($items->first()->masterProduct, $quantity) : null;
-            if ($error) {
+            $item = $items->first();
+            $error = $quantity > 0 ? $this->decreaseStockError($item->masterProduct, $quantity) : null;
+            // Pak Hengky 31 Des 2026: mutasi setelah opname selesai tidak boleh menahan adjustment-nya. Produk
+            // tanpa SN dikurangi sebatas stok yang tersisa (stok akhir 0, tetap tidak minus).
+            if ($error && str_starts_with((string) $this->reason, self::OPNAME_REASON_PREFIX)
+                && $items->count() === 1 && empty($item->serial_numbers)) {
+                $limited[] = $item;
+            } elseif ($error) {
                 $errors['stock'][] = $error;
             }
         }
 
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
+        }
+
+        foreach ($limited as $item) {
+            $item->update([
+                'notes' => trim($item->notes." (semula {$item->adjustment_qty}, dibatasi stok karena ada barang keluar setelah opname)"),
+                'adjustment_qty' => max(0, (int) WarehouseProduct::where('warehouse_id', $this->warehouse_id)
+                    ->where('master_product_id', $item->master_product_id)
+                    ->value('quantity')),
+            ]);
         }
 
         $this->update([

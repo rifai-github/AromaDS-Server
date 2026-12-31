@@ -107,6 +107,10 @@ class StockOpnameLastCountWinsTest extends TestCase
             $table->date('opname_date')->nullable();
             $table->string('status')->nullable();
             $table->text('notes')->nullable();
+            $table->timestamp('started_at')->nullable();
+            $table->timestamp('completed_at')->nullable();
+            $table->timestamp('completion_date')->nullable();
+            $table->text('completion_notes')->nullable();
             $table->foreignId('created_by')->nullable();
             $table->foreignId('updated_by')->nullable();
             $table->timestamps();
@@ -198,6 +202,58 @@ class StockOpnameLastCountWinsTest extends TestCase
 
         $this->assertSame(3, StockAdjustment::where('reason', 'like', 'Adjustment from Stock Opname %')->count());
         $this->assertSame(3, StockOpname::count());
+    }
+
+    /** Pak Hengky 31 Des 2026 (JKT-SO/26-12/0001): stok dikunci saat opname selesai; mutasi sesudahnya tidak masalah. */
+    public function test_system_stock_is_locked_when_the_opname_is_completed(): void
+    {
+        $setStock = fn (int $qty) => DB::table('warehouse_products')->update(['quantity' => $qty]);
+        $controller = app(StockOpnameController::class);
+        $setStock(100);
+        $controller->store(Request::create('/', 'POST', ['warehouse_id' => 1, 'opname_date' => now()->toDateString(), 'status' => 'draft']));
+        $opname = StockOpname::latest('id')->firstOrFail();
+        $detail = $opname->stockOpnameDetails()->where('master_product_id', 20)->firstOrFail();
+        $opname->start();
+        $detail->update(['physical_stock' => 60, 'variance' => 60 - $detail->system_stock]);
+
+        $setStock(95); // keluar 5 selama penghitungan
+        $this->travel(1)->hours();
+        $opname->fresh()->complete();
+        $this->assertSame([95, -35], [$detail->fresh()->system_stock, $detail->fresh()->variance]);
+
+        $setStock(93); // keluar 2 setelah selesai
+        $this->travel(1)->hours();
+        $opname->fresh()->unpost();
+        $opname->fresh()->submitForApproval();
+        $this->assertSame(-35, $detail->fresh()->variance, 'tidak dihitung ulang -> kuncinya tetap');
+
+        $opname->fresh()->approve();
+        $controller->createAdjustment(Request::create('/', 'POST'), $opname->fresh());
+        $adjustment = StockAdjustment::where('reason', $opname->adjustmentReason())->firstOrFail();
+        $adjustment->approve(1);
+        $this->assertSame(58, $this->stock(), 'fisik 60 - keluar 2 setelah selesai');
+
+        $adjustment->fresh()->rollback(1);
+        $adjustment->fresh()->delete();
+        $this->travel(1)->hours();
+        $opname->fresh()->unpost();
+        $detail->fresh()->update(['physical_stock' => 50]);
+        $this->travel(1)->hours();
+        $opname->fresh()->complete();
+        $this->assertSame([93, -43], [$detail->fresh()->system_stock, $detail->fresh()->variance], 'dihitung ulang -> dikunci lagi');
+    }
+
+    public function test_stock_issued_after_the_opname_does_not_block_its_adjustment(): void
+    {
+        [, $adjustment] = $this->opnameWithDraftAdjustment(0); // sistem 3, fisik 0 -> decrease 3
+        DB::table('warehouse_products')->update(['quantity' => 2]);
+
+        $adjustment->approve(1);
+
+        $this->assertSame(0, $this->stock());
+        $item = $adjustment->items()->first();
+        $this->assertSame(2, $item->adjustment_qty);
+        $this->assertStringContainsString('semula 3', $item->notes);
     }
 
     /** Opname approved + adjustment draft dibuat, belum di-approve. */
