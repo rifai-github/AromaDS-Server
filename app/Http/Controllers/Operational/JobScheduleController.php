@@ -1530,9 +1530,10 @@ class JobScheduleController extends Controller
                              }
                         }
                         
-                        // 2. Revert Stock (Item-based) if status was 'issued'
+                        // 2. Submit Issue tidak memotong stok (baru saat WI diproses gudang), jadi hanya
+                        // kembalikan stok yang benar-benar tercatat keluar. Dulu tiap unpost menambah stok palsu.
                         if ($materialIssue->status === 'issued') {
-                             $this->revertStockForMaterialIssue($materialIssue);
+                             app(\App\Services\Warehouse\InventoryIssuingService::class)->rollbackMaterialIssueStock($materialIssue);
                         }
                         
                         // 3. Revert Material Issue status to pending (To allow editing)
@@ -1670,7 +1671,7 @@ class JobScheduleController extends Controller
                 }
 
                 if ($materialIssue->status === 'issued') {
-                    $this->revertStockForMaterialIssue($materialIssue);
+                    app(\App\Services\Warehouse\InventoryIssuingService::class)->rollbackMaterialIssueStock($materialIssue);
                 }
 
                 if ($inventoryIssuing) {
@@ -1694,50 +1695,6 @@ class JobScheduleController extends Controller
         }
     }
     
-    private function revertStockForMaterialIssue($materialIssue)
-    {
-        if (!$materialIssue->warehouse_id || $materialIssue->items->isEmpty()) return;
-        
-        foreach ($materialIssue->items as $item) {
-            if (!$item->product_id || $item->quantity <= 0) continue;
-            
-            // Find Warehouse Product
-            $whProduct = \App\Models\WarehouseProduct::where('warehouse_id', $materialIssue->warehouse_id)
-                ->where('master_product_id', $item->product_id)
-                ->first();
-                
-            if (!$whProduct) {
-                $masterProduct = \App\Models\MasterProduct::find($item->product_id);
-                $whProduct = \App\Models\WarehouseProduct::create([
-                    'warehouse_id' => $materialIssue->warehouse_id,
-                    'master_product_id' => $item->product_id,
-                    'quantity' => 0,
-                    'minimum_stock' => $masterProduct->minimum_stock ?? 0,
-                    'maximum_stock' => $masterProduct->maximum_stock ?? 0,
-                    'created_by' => Auth::id(),
-                    'updated_by' => Auth::id()
-                ]);
-            }
-            
-            // Add Stock Back
-            $whProduct->increment('quantity', $item->quantity);
-            
-            // Log Movement
-            $movementData = [
-                'warehouse_id' => $materialIssue->warehouse_id,
-                'master_product_id' => $item->product_id,
-                'movement_type' => 'in', // Return
-                'quantity' => $item->quantity,
-                'notes' => "Unpost Issue / Return from Job. MI: {$materialIssue->issue_number}",
-                'created_by' => Auth::id(),
-            ];
-            
-            // Add optional columns if schema allows (simplified check or try/catch)
-            // Assuming simplified for brevity or standard fields
-            \App\Models\InventoryMovement::create($movementData);
-        }
-    }
-
     public function suspendRoom(Request $request, $id)
     {
         $room = \App\Models\JobScheduleRoom::findOrFail($id);
@@ -12043,9 +12000,9 @@ class JobScheduleController extends Controller
 
         // MOM: Determine filtering criteria based on job type mapping
         // Rule Skip: Remove (RV/RF) jobs do NOT need any materials
-        // 1. All Materials: IF (install_free), EXTRA, COMPLAIN (NR), TRIAL, CHANGE
+        // 1. All Materials: IF (install_free), COMPLAIN (NR), TRIAL, CHANGE
         // 2. Units Only: IR (install)
-        // 3. Non-Units Only: CSR (service / maintenance)
+        // 3. Non-Units Only: CSR (service / maintenance), EXTRA
         $jobType = strtolower($jobSchedule->type ?? '');
 
         if (in_array($jobType, ['remove', 'remove_free', 'removal'])) {
@@ -12059,8 +12016,8 @@ class JobScheduleController extends Controller
         // FIX: 'change' should generate ALL materials (Unit + Aroma + Cleaner etc), NOT just unit
         // So we remove 'change' from isUnitOnly and ensure it triggers isAllMaterials
         $isUnitOnly = in_array($jobType, ['install']); // Removed 'change'
-        $isNonUnitOnly = (in_array($jobType, ['service', 'service_first', 'service_routine', 'maintenance']) || stripos($jobType, 'service') !== false);
-        $isAllMaterials = in_array($jobType, ['install_free', 'extra', 'complain', 'trial', 'change']); // Added 'change'
+        $isNonUnitOnly = (in_array($jobType, ['service', 'service_first', 'service_routine', 'maintenance', 'extra']) || stripos($jobType, 'service') !== false);
+        $isAllMaterials = in_array($jobType, ['install_free', 'complain', 'trial', 'change']); // Added 'change'
         
         // Default to ALL if not explicitly matched
         if (!$isUnitOnly && !$isNonUnitOnly && !$isAllMaterials) {
@@ -12283,7 +12240,8 @@ class JobScheduleController extends Controller
 
                     // Hengky 14 Des 2026 18.34 (JKT-NR/26-12/0001): Complain dengan material hanya keluar
                     // consumable; komponen Frequency 0x (diffuser/unit permanen) tidak ikut.
-                    if ($jobType === 'complain' && (int) ($detail->service_frequency_multiplier ?? -1) === 0) {
+                    // DR 31 Des 2026 09.04 (JKT-EXT/26-12/0003): job Extra juga hanya refill.
+                    if (in_array($jobType, ['complain', 'extra'], true) && (int) ($detail->service_frequency_multiplier ?? -1) === 0) {
                         continue;
                     }
 

@@ -171,6 +171,7 @@ class BulkUnassignMaterialSharedIssueTest extends TestCase
     protected function tearDown(): void
     {
         foreach ([
+            'warehouses',
             'master_products',
             'warehouse_products',
             'inventory_receivings',
@@ -262,6 +263,35 @@ class BulkUnassignMaterialSharedIssueTest extends TestCase
         $this->assertDatabaseHas('inventory_issuings', ['id' => 50, 'deleted_at' => null]);
         $this->assertDatabaseMissing('inventory_issuing_items', ['id' => 60]);
         $this->assertSame(3, DB::table('inventory_issuing_items')->count());
+    }
+
+    /** 31 Des 2026: Submit Issue belum memotong stok, jadi Unpost Issue tidak boleh menambah stok. */
+    public function test_unpost_issue_before_warehouse_processing_does_not_add_stock(): void
+    {
+        $this->seedSiblingsSharingOneMaterialIssue();
+        DB::table('material_issues')->where('id', 10)->update(['status' => 'issued', 'warehouse_id' => 7]);
+        DB::table('inventory_issuings')->where('id', 50)->update(['status' => 'pending']);
+        DB::table('warehouse_products')->insert(['warehouse_id' => 7, 'master_product_id' => 100, 'quantity' => 10]);
+        Schema::create('warehouses', function (Blueprint $table) {
+            $table->id();
+            $table->softDeletes();
+        });
+        foreach (['material_checked_at', 'material_checked'] as $column) {
+            Schema::table('job_schedules', fn (Blueprint $table) => $table->string($column)->nullable());
+        }
+        Schema::table('material_issues', fn (Blueprint $table) => $table->foreignId('updated_by')->nullable());
+        Schema::table('inventory_receivings', fn (Blueprint $table) => $table->string('reference_no')->nullable());
+
+        foreach ([1, 2, 3, 4] as $jobId) {
+            $response = app(JobScheduleController::class)->unpostIssue(Request::create('/', 'POST'), $jobId);
+            $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+            $this->assertDatabaseHas('job_schedules', ['id' => $jobId, 'status' => 'assign_material']);
+        }
+
+        $this->assertDatabaseHas('material_issues', ['id' => 10, 'status' => 'pending']);
+        $this->assertSoftDeleted('inventory_issuings', ['id' => 50]);
+        $this->assertSame(10, (int) DB::table('warehouse_products')->value('quantity'));
+        $this->assertSame(0, DB::table('inventory_movements')->count());
     }
 
     /**

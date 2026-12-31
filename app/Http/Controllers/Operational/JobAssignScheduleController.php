@@ -972,7 +972,7 @@ class JobAssignScheduleController extends Controller
             $isInstallFree = ($jobAdviceType === 'install_free' || $jobAdviceType === 'install free');
             
             $needUnits = ($jobType === 'install' && !$isInstallFree); // Only regular install (IR) needs units only, NOT install_free
-            $needNonUnits = ($jobType === 'service' || $jobType === 'servis'); // Service jobs need non-units only
+            $needNonUnits = in_array($jobType, ['service', 'servis', 'extra'], true); // Service & Extra jobs need non-units only
             
             // FIX: For "Change Rental", we need BOTH the new unit AND its non-unit components (aroma, cleaner, etc.)
             // So we treat it like Install Free (no filter)
@@ -1254,7 +1254,8 @@ class JobAssignScheduleController extends Controller
 
                     // Hengky 14 Des 2026 18.34 (JKT-NR/26-12/0001): Complain dengan material hanya keluar
                     // consumable; komponen Frequency 0x (diffuser/unit permanen) tidak ikut.
-                    if ($jobType === 'complain' && (int) ($detail->service_frequency_multiplier ?? -1) === 0) {
+                    // DR 31 Des 2026 09.04 (JKT-EXT/26-12/0003): job Extra juga hanya refill.
+                    if (in_array($jobType, ['complain', 'extra'], true) && (int) ($detail->service_frequency_multiplier ?? -1) === 0) {
                         continue;
                     }
 

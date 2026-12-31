@@ -7,7 +7,7 @@ use Tests\TestCase;
 /**
  * Hengky 14 Des 2026 18.34 (JKT-NR/26-12/0001): Complain dengan material = YES mengeluarkan
  * diffuser (Frequency 0x). Complain hanya mengeluarkan consumable; kedua jalur pembuat MA
- * harus melewati komponen 0x.
+ * harus melewati komponen 0x. DR 31 Des 2026 (JKT-EXT/26-12/0003): job Extra juga hanya refill.
  */
 class ComplainSkipsInstallOnlyComponentTest extends TestCase
 {
@@ -16,7 +16,7 @@ class ComplainSkipsInstallOnlyComponentTest extends TestCase
         foreach (['JobScheduleController', 'JobAssignScheduleController'] as $controller) {
             $source = file_get_contents(app_path("Http/Controllers/Operational/{$controller}.php"));
             $this->assertMatchesRegularExpression(
-                "/isDueAtServiceSequence\(\\\$serviceSequenceNumber\)\) \{\s+continue;\s+\}\s+(\/\/[^\n]*\n\s+)*if \(\\\$jobType === 'complain' && \(int\) \(\\\$detail->service_frequency_multiplier \?\? -1\) === 0\) \{\s+continue;/",
+                "/isDueAtServiceSequence\(\\\$serviceSequenceNumber\)\) \{\s+continue;\s+\}\s+(\/\/[^\n]*\n\s+)*if \(in_array\(\\\$jobType, \['complain', 'extra'\], true\) && \(int\) \(\\\$detail->service_frequency_multiplier \?\? -1\) === 0\) \{\s+continue;/",
                 $source,
                 $controller
             );
