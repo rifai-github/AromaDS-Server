@@ -75,9 +75,26 @@ class ContractAssignedAccessTest extends TestCase
             $table->string('contract_status')->nullable();
             $table->string('status')->nullable();
             $table->text('notes')->nullable();
+            $table->date('contract_date')->nullable();
+            $table->date('start_date')->nullable();
+            $table->date('end_date')->nullable();
             $table->foreignId('created_by')->nullable();
             $table->foreignId('updated_by')->nullable();
             $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('job_advices', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('contract_id')->nullable();
+            $table->softDeletes();
+        });
+
+        Schema::create('job_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('job_advice_id')->nullable();
+            $table->string('type')->nullable();
+            $table->date('ba_date')->nullable();
             $table->softDeletes();
         });
 
@@ -126,6 +143,8 @@ class ContractAssignedAccessTest extends TestCase
         Schema::dropIfExists('commission_calculations');
         Schema::dropIfExists('marketing_targets');
         Schema::dropIfExists('contract_assigned');
+        Schema::dropIfExists('job_schedules');
+        Schema::dropIfExists('job_advices');
         Schema::dropIfExists('contracts');
         Schema::dropIfExists('customers');
         Schema::dropIfExists('user_access_levels');
@@ -170,6 +189,36 @@ class ContractAssignedAccessTest extends TestCase
         $this->assertSame(2, $rows[2]['contract_count']);
         $this->assertSame('Sari Aktif', $rows[3]['name']);
         $this->assertSame('Tono Dihapus (Nonaktif)', $rows[4]['name']);
+    }
+
+    /** Pak Hengky 31 Des 2026 (BDG-CA/26-12/0002): belum ada BA -> dari tanggal kontrak; sudah BA -> dari BA. */
+    public function test_period_follows_contract_date_until_the_first_ba(): void
+    {
+        DB::table('users')->insert(['id' => 1, 'name' => 'Manager']);
+        DB::table('roles')->insert(['id' => 1, 'name' => 'Management Manager']);
+        DB::table('user_roles')->insert(['user_id' => 1, 'role_id' => 1]);
+        $dates = ['contract_date' => '2026-12-29', 'start_date' => '2027-01-01', 'end_date' => '2027-12-31', 'status' => 'active'];
+        DB::table('contracts')->insert([
+            ['id' => 1, 'contract_number' => 'BELUM-BA'] + $dates,
+            ['id' => 2, 'contract_number' => 'SUDAH-BA'] + $dates,
+        ]);
+        DB::table('job_advices')->insert([['id' => 1, 'contract_id' => 1], ['id' => 2, 'contract_id' => 2]]);
+        DB::table('job_schedules')->insert([
+            ['job_advice_id' => 1, 'type' => 'install', 'ba_date' => null],
+            ['job_advice_id' => 2, 'type' => 'install', 'ba_date' => '2027-01-05'],
+        ]);
+
+        $this->actingAs(User::find(1));
+        $method = new \ReflectionMethod(ContractAssignedController::class, 'buildTransferableContractCollection');
+        $method->setAccessible(true);
+        $periods = $method->invoke(app(ContractAssignedController::class))
+            ->mapWithKeys(fn ($row) => [$row['contract_number'] => [
+                \Carbon\Carbon::parse($row['start_date'])->toDateString(),
+                \Carbon\Carbon::parse($row['end_date'])->toDateString(),
+            ]]);
+
+        $this->assertSame(['2026-12-29', '2027-12-28'], $periods['BELUM-BA']);
+        $this->assertSame(['2027-01-05', '2028-01-04'], $periods['SUDAH-BA']);
     }
 
     public function test_contract_assigned_list_is_filtered_to_hierarchy_and_peer_users(): void

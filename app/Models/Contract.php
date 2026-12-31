@@ -1515,6 +1515,33 @@ class Contract extends Model
     }
 
     /**
+     * Batch-load the first BA date per contract in one query instead of letting
+     * getActualStartDateAttribute() run its own query per row.
+     */
+    public static function primeActualStartDates(iterable $contracts): void
+    {
+        $contracts = collect($contracts);
+        if ($contracts->isEmpty()) {
+            return;
+        }
+
+        $firstBaDates = \Illuminate\Support\Facades\DB::table('job_schedules')
+            ->join('job_advices', 'job_advices.id', '=', 'job_schedules.job_advice_id')
+            ->whereIn('job_advices.contract_id', $contracts->pluck('id'))
+            ->whereNotNull('job_schedules.ba_date')
+            ->whereIn('job_schedules.type', self::START_DATE_JOB_TYPES)
+            ->whereNull('job_schedules.deleted_at')
+            ->whereNull('job_advices.deleted_at')
+            ->selectRaw('job_advices.contract_id, MIN(job_schedules.ba_date) as first_ba_date')
+            ->groupBy('job_advices.contract_id')
+            ->pluck('first_ba_date', 'contract_id');
+
+        foreach ($contracts as $contract) {
+            $contract->primeActualStartDate($firstBaDates[$contract->id] ?? null);
+        }
+    }
+
+    /**
      * Get actual contract end date based on actual_start_date + contract duration
      * Returns null if actual_start_date is null
      */

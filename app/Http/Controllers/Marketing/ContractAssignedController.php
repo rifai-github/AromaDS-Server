@@ -320,9 +320,16 @@ class ContractAssignedController extends Controller
             $query->where('marketing_id', $marketingId);
         }
 
-        return $query->orderBy('contract_number', 'desc')
-            ->get()
+        $contracts = $query->orderBy('contract_number', 'desc')->get();
+        Contract::primeActualStartDates($contracts);
+
+        return $contracts
             ->map(function ($contract) {
+                // Pak Hengky 31 Des 2026: belum efektif (belum ada BA) -> periode dihitung dari tanggal kontrak.
+                if (! $contract->actual_start_date) {
+                    $contract->primeActualStartDate($contract->contract_date ?? $contract->start_date);
+                }
+
                 return [
                     'id' => $contract->id,
                     'contract_number' => $contract->contract_number,
@@ -332,8 +339,8 @@ class ContractAssignedController extends Controller
                     'customer_name' => $contract->customer->name ?? '-',
                     'current_marketing' => $contract->marketing->name ?? '-',
                     'marketing_id' => $contract->marketing_id,
-                    'start_date' => $contract->start_date,
-                    'end_date' => $contract->end_date,
+                    'start_date' => $contract->actual_start_date,
+                    'end_date' => $contract->actual_end_date,
                     'status' => $contract->contract_status ?: $contract->status ?: 'active',
                 ];
             });
