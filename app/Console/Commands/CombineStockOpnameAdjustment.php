@@ -100,9 +100,22 @@ class CombineStockOpnameAdjustment extends Command
             ->whereIn('master_product_id', $details->keys())
             ->pluck('quantity', 'master_product_id');
 
-        $lines = $details->map(function (Collection $rows, $productId) use ($opnames, $stock) {
+        $controller = app(StockOpnameController::class);
+        $lines = $details->map(function (Collection $rows, $productId) use ($opnames, $stock, $products, $controller, $warehouseId) {
             $physical = (int) $rows->sum('physical_stock');
             $current = (int) ($stock[$productId] ?? 0);
+            $detail = new StockOpnameDetail([
+                'master_product_id' => (int) $productId,
+                'physical_stock' => $physical,
+                'variance' => $physical - $current,
+                'scanned_serial_numbers' => $rows->flatMap(fn ($row) => (array) ($row->scanned_serial_numbers ?? []))
+                    ->map(fn ($serial) => trim((string) $serial))
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all(),
+            ]);
+            $detail->setRelation('masterProduct', $products[$productId] ?? null);
 
             return [
                 'product_id' => (int) $productId,
@@ -112,14 +125,9 @@ class CombineStockOpnameAdjustment extends Command
                 'physical' => $physical,
                 'current' => $current,
                 'variance' => $physical - $current,
-                'serials' => $rows->flatMap(fn ($row) => (array) ($row->scanned_serial_numbers ?? []))
-                    ->map(fn ($serial) => trim((string) $serial))
-                    ->filter()
-                    ->unique()
-                    ->values()
-                    ->all(),
+                'items' => $controller->adjustmentLinesFromOpnameDetail($detail, $warehouseId),
             ];
-        })->filter(fn ($line) => $line['variance'] !== 0)
+        })->filter(fn ($line) => $line['items'] !== [])
             ->sortBy(fn ($line) => $products[$line['product_id']]->name ?? '')
             ->values();
 
@@ -161,7 +169,7 @@ class CombineStockOpnameAdjustment extends Command
             return self::FAILURE;
         }
 
-        $adjustment = DB::transaction(function () use ($existing, $opnames, $warehouseId, $lines, $products, $labels, $userId) {
+        $adjustment = DB::transaction(function () use ($existing, $opnames, $warehouseId, $lines, $labels, $userId) {
             foreach ($existing as $old) {
                 $old->delete();
             }
@@ -178,23 +186,14 @@ class CombineStockOpnameAdjustment extends Command
                 'updated_by' => $userId,
             ]);
 
-            $controller = app(StockOpnameController::class);
             foreach ($lines as $line) {
-                $detail = new StockOpnameDetail([
-                    'master_product_id' => $line['product_id'],
-                    'variance' => $line['variance'],
-                    'scanned_serial_numbers' => $line['serials'],
-                ]);
-                $detail->setRelation('masterProduct', $products[$line['product_id']] ?? null);
-
-                StockAdjustmentItem::create([
-                    'stock_adjustment_id' => $adjustment->id,
-                    'master_product_id' => $line['product_id'],
-                    'adjustment_qty' => abs($line['variance']),
-                    'adjustment_type' => $line['variance'] > 0 ? 'increase' : 'decrease',
-                    'notes' => 'Gabungan '.$opnames->map(fn ($opname) => ($labels[$opname->id] ?? '').' '.($line['per_opname'][$opname->id] ?? 0))->implode(' + '),
-                    'serial_numbers' => $controller->resolveAdjustmentSerialNumbersFromOpnameDetail($detail, $warehouseId),
-                ]);
+                foreach ($line['items'] as $item) {
+                    StockAdjustmentItem::create($item + [
+                        'stock_adjustment_id' => $adjustment->id,
+                        'master_product_id' => $line['product_id'],
+                        'notes' => 'Gabungan '.$opnames->map(fn ($opname) => ($labels[$opname->id] ?? '').' '.($line['per_opname'][$opname->id] ?? 0))->implode(' + '),
+                    ]);
+                }
             }
 
             foreach ($opnames as $opname) {

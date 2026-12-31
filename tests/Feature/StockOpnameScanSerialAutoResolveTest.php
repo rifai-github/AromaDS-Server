@@ -550,6 +550,36 @@ class StockOpnameScanSerialAutoResolveTest extends TestCase
         $this->assertSame('approved', StockOpname::find(1)->status);
     }
 
+    /** 31 Des 2026 (JKT-SO/26-12/0001): SN temuan didaftarkan dan SN tak ditemukan dikeluarkan, bukan cuma sejumlah selisih. */
+    public function test_adjustment_lines_swap_found_and_missing_serials(): void
+    {
+        $this->seedUnitProduct(10, 100, 'C100 Pro');
+        $this->seedDetail(200, 100, systemStock: 3);
+        foreach (['LAMA-1', 'LAMA-2', 'COCOK'] as $index => $serial) {
+            $this->seedSerial(500 + $index, $serial, 100);
+        }
+        // Masuk gudang setelah opname dihitung: tidak boleh ikut dikeluarkan.
+        $this->seedSerial(510, 'BARU-MASUK', 100);
+        DB::table('serial_numbers')->where('id', 510)->update(['updated_at' => now()->addHour()]);
+        $lines = function (array $scanned, ?int $physical = null) {
+            $physical ??= count($scanned);
+            $detail = \App\Models\StockOpnameDetail::findOrFail(200);
+            $detail->update(['physical_stock' => $physical, 'variance' => $physical - 3, 'scanned_serial_numbers' => $scanned]);
+
+            return array_map(
+                fn ($line) => [$line['adjustment_type'], $line['adjustment_qty'], $line['serial_numbers']],
+                app(StockOpnameController::class)->adjustmentLinesFromOpnameDetail($detail->fresh(), 1)
+            );
+        };
+
+        $this->assertSame([['increase', 1, ['TEMUAN-1']], ['decrease', 2, ['LAMA-1', 'LAMA-2']]], $lines(['COCOK', 'TEMUAN-1']));
+        $this->assertSame([['increase', 2, ['TEMUAN-1', 'TEMUAN-2']], ['decrease', 2, ['LAMA-1', 'LAMA-2']]], $lines(['COCOK', 'TEMUAN-1', 'TEMUAN-2']));
+        $this->assertSame([['decrease', 2, ['LAMA-1', 'LAMA-2']]], $lines(['COCOK']));
+        $this->assertSame([['increase', 1, ['TEMUAN-1']]], $lines(['LAMA-1', 'LAMA-2', 'COCOK', 'TEMUAN-1']));
+        $this->assertSame([], $lines(['LAMA-1', 'LAMA-2', 'COCOK']));
+        $this->assertSame([], $lines(['TEMUAN-1'], physical: 3), 'scan belum lengkap: jangan mengeluarkan SN');
+    }
+
     private function seedDetail(int $detailId, int $productId, int $systemStock): void
     {
         DB::table('stock_opname_details')->insert([

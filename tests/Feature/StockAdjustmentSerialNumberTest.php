@@ -532,8 +532,8 @@ class StockAdjustmentSerialNumberTest extends TestCase
         [$warehouse, $product] = $this->createWarehouseAndSerialProduct();
         SerialNumber::create(['serial_number' => 'SN-LAMA', 'status' => 'ready', 'warehouse_id' => $warehouse->id, 'master_product_id' => $product->id]);
         $adjustment = StockAdjustment::create(['adjustment_no' => 'ADJ-MULTI', 'warehouse_id' => $warehouse->id, 'reason' => 'Test', 'status' => 'waiting for approval']);
-        foreach ([['increase', ['SN-LAMA']], ['decrease', ['SN-TIDAK-ADA']]] as [$type, $serials]) {
-            StockAdjustmentItem::create(['stock_adjustment_id' => $adjustment->id, 'master_product_id' => $product->id, 'adjustment_qty' => 1, 'adjustment_type' => $type, 'serial_numbers' => $serials]);
+        foreach ([['increase', ['SN-LAMA']], ['decrease', ['SN-TIDAK-ADA', 'SN-TIDAK-ADA-2']]] as [$type, $serials]) {
+            StockAdjustmentItem::create(['stock_adjustment_id' => $adjustment->id, 'master_product_id' => $product->id, 'adjustment_qty' => count($serials), 'adjustment_type' => $type, 'serial_numbers' => $serials]);
         }
 
         $response = app(\App\Http\Controllers\Warehouse\StockAdjustmentController::class)->approve(new \Illuminate\Http\Request, $adjustment);

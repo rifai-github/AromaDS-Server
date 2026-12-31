@@ -267,8 +267,10 @@ class StockAdjustment extends Model
             }
         }
 
-        foreach ($this->items->where('adjustment_type', 'decrease')->groupBy('master_product_id') as $items) {
-            $error = $this->decreaseStockError($items->first()->masterProduct, (int) $items->sum('adjustment_qty'));
+        foreach ($this->items->groupBy('master_product_id') as $items) {
+            // Opname bisa berisi increase + decrease untuk produk yang sama (SN ditukar): yang dicek selisihnya.
+            $quantity = (int) $items->sum(fn ($item) => $item->adjustment_type === 'decrease' ? $item->adjustment_qty : -$item->adjustment_qty);
+            $error = $quantity > 0 ? $this->decreaseStockError($items->first()->masterProduct, $quantity) : null;
             if ($error) {
                 $errors['stock'][] = $error;
             }

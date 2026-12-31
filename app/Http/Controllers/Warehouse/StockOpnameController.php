@@ -50,6 +50,9 @@ class StockOpnameController extends Controller
             ->whereDoesntHave('unitOnWalls', function ($query) {
                 $query->whereIn('status', ['active', 'installed', 'on_wall', 'on wall', 'onwall']);
             })
+            // Yang baru masuk setelah opname di urutan akhir, supaya tidak ikut dikurangi.
+            ->orderBy('updated_at')
+            ->orderBy('id')
             ->pluck('serial_number')
             ->map(fn ($serialNumber) => trim((string) $serialNumber))
             ->unique()
@@ -97,6 +100,43 @@ class StockOpnameController extends Controller
         }
 
         return $available->diff($scanned)->take($requiredQuantity)->values()->all();
+    }
+
+    /**
+     * Baris adjustment untuk satu produk opname. SN fisik bisa beda dengan SN sistem walau jumlahnya
+     * mirip (JKT-SO/26-12/0001: sistem 15, fisik 13, tak satu pun SN sama), jadi SN temuan didaftarkan
+     * (increase) dan SN yang tak ditemukan dikeluarkan (decrease); selisih keduanya tetap = variance.
+     *
+     * @return array<int, array{adjustment_type: string, adjustment_qty: int, serial_numbers: array<int, string>}>
+     */
+    public function adjustmentLinesFromOpnameDetail($detail, int $warehouseId): array
+    {
+        $variance = (int) $detail->variance;
+        $product = $detail->masterProduct;
+        $scanned = collect($this->normalizeSerialNumbers($detail->scanned_serial_numbers ?? []));
+
+        if ($product?->requiresSerialNumber() && $product->requiresUniqueSerialNumber()
+            && $scanned->isNotEmpty() && $scanned->count() === (int) $detail->physical_stock) {
+            $found = $scanned->diff(\App\Models\SerialNumber::whereIn('serial_number', $scanned)->pluck('serial_number'));
+            $missing = $found->isEmpty()
+                ? collect()
+                : $this->availableWarehouseSerialNumbers($warehouseId, (int) $detail->master_product_id)->diff($scanned);
+            $decrease = min($found->count() - $variance, $missing->count());
+            $increase = $decrease + $variance;
+
+            if ($decrease > 0 && $increase > 0) {
+                return [
+                    ['adjustment_type' => 'increase', 'adjustment_qty' => $increase, 'serial_numbers' => $found->take($increase)->values()->all()],
+                    ['adjustment_type' => 'decrease', 'adjustment_qty' => $decrease, 'serial_numbers' => $missing->take($decrease)->values()->all()],
+                ];
+            }
+        }
+
+        return $variance === 0 ? [] : [[
+            'adjustment_type' => $variance > 0 ? 'increase' : 'decrease',
+            'adjustment_qty' => abs($variance),
+            'serial_numbers' => $this->resolveAdjustmentSerialNumbersFromOpnameDetail($detail, $warehouseId),
+        ]];
     }
 
     /**
@@ -1339,11 +1379,14 @@ class StockOpnameController extends Controller
                         return response()->json(['status' => 'error', 'message' => $problems], 422);
                     }
 
-                    $detailsWithVariance = $stockOpname->stockOpnameDetails()
+                    $lines = $stockOpname->stockOpnameDetails()
                         ->with(['masterProduct.productCategory', 'masterProduct.productType'])
-                        ->where('variance', '!=', 0)
-                        ->get();
-                    if ($detailsWithVariance->count() === 0) {
+                        ->get()
+                        ->flatMap(fn ($detail) => array_map(
+                            fn ($line) => $line + ['master_product_id' => $detail->master_product_id],
+                            $this->adjustmentLinesFromOpnameDetail($detail, (int) $stockOpname->warehouse_id)
+                        ));
+                    if ($lines->isEmpty()) {
                         return response()->json([
                             'status' => 'error',
                             'message' => 'No variance found in this opname. No adjustment needed.'
@@ -1360,14 +1403,10 @@ class StockOpnameController extends Controller
                         'updated_by' => Auth::id(),
                     ]);
 
-                    foreach ($detailsWithVariance as $detail) {
-                        \App\Models\StockAdjustmentItem::create([
+                    foreach ($lines as $line) {
+                        \App\Models\StockAdjustmentItem::create($line + [
                             'stock_adjustment_id' => $adjustment->id,
-                            'master_product_id' => $detail->master_product_id,
-                            'adjustment_qty' => abs($detail->variance),
-                            'adjustment_type' => $detail->variance > 0 ? 'increase' : 'decrease',
                             'notes' => 'From SO ' . $stockOpname->opname_number,
-                            'serial_numbers' => $this->resolveAdjustmentSerialNumbersFromOpnameDetail($detail, (int) $stockOpname->warehouse_id),
                         ]);
                     }
 
